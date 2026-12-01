@@ -16,7 +16,7 @@ files in this directory.
 | Upstream repository | `https://github.com/crmne/zapfast.git` |
 | Upstream tag | `v0.21.3` |
 | Upstream commit | `a6f0f624a4a82dbdc5b0b08e721794fbe943348a` |
-| Expected source | 17 files verified by `expected-source-manifest.json` |
+| Expected source | 20 files verified by `expected-source-manifest.json` |
 | Last accepted production baseline | ZapFast `v0.21.1` source `25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19`, binary `9B81FD059B8BE86E021E09894E6FC13D67A76A66FA6A30CC88B8987BFA9F76B9` (not this candidate) |
 | Rust toolchain | repository `rust-toolchain.toml`, currently `1.98.0` |
 | Build | `cargo build --release --locked --bin zapfast` with no extra features |
@@ -114,6 +114,17 @@ WhatBar compatibility build.
 | `0002-app-state-and-call-projection.patch` | `src/app.rs`, `src/app/calls.rs`, `src/demo/tour/session.rs` | Upstream app hooks: snapshot publication, navigation, message events, call projection/action admission, authorization epochs |
 | `0003-backend-worker-archive.patch` | `src/backend.rs`, `src/backend/worker.rs`, `src/backend/worker/calls.rs`, `src/archive.rs` | Command plumbing, worker global-read execution and durable read-sync, archive transactions and unread boundaries, call-action dispatch |
 | `0004-original-notification-sounds.patch` | `THIRD-PARTY-NOTICES.md` | Removes the Pidgin GPLv2 sound notice and records the original WhatBar sound assets and upstream MIT attribution |
+| `0005-backend-lifecycle.patch` | `src/autostart.rs`, `src/updates.rs`, `src/main.rs`, `src/app.rs`, `src/ui/settings.rs`, `src/archive.rs`, `src/backend/worker.rs` | WhatBar-owned startup, disabled upstream updater, managed-update UI, debug invariant pinning global reads outside runtime-event batches |
+
+### Backend lifecycle
+
+`0005` makes the WhatBar installer the owner of startup registration and
+compatible-backend updates. ZapFast's own "Start at login" switch is hidden and
+is a no-op, so it cannot create a second Run value; the installer must write one
+entry with `--whatbar-bridge --start-hidden`. The upstream self-updater is
+refused, no official update helper runs, and Settings says that WhatBar manages
+updates. The patch also adds a debug-only assertion and regression test that a
+global read never executes inside a runtime-event batch.
 
 The sound WAVs are a deterministic asset overlay, not a binary patch. The
 original upstream `assets/sounds/alert.wav` and `receive.wav` are replaced

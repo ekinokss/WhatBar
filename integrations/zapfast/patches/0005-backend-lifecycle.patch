@@ -1,0 +1,387 @@
+diff --git a/src/app.rs b/src/app.rs
+index 2946f47..324bedd 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -7146,7 +7146,8 @@ impl App {
+         self.toasts.retain(|toast| {
+             toast.kind == ToastKind::Error || toast.created.elapsed() < INFO_TOAST_LIFETIME
+         });
+-        if self.settings.check_for_updates
++        if !crate::updates::MANAGED_BY_WHATBAR
++            && self.settings.check_for_updates
+             && !self.backend.is_offline()
+             && self
+                 .last_update_check
+@@ -7196,6 +7197,9 @@ impl App {
+     }
+ 
+     fn inspect_update(&mut self) {
++        if crate::updates::MANAGED_BY_WHATBAR {
++            return;
++        }
+         if self.update_support.is_none() && !self.update_inspecting {
+             self.update_inspecting = true;
+             self.backend.send(Command::InspectUpdate);
+@@ -7203,6 +7207,9 @@ impl App {
+     }
+ 
+     fn maybe_download_update(&mut self) {
++        if crate::updates::MANAGED_BY_WHATBAR {
++            return;
++        }
+         if !self.settings.check_for_updates
+             || !self.settings.download_updates_automatically
+             || self.update.is_none()
+@@ -7217,6 +7224,9 @@ impl App {
+     }
+ 
+     fn download_update(&mut self) {
++        if crate::updates::MANAGED_BY_WHATBAR {
++            return;
++        }
+         if !matches!(
+             self.update_download,
+             crate::updates::DownloadState::Idle | crate::updates::DownloadState::Failed(_)
+@@ -9749,16 +9759,24 @@ impl App {
+                 self.request_chat_search();
+             }
+             Action::ShowUpdate => {
+-                self.show_update = self.update.is_some();
+-                self.inspect_update();
++                if !crate::updates::MANAGED_BY_WHATBAR {
++                    self.show_update = self.update.is_some();
++                    self.inspect_update();
++                }
+             }
+             Action::CloseUpdate => self.show_update = false,
+-            Action::DownloadUpdate => self.download_update(),
++            Action::DownloadUpdate => {
++                if !crate::updates::MANAGED_BY_WHATBAR {
++                    self.download_update();
++                }
++            }
+             Action::InstallUpdate => {
+-                if matches!(
+-                    self.update_download,
+-                    crate::updates::DownloadState::Ready(_)
+-                ) {
++                if !crate::updates::MANAGED_BY_WHATBAR
++                    && matches!(
++                        self.update_download,
++                        crate::updates::DownloadState::Ready(_)
++                    )
++                {
+                     let crate::updates::DownloadState::Ready(prepared) = std::mem::replace(
+                         &mut self.update_download,
+                         crate::updates::DownloadState::Installing,
+@@ -19472,7 +19490,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn automatic_updates_require_opt_in_and_explicit_restart() {
++    fn compatibility_build_ignores_upstream_update_actions() {
+         use crate::updates::{DownloadState, Installation, Kind, Prepared};
+         let mut app = app();
+         let ctx = egui::Context::default();
+@@ -19482,6 +19500,7 @@ mod tests {
+             published_at: None,
+         });
+         app.update_support = Some(Err("Use your package manager".into()));
++        app.settings.check_for_updates = true;
+         app.settings.download_updates_automatically = true;
+         app.maybe_download_update();
+         assert!(matches!(app.update_download, DownloadState::Idle));
+@@ -19490,23 +19509,23 @@ mod tests {
+             kind: Kind::Portable,
+         };
+         app.update_support = Some(Ok(installation.clone()));
+-        app.settings.download_updates_automatically = false;
+         app.maybe_download_update();
+-        assert!(matches!(app.update_download, DownloadState::Idle));
+-        app.settings.download_updates_automatically = true;
+-        app.maybe_download_update();
+-        assert!(matches!(
+-            app.update_download,
+-            DownloadState::Downloading { .. }
+-        ));
++        assert!(
++            matches!(app.update_download, DownloadState::Idle),
++            "WhatBar-managed updates are never downloaded by ZapFast"
++        );
+         app.update_download =
+             DownloadState::Ready(Box::new(Prepared::sample(installation, "99.0.0")));
+-        app.maybe_download_update();
++        app.apply(Action::ShowUpdate, &ctx);
++        assert!(!app.show_update);
++        app.apply(Action::DownloadUpdate, &ctx);
+         assert!(matches!(app.update_download, DownloadState::Ready(_)));
+-        assert!(!app.quit_requested);
+         app.apply(Action::InstallUpdate, &ctx);
+-        assert!(matches!(app.update_download, DownloadState::Installing));
+-        assert!(!app.quit_requested, "wait for the helper before closing");
++        assert!(
++            matches!(app.update_download, DownloadState::Ready(_)),
++            "WhatBar-managed updates are never installed by ZapFast"
++        );
++        assert!(!app.quit_requested);
+     }
+ 
+     #[test]
+diff --git a/src/archive.rs b/src/archive.rs
+index f43e8c4..767ed1f 100644
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -563,6 +563,13 @@ impl Archive {
+         Ok(())
+     }
+ 
++    /// True while an outer batch owns the connection. Debug builds use this
++    /// to enforce that a global read never runs inside a runtime-event batch.
++    #[cfg(debug_assertions)]
++    pub(crate) fn in_batch(&self) -> bool {
++        !self.connection.is_autocommit()
++    }
++
+     #[cfg(test)]
+     pub(crate) fn in_batch_for_test(&self) -> bool {
+         !self.connection.is_autocommit()
+diff --git a/src/autostart.rs b/src/autostart.rs
+index 3c3436d..ae47cae 100644
+--- a/src/autostart.rs
++++ b/src/autostart.rs
+@@ -10,6 +10,11 @@ use std::sync::mpsc::{Receiver, TryRecvError};
+ 
+ use fastframe_autostart::{Autostart, Start, State};
+ 
++/// WhatBar owns the compatibility build's startup entry. ZapFast's own
++/// "Start at login" switch stays hidden and cannot create a second entry; the
++/// installer writes one entry carrying `--start-hidden --whatbar-bridge`.
++pub const STARTUP_MANAGED_BY_WHATBAR: bool = true;
++
+ fn autostart() -> Autostart {
+     Autostart::new("zapfast", "ZapFast")
+ }
+@@ -47,13 +52,24 @@ impl LoginItem {
+     }
+ 
+     /// Starts ZapFast in the tray at login, or not at all.
++    ///
++    /// In the WhatBar compatibility build the installer owns startup, so this
++    /// is a no-op; a second Run value would compete with the installer's entry.
+     pub fn set(&mut self, enabled: bool, wake: impl Fn() + Send + 'static) {
+         self.spawn(
+-            move || Outcome {
+-                state: autostart()
+-                    .set(enabled.then_some(Start::Hidden))
+-                    .map_err(|error| error.to_string()),
+-                changed: true,
++            move || {
++                let state = if STARTUP_MANAGED_BY_WHATBAR {
++                    log::info!("startup is managed by WhatBar; leaving the login item alone");
++                    Ok(State::Unsupported)
++                } else {
++                    autostart()
++                        .set(enabled.then_some(Start::Hidden))
++                        .map_err(|error| error.to_string())
++                };
++                Outcome {
++                    state,
++                    changed: true,
++                }
+             },
+             wake,
+         );
+@@ -96,6 +112,9 @@ impl LoginItem {
+ /// Whether Settings offers the switch, and where it stands: `None` where this
+ /// installation cannot start at login.
+ pub fn switch(state: State) -> Option<bool> {
++    if STARTUP_MANAGED_BY_WHATBAR {
++        return None;
++    }
+     match state {
+         State::Unsupported => None,
+         State::Off => Some(false),
+@@ -130,11 +149,16 @@ mod tests {
+     use super::*;
+ 
+     #[test]
+-    fn the_switch_shows_only_where_zapfast_can_start_at_login() {
+-        assert_eq!(switch(State::Unsupported), None);
+-        assert_eq!(switch(State::Off), Some(false));
+-        assert_eq!(switch(State::On(Start::Hidden)), Some(true));
+-        assert_eq!(switch(State::NeedsApproval(Start::Hidden)), Some(true));
+-        assert_eq!(switch(State::On(Start::Window)), Some(true));
++    fn whatbar_owns_startup_in_the_compatibility_build() {
++        assert!(STARTUP_MANAGED_BY_WHATBAR);
++        for state in [
++            State::Unsupported,
++            State::Off,
++            State::On(Start::Hidden),
++            State::NeedsApproval(Start::Hidden),
++            State::On(Start::Window),
++        ] {
++            assert_eq!(switch(state), None);
++        }
+     }
+ }
+diff --git a/src/backend/worker.rs b/src/backend/worker.rs
+index 4c682cc..f5c43cf 100644
+--- a/src/backend/worker.rs
++++ b/src/backend/worker.rs
+@@ -10153,6 +10153,15 @@ impl Worker {
+         receipts: bool,
+         mut after_chat: impl FnMut(),
+     ) -> ReadAllResult {
++        // Global reads must run in the command arm, never inside the
++        // runtime-event batch: there a nested Batch would defer the commit
++        // while the response could already report success. Release builds rely
++        // on the loop structure; debug builds and tests enforce it here.
++        #[cfg(debug_assertions)]
++        debug_assert!(
++            !self.archive.in_batch(),
++            "global read must not run inside an outer runtime-event batch"
++        );
+         const MAX_CHATS: usize = 20_000;
+         let request_id = request.request_id.clone();
+         if request.account_id != self.dirs.id.0 {
+@@ -19246,6 +19255,15 @@ mod receipt_tests {
+         }
+     }
+ 
++    #[test]
++    #[should_panic(expected = "global read must not run inside an outer runtime-event batch")]
++    fn mark_all_read_refuses_an_open_outer_batch() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        worker.archive.begin_batch().expect("outer batch");
++        let request = read_all_request(&worker, "readall-worker-batch", 1, Duration::from_secs(30));
++        let _ = worker.mark_all_read(&request, false);
++    }
++
+     #[tokio::test]
+     async fn mark_all_read_uses_unlocked_boundaries_and_skips_locked_chats() {
+         let (mut worker, _events, _inbox, _wa) = worker();
+diff --git a/src/main.rs b/src/main.rs
+index ae51655..f0ffb9c 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -210,7 +210,21 @@ fn run() -> eframe::Result<()> {
+     // First, before parsing the command line or touching any state: run the
+     // update helper when asked (`--apply-update <job>`, then exit), and take
+     // `--update-receipt` and `--update-error` off the command line.
+-    let launch = fastframe_update::intercept(&zapfast::updates::CONFIG);
++    //
++    // The WhatBar compatibility build never runs the upstream helper: an
++    // official update would replace the bridge build with one that has no
++    // bridge. The installer owns compatible-backend updates. Unknown update
++    // flags are left for clap to reject rather than silently acted on.
++    let launch = if zapfast::updates::MANAGED_BY_WHATBAR {
++        fastframe_update::Launch {
++            arguments: std::env::args_os().collect(),
++            receipt: None,
++            error: None,
++            failure: None,
++        }
++    } else {
++        fastframe_update::intercept(&zapfast::updates::CONFIG)
++    };
+     let cli = Cli::parse_from(&launch.arguments);
+     let discovered = paths::AppDirs::discover();
+     // A control command only talks to the running copy: whatever the answer,
+diff --git a/src/ui/settings.rs b/src/ui/settings.rs
+index 28987dc..cfbb1e8 100644
+--- a/src/ui/settings.rs
++++ b/src/ui/settings.rs
+@@ -709,22 +709,33 @@ fn sections(app: &App) -> Vec<Section> {
+             },
+         );
+     }
+-    system.toggle(
+-        translated(locale, "Check for updates"),
+-        translated(
+-            locale,
+-            "Asks GitHub once a day, sending only the ZapFast version.",
+-        ),
+-        |settings| &mut settings.check_for_updates,
+-    );
+-    system.toggle(
+-        translated(locale, "Download updates automatically"),
+-        translated(
+-            locale,
+-            "You still choose when to restart. Package managers and Flatpak update ZapFast themselves.",
+-        ),
+-        |settings| &mut settings.download_updates_automatically,
+-    );
++    if crate::updates::MANAGED_BY_WHATBAR {
++        system.row(
++            translated(locale, "Updates"),
++            translated(
++                locale,
++                "WhatBar manages updates for this compatible ZapFast build.",
++            ),
++            |_, _| {},
++        );
++    } else {
++        system.toggle(
++            translated(locale, "Check for updates"),
++            translated(
++                locale,
++                "Asks GitHub once a day, sending only the ZapFast version.",
++            ),
++            |settings| &mut settings.check_for_updates,
++        );
++        system.toggle(
++            translated(locale, "Download updates automatically"),
++            translated(
++                locale,
++                "You still choose when to restart. Package managers and Flatpak update ZapFast themselves.",
++            ),
++            |settings| &mut settings.download_updates_automatically,
++        );
++    }
+     let environment = app
+         .settings
+         .proxy
+diff --git a/src/updates.rs b/src/updates.rs
+index b6367d9..939cb81 100644
+--- a/src/updates.rs
++++ b/src/updates.rs
+@@ -11,6 +11,11 @@ pub use fastframe_update::{
+ };
+ use fastframe_update::{MacConfig, ReqwestTransport, UpdateConfig};
+ 
++/// WhatBar manages the compatibility build's updates. The upstream updater
++/// must never replace this binary with an official release that lacks the
++/// bridge, and an official update helper must not be run from this build.
++pub const MANAGED_BY_WHATBAR: bool = true;
++
+ /// ZapFast's releases and the names its installations have had.
+ pub const CONFIG: UpdateConfig = UpdateConfig {
+     // Cask and bundle names from before the rename. This also accepts
+@@ -35,7 +40,13 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
+ };
+ 
+ /// An updater on the proxy-aware reqwest client.
++///
++/// The compatibility build refuses the upstream updater entirely; WhatBar
++/// installs and updates the compatible backend.
+ pub fn updater() -> anyhow::Result<Updater> {
++    if MANAGED_BY_WHATBAR {
++        anyhow::bail!("ZapFast updates are managed by WhatBar");
++    }
+     let mut builder = reqwest::blocking::Client::builder();
+     if let Some(proxy) = crate::proxy::reqwest_proxy() {
+         builder = builder.proxy(proxy);
+@@ -55,7 +66,11 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn the_updater_starts_on_github() {
+-        assert!(updater().unwrap().source().is_github());
++    fn the_compatibility_build_refuses_the_upstream_updater() {
++        assert!(MANAGED_BY_WHATBAR);
++        match updater() {
++            Ok(_) => panic!("the compatibility build must not construct an upstream updater"),
++            Err(error) => assert!(error.to_string().contains("managed by WhatBar")),
++        }
+     }
+ }
