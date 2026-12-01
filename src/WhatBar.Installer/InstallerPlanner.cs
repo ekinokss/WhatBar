@@ -228,7 +228,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                 actions.Add(new(PlanActionKind.RemoveOfficialStartup, $"Remove the official ZapFast startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}"));
             }
         }
-        else if (officialRuns.Count + officialShortcuts.Count > 0 && state.ZapFast.Kind != ZapFastKind.None)
+        else if (officialRuns.Count + officialShortcuts.Count > 0)
         {
             blockers.Add("A non-WhatBar ZapFast startup entry exists. Resolve it explicitly before adding a second entry.");
         }

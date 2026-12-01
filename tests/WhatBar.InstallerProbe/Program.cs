@@ -16,6 +16,7 @@ internal static class Program
         Run("running ZapFast refuses install and uninstall", RunningRefuses);
         Run("portable ZapFast refuses a second session", PortableRefuses);
         Run("compatibility update normalises duplicate startup entries", CompatibilityStartup);
+        Run("a stale official startup entry blocks a second entry", StaleOfficialStartup);
         Run("uninstall removes programs but preserves account data", UninstallPreservesData);
         Run("interrupted installation requires recovery", InterruptedRequiresRecovery);
         Run("recover without a journal does not install", RecoverWithoutJournal);
@@ -136,6 +137,20 @@ internal static class Program
         var writes = plan.Actions.Count(action => action.Kind == PlanActionKind.WriteStartup);
         Check(removals == 2, "both owned startup entries are normalised");
         Check(writes == 1, "exactly one startup entry is written");
+    }
+
+    private static void StaleOfficialStartup()
+    {
+        var environment = Base();
+        environment.RunEntries.Add(new StartupEntry(
+            "Run",
+            "ZapFast",
+            @"""C:\old\zapfast.exe"" --start-hidden",
+            @"C:\old\zapfast.exe",
+            "--start-hidden"));
+        var plan = new InstallerPlanner(environment).Plan(Request());
+        Check(!plan.CanApply, "stale official startup blocks");
+        Check(plan.Blockers.Any(blocker => blocker.Contains("startup", StringComparison.OrdinalIgnoreCase)), "blocker names startup");
     }
 
     private static void UninstallPreservesData()
