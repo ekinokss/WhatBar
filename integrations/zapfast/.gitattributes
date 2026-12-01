@@ -1,3 +1,6 @@
 # Patch files are hash-pinned by patch-set.json. Git must not rewrite their
 # line endings on checkout.
 patches/*.patch -text
+
+# The sound README is a hash-pinned asset overlay. Keep its committed bytes.
+assets/sounds/README.md -text
