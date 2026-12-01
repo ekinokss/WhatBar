@@ -35,7 +35,10 @@ distribution conditions.
 - Standard texts for the selected expressions are included here: MIT,
   Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-1-Clause, BSD-2-Clause,
   BSD-3-Clause, ISC, MPL-2.0, Unicode-3.0, Zlib, BSL-1.0, 0BSD, Unlicense,
-  CC0-1.0, MIT-0, OFL-1.1 and CDLA-Permissive-2.0.
+  CC0-1.0, MIT-0, OFL-1.1, CDLA-Permissive-2.0, WTFPL and the SQLite blessing.
+- The ZapFast 0.21.3 graph adds `sqlcipher-src` (SQLCipher 4.20 on SQLite
+  3.54.1 with libtomcrypt 1.18.2), licensed under MIT, BSD-3-Clause, the SQLite
+  blessing and WTFPL. The corresponding texts are included.
 
 The dependency inventory found no GPL-only Rust crate. Some crates offer
 GPL/LGPL alternatives as part of a dual-license expression; WhatBar uses the

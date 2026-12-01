@@ -1,10 +1,10 @@
 diff --git a/src/archive.rs b/src/archive.rs
-index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d1299b58ff19 100644
+index 291efa8..f43e8c4 100644
 --- a/src/archive.rs
 +++ b/src/archive.rs
-@@ -68,6 +68,15 @@ pub struct Archive {
- 
- pub type Result<T> = std::result::Result<T, rusqlite::Error>;
+@@ -114,6 +114,15 @@ impl std::ops::Deref for Batch<'_> {
+     }
+ }
  
 +/// A global-read mutation that must commit locally and enter the durable sync
 +/// queue together. The variant says which step failed so the caller can report
@@ -18,7 +18,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
  /// Marks an archived photo whose clip is known as a motion photo. Only the
  /// photo's own sender can give it a clip.
  const MARK_MOTION: &str = "UPDATE messages SET content = json_set(content, '$.motion', json('{}'))
-@@ -858,6 +867,10 @@ impl Archive {
+@@ -941,6 +950,10 @@ impl Archive {
      /// A message id disambiguates rapid messages with the same second-level
      /// timestamp. A receipt for the first must leave the later messages unread.
      pub fn mark_read_to(&self, chat: &str, message: &str) -> Result<()> {
@@ -29,7 +29,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
          self.connection.execute(
              "UPDATE chats SET
               read_through = MAX(COALESCE(read_through, 0),
-@@ -871,7 +884,74 @@ impl Archive {
+@@ -954,7 +967,65 @@ impl Archive {
                            (COALESCE(boundary.history_order, 9223372036854775807), boundary.rowid)))))
               WHERE id = ?1 AND EXISTS(SELECT 1 FROM messages WHERE chat = ?1 AND id = ?2)",
              params![chat, message],
@@ -46,10 +46,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
 +        chat: &str,
 +        message: &str,
 +    ) -> std::result::Result<(), ReadMutationError> {
-+        let transaction = self
-+            .connection
-+            .unchecked_transaction()
-+            .map_err(ReadMutationError::Local)?;
++        let transaction = Batch::begin(&self.connection).map_err(ReadMutationError::Local)?;
 +        let changed = self
 +            .mark_read_to_changed(chat, message)
 +            .map_err(ReadMutationError::Local)?;
@@ -70,10 +67,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
 +    /// real message becomes the read position, and the queue write shares the
 +    /// transaction.
 +    pub fn mark_read_and_queue(&self, chat: &str) -> std::result::Result<(), ReadMutationError> {
-+        let transaction = self
-+            .connection
-+            .unchecked_transaction()
-+            .map_err(ReadMutationError::Local)?;
++        let transaction = Batch::begin(&self.connection).map_err(ReadMutationError::Local)?;
 +        self.mark_read(chat).map_err(ReadMutationError::Local)?;
 +        self.queue_read_sync(chat)
 +            .map_err(ReadMutationError::Queue)?;
@@ -91,10 +85,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
 +        chat: &str,
 +        through: i64,
 +    ) -> std::result::Result<(), ReadMutationError> {
-+        let transaction = self
-+            .connection
-+            .unchecked_transaction()
-+            .map_err(ReadMutationError::Local)?;
++        let transaction = Batch::begin(&self.connection).map_err(ReadMutationError::Local)?;
 +        self.mark_read_through(chat, through)
 +            .map_err(ReadMutationError::Local)?;
 +        self.set_marked_unread(chat, false)
@@ -105,7 +96,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
          Ok(())
      }
  
-@@ -894,6 +974,64 @@ impl Archive {
+@@ -977,6 +1048,64 @@ impl Archive {
          Ok(())
      }
  
@@ -170,7 +161,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
      pub fn pending_reads(&self) -> Result<Vec<(String, i64)>> {
          self.connection
              .prepare("SELECT id, pending_read FROM chats WHERE pending_read IS NOT NULL")?
-@@ -4035,6 +4173,224 @@ pub(crate) mod tests {
+@@ -4226,6 +4355,311 @@ pub(crate) mod tests {
          );
      }
  
@@ -253,6 +244,93 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
 +            archive.pending_reads().expect("queue"),
 +            vec![(chat.to_owned(), 100)]
 +        );
++    }
++
++    /// A read mutation invoked while a runtime event batch is open becomes a
++    /// savepoint of that batch, not a second transaction. Its own writes
++    /// become visible inside the batch and commit with it.
++    #[test]
++    fn a_nested_read_mutation_commits_with_its_outer_batch() {
++        let archive = Archive::in_memory().expect("opens");
++        let chat = "1@s.whatsapp.net";
++        archive.ensure_chat(chat, "Ada").expect("chat");
++        archive
++            .insert_message(&message(chat, "m1", 100, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        let boundary = archive
++            .unread_incoming(chat, 1)
++            .expect("unread ids")
++            .first()
++            .expect("boundary")
++            .0
++            .clone();
++
++        archive.begin_batch().expect("outer batch");
++        archive
++            .ensure_chat("2@s.whatsapp.net", "Grace")
++            .expect("outer write");
++        archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect("nested read");
++        assert_eq!(
++            archive.chat(chat).expect("chat").expect("exists").unread,
++            0,
++            "the nested read is visible inside the batch"
++        );
++        assert!(archive.in_batch_for_test(), "the outer batch stays open");
++        archive.end_batch().expect("commit the batch");
++        assert!(!archive.in_batch_for_test());
++        assert_eq!(archive.chat(chat).expect("chat").expect("exists").unread, 0);
++        assert_eq!(
++            archive.pending_reads().expect("queue"),
++            vec![(chat.to_owned(), 100)]
++        );
++        assert!(archive.chat("2@s.whatsapp.net").expect("chat").is_some());
++    }
++
++    /// A failed queue write inside an outer batch rolls back only the read
++    /// savepoint; the writes around it still commit.
++    #[test]
++    fn a_failed_nested_read_rolls_back_alone_and_keeps_the_outer_batch() {
++        let archive = Archive::in_memory().expect("opens");
++        let chat = "1@s.whatsapp.net";
++        archive.ensure_chat(chat, "Ada").expect("chat");
++        archive
++            .insert_message(&message(chat, "m1", 100, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        let boundary = archive
++            .unread_incoming(chat, 1)
++            .expect("unread ids")
++            .first()
++            .expect("boundary")
++            .0
++            .clone();
++
++        archive.inject_read_queue_failure();
++        archive.begin_batch().expect("outer batch");
++        archive
++            .ensure_chat("2@s.whatsapp.net", "Grace")
++            .expect("outer write");
++        let error = archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect_err("the queue failure must fail the nested read");
++        assert!(matches!(error, ReadMutationError::Queue(_)));
++        archive.clear_read_queue_failure();
++        assert_eq!(
++            archive.chat(chat).expect("chat").expect("exists").unread,
++            1,
++            "the read rolls back to its own savepoint"
++        );
++        assert!(archive.pending_reads().expect("queue").is_empty());
++        assert!(archive.in_batch_for_test(), "the outer batch stays open");
++        archive.end_batch().expect("commit the outer batch");
++        assert!(
++            archive.chat("2@s.whatsapp.net").expect("chat").is_some(),
++            "the outer write commits"
++        );
++        assert_eq!(archive.chat(chat).expect("chat").expect("exists").unread, 1);
 +    }
 +
 +    #[test]
@@ -396,7 +474,7 @@ index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d129
      fn a_zero_unread_snapshot_does_not_read_through_a_timer_notice() {
          let archive = Archive::in_memory().expect("opens");
 diff --git a/src/backend.rs b/src/backend.rs
-index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f70976e3d5f8 100644
+index 8a0deb6..874dff7 100644
 --- a/src/backend.rs
 +++ b/src/backend.rs
 @@ -5,6 +5,7 @@
@@ -404,10 +482,10 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
  use std::path::PathBuf;
  use std::sync::Arc;
 +use std::sync::atomic::{AtomicU64, Ordering};
- use std::time::Duration;
+ use std::time::{Duration, Instant};
  
  use tokio::sync::mpsc;
-@@ -266,6 +267,14 @@ pub enum Command {
+@@ -286,6 +287,14 @@ pub enum Command {
          chat: ChatId,
          receipts: bool,
      },
@@ -422,7 +500,7 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
      /// Marks a chat with nothing pending as unread, here and on the phone.
      MarkUnread(ChatId),
      /// Follows one of our group messages' receipts while "Message info" is
-@@ -523,6 +532,13 @@ pub enum Command {
+@@ -543,6 +552,13 @@ pub enum Command {
      AnswerCall,
      /// Declines the ringing incoming call with the real `<reject>`.
      DeclineCall,
@@ -436,7 +514,7 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
      /// Ends the current call.
      HangupCall,
      /// Mutes or unmutes the current call's microphone through the engine.
-@@ -1750,6 +1766,10 @@ pub struct Backend {
+@@ -1772,6 +1788,10 @@ pub struct Backend {
      events: std::sync::mpsc::Receiver<Event>,
      thread: Option<std::thread::JoinHandle<()>>,
      offline: bool,
@@ -447,7 +525,7 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
      #[cfg(any(test, feature = "demo"))]
      demo_commands: Option<std::sync::Mutex<Vec<Command>>>,
      #[cfg(any(test, feature = "demo"))]
-@@ -1770,12 +1790,22 @@ impl Backend {
+@@ -1792,12 +1812,22 @@ impl Backend {
              .expect("unable to start the async runtime");
          let worker_commands = command_tx.clone();
          let (startup, started) = tokio::sync::oneshot::channel();
@@ -471,7 +549,7 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
                      }
                  });
                  runtime.shutdown_timeout(Duration::from_secs(3));
-@@ -1788,6 +1818,7 @@ impl Backend {
+@@ -1810,6 +1840,7 @@ impl Backend {
              events: event_rx,
              thread: Some(thread),
              offline: false,
@@ -479,7 +557,7 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
              #[cfg(any(test, feature = "demo"))]
              demo_commands: None,
              #[cfg(any(test, feature = "demo"))]
-@@ -1808,6 +1839,7 @@ impl Backend {
+@@ -1830,6 +1861,7 @@ impl Backend {
                  events: event_rx,
                  thread: None,
                  offline: true,
@@ -487,7 +565,7 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
                  #[cfg(any(test, feature = "demo"))]
                  demo_commands: None,
                  #[cfg(any(test, feature = "demo"))]
-@@ -1858,6 +1890,19 @@ impl Backend {
+@@ -1880,6 +1912,19 @@ impl Backend {
          self.offline
      }
  
@@ -508,10 +586,10 @@ index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f709
      pub fn send(&self, command: Command) {
          if self.offline && !matches!(command, Command::Shutdown) {
 diff --git a/src/backend/worker.rs b/src/backend/worker.rs
-index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b9342916862711b304 100644
+index 3aeb753..4c682cc 100644
 --- a/src/backend/worker.rs
 +++ b/src/backend/worker.rs
-@@ -77,6 +77,7 @@ use crate::model::{
+@@ -79,6 +79,7 @@ use crate::model::{
  };
  use crate::paths::AccountDirs;
  use crate::privacy::{self, PrivacyChoice, PrivacyKind};
@@ -519,7 +597,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
  
  /// Delay after the last history chunk before sync is complete.
  const SYNC_QUIET: Duration = Duration::from_secs(20);
-@@ -858,6 +859,7 @@ pub async fn run(
+@@ -875,6 +876,7 @@ pub async fn run(
      commands: mpsc::UnboundedSender<Command>,
      mut inbox: mpsc::UnboundedReceiver<Command>,
      waker: Waker,
@@ -527,7 +605,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
  ) {
      let archive = loop {
          let path = dirs.archive_db();
-@@ -988,6 +990,7 @@ pub async fn run(
+@@ -1005,6 +1007,7 @@ pub async fn run(
          pin_generation: HashMap::new(),
          withheld_pages: Vec::new(),
          dirs,
@@ -535,7 +613,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
          events,
          commands,
          waker,
-@@ -1498,6 +1501,9 @@ struct Worker {
+@@ -1558,6 +1561,9 @@ struct Worker {
      /// one has, an answer with an unknown id is still matched by its chat.
      older_ids_match: bool,
      dirs: AccountDirs,
@@ -545,7 +623,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
      events: std::sync::mpsc::Sender<Event>,
      commands: mpsc::UnboundedSender<Command>,
      waker: Waker,
-@@ -6042,7 +6048,7 @@ impl Worker {
+@@ -6130,7 +6136,7 @@ impl Worker {
              .unwrap_or(message);
          self.polish(&mut stored);
          // Notify only for live incoming messages, not history replay.
@@ -554,7 +632,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
          self.emit(Event::Messages {
              chat: chat.clone(),
              messages: vec![stored],
-@@ -7220,6 +7226,9 @@ impl Worker {
+@@ -7347,6 +7353,9 @@ impl Worker {
              } => self.join_call_link(token, video, generation, cancel).await,
              Command::AnswerCall => self.answer_call().await,
              Command::DeclineCall => self.decline_call().await,
@@ -564,7 +642,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
              Command::HangupCall => self.hangup_call().await,
              Command::SetCallMuted(muted) => self.set_call_muted(muted).await,
              Command::SetCallCamera(on) => self.set_call_camera(on).await,
-@@ -7324,6 +7333,10 @@ impl Worker {
+@@ -7451,6 +7460,10 @@ impl Worker {
                  });
              }
              Command::MarkRead { chat, receipts } => self.mark_read(chat, receipts),
@@ -575,7 +653,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
              Command::MarkUnread(chat) => match self.archive.mark_unread(&chat) {
                  Ok(marked) => {
                      self.emit_chat(&chat);
-@@ -9972,6 +9985,191 @@ impl Worker {
+@@ -10125,6 +10138,191 @@ impl Worker {
          self.send_read_receipts(chat, ids);
      }
  
@@ -767,7 +845,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
      fn pump_read_sync(&mut self) {
          if !matches!(self.status, LinkStatus::Connected) || !self.read_sync.ready(Instant::now()) {
              return;
-@@ -14633,6 +14831,13 @@ fn clear_boundary(read: crate::archive::Result<Vec<Message>>) -> Option<i64> {
+@@ -14840,6 +15038,13 @@ fn clear_boundary(read: crate::archive::Result<Vec<Message>>) -> Option<i64> {
      })
  }
  
@@ -781,7 +859,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
  #[cfg(test)]
  mod tests {
      use super::*;
-@@ -18675,6 +18880,451 @@ mod receipt_tests {
+@@ -19019,6 +19224,451 @@ mod receipt_tests {
      pub(super) const PEER: &str = "4917663430455@s.whatsapp.net";
      const PEER_LID: &str = "167650256810092@lid";
  
@@ -1233,7 +1311,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
      #[tokio::test]
      async fn empty_group_metadata_preserves_titles_and_retries_with_backoff() {
          let (mut worker, _events, _inbox, _wa) = worker();
-@@ -20038,6 +20688,7 @@ mod receipt_tests {
+@@ -20387,6 +21037,7 @@ mod receipt_tests {
              pin_generation: HashMap::new(),
              withheld_pages: Vec::new(),
              dirs: crate::paths::AppDirs::under(&root).as_account(),
@@ -1241,7 +1319,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
              events,
              commands,
              waker: Waker::default(),
-@@ -27458,4 +28109,14 @@ mod lottie_sticker_tests {
+@@ -27806,4 +28457,14 @@ mod lottie_sticker_tests {
              Some(Content::Sticker { media, animated: false }) if media.mime == "image/webp"
          ));
      }
@@ -1257,7 +1335,7 @@ index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b934291686
 +    }
  }
 diff --git a/src/backend/worker/calls.rs b/src/backend/worker/calls.rs
-index b83feda4e37fafb29735d18f7e1e80ed62245b6e..54368e29948877db69f7b5e8bfd2e7555935a035 100644
+index 59289d1..8da8bf5 100644
 --- a/src/backend/worker/calls.rs
 +++ b/src/backend/worker/calls.rs
 @@ -11,7 +11,7 @@
@@ -1269,7 +1347,7 @@ index b83feda4e37fafb29735d18f7e1e80ed62245b6e..54368e29948877db69f7b5e8bfd2e755
  use whatsapp_rust::types::call::IncomingCall;
  use whatsapp_rust::voip::{CallEvent, KeyframeUrgency};
  
-@@ -445,6 +445,24 @@ impl Worker {
+@@ -461,6 +461,24 @@ impl Worker {
          }
      }
  
@@ -1292,5 +1370,5 @@ index b83feda4e37fafb29735d18f7e1e80ed62245b6e..54368e29948877db69f7b5e8bfd2e755
 +    }
 +
      pub(super) async fn answer_call(&mut self) {
-         let Some(client) = self.client.clone() else {
-             return;
+         // A second Accept that arrived while the first was being answered finds the offer already
+         // spent. The call it names is the one just picked up, so it is not ours to fail.

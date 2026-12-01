@@ -1,13 +1,13 @@
 {
-  "package_count": 861,
+  "package_count": 856,
   "license_expressions": [
     {
       "license": "MIT OR Apache-2.0",
-      "count": 361
+      "count": 364
     },
     {
       "license": "MIT",
-      "count": 217
+      "count": 212
     },
     {
       "license": "Apache-2.0 OR MIT",
@@ -15,7 +15,7 @@
     },
     {
       "license": "MIT/Apache-2.0",
-      "count": 42
+      "count": 41
     },
     {
       "license": "Apache-2.0",
@@ -26,12 +26,12 @@
       "count": 19
     },
     {
-      "license": "BSD-3-Clause",
-      "count": 19
-    },
-    {
       "license": "Unicode-3.0",
       "count": 18
+    },
+    {
+      "license": "BSD-3-Clause",
+      "count": 17
     },
     {
       "license": "MPL-2.0",
@@ -42,16 +42,20 @@
       "count": 10
     },
     {
-      "license": "MIT OR Apache-2.0 OR Zlib",
+      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "count": 7
     },
     {
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "license": "MIT OR Apache-2.0 OR Zlib",
       "count": 7
     },
     {
       "license": "Apache-2.0/MIT",
       "count": 6
+    },
+    {
+      "license": "ISC",
+      "count": 5
     },
     {
       "license": "MIT / Apache-2.0",
@@ -62,20 +66,8 @@
       "count": 5
     },
     {
-      "license": "ISC",
-      "count": 5
-    },
-    {
       "license": "BSD-2-Clause",
       "count": 3
-    },
-    {
-      "license": "BSD-3-Clause OR Apache-2.0",
-      "count": 2
-    },
-    {
-      "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
-      "count": 2
     },
     {
       "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
@@ -86,19 +78,7 @@
       "count": 2
     },
     {
-      "license": "BSL-1.0",
-      "count": 2
-    },
-    {
       "license": "Apache-2.0 OR ISC OR MIT",
-      "count": 2
-    },
-    {
-      "license": "Unlicense/MIT",
-      "count": 2
-    },
-    {
-      "license": "MIT OR Zlib OR Apache-2.0",
       "count": 2
     },
     {
@@ -106,11 +86,87 @@
       "count": 2
     },
     {
+      "license": "BSD-3-Clause OR Apache-2.0",
+      "count": 2
+    },
+    {
       "license": "BSD-3-Clause OR MIT OR Apache-2.0",
       "count": 2
     },
     {
-      "license": "MIT OR Apache-2.0 OR BSD-1-Clause",
+      "license": "BSL-1.0",
+      "count": 2
+    },
+    {
+      "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+      "count": 2
+    },
+    {
+      "license": "MIT OR Zlib OR Apache-2.0",
+      "count": 2
+    },
+    {
+      "license": "Unlicense/MIT",
+      "count": 2
+    },
+    {
+      "license": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
+      "count": 1
+    },
+    {
+      "license": "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0",
+      "count": 1
+    },
+    {
+      "license": "0BSD OR MIT OR Apache-2.0",
+      "count": 1
+    },
+    {
+      "license": "Apache-2.0 AND ISC",
+      "count": 1
+    },
+    {
+      "license": "Apache-2.0 AND MIT",
+      "count": 1
+    },
+    {
+      "license": "Apache-2.0 OR BSL-1.0",
+      "count": 1
+    },
+    {
+      "license": "Apache-2.0 OR GPL-2.0-only",
+      "count": 1
+    },
+    {
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "count": 1
+    },
+    {
+      "license": "BSD-2-Clause OR MIT OR Apache-2.0",
+      "count": 1
+    },
+    {
+      "license": "CC0-1.0",
+      "count": 1
+    },
+    {
+      "license": "CDLA-Permissive-2.0",
+      "count": 1
+    },
+    {
+      "license": "MIT AND BSD-3-Clause",
+      "count": 1
+    },
+    {
+      "license": "MIT AND BSD-3-Clause AND blessing AND WTFPL",
+      "count": 1
+    },
+    {
+      "license": "MIT AND ISC",
+      "count": 1
+    },
+    {
+      "license": "MIT AND OFL-1.1",
       "count": 1
     },
     {
@@ -119,62 +175,6 @@
     },
     {
       "license": "Unlicense",
-      "count": 1
-    },
-    {
-      "license": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
-      "count": 1
-    },
-    {
-      "license": "MIT AND ISC",
-      "count": 1
-    },
-    {
-      "license": "CDLA-Permissive-2.0",
-      "count": 1
-    },
-    {
-      "license": "CC0-1.0",
-      "count": 1
-    },
-    {
-      "license": "BSD-2-Clause OR MIT OR Apache-2.0",
-      "count": 1
-    },
-    {
-      "license": "Apache-2.0 WITH LLVM-exception",
-      "count": 1
-    },
-    {
-      "license": "Apache-2.0 OR GPL-2.0-only",
-      "count": 1
-    },
-    {
-      "license": "Apache-2.0 OR BSL-1.0",
-      "count": 1
-    },
-    {
-      "license": "Apache-2.0 AND MIT",
-      "count": 1
-    },
-    {
-      "license": "Apache-2.0 AND ISC",
-      "count": 1
-    },
-    {
-      "license": "Apache-2.0 / MIT",
-      "count": 1
-    },
-    {
-      "license": "0BSD OR MIT OR Apache-2.0",
-      "count": 1
-    },
-    {
-      "license": "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0",
-      "count": 1
-    },
-    {
-      "license": "MIT AND OFL-1.1",
       "count": 1
     },
     {

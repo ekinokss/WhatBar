@@ -1,8 +1,8 @@
 diff --git a/src/app.rs b/src/app.rs
-index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469dd488622 100644
+index 9521d93..2946f47 100644
 --- a/src/app.rs
 +++ b/src/app.rs
-@@ -971,6 +971,22 @@ pub struct App {
+@@ -978,6 +978,22 @@ pub struct App {
      /// The app lock: whether the window shows only the lock screen, the
      /// inactivity count, and the Settings password form.
      pub app_lock: crate::app_lock::AppLock,
@@ -25,7 +25,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
      /// Spoken announcements for screen readers, emitted every frame.
      pub announcer: crate::announcer::Announcer,
      /// Whether "Connection lost" was announced, so the way back is announced
-@@ -1360,11 +1376,16 @@ fn tray_colour(panel_dark: Option<bool>) -> fastframe_tray::IconColour {
+@@ -1379,11 +1395,16 @@ fn tray_colour(panel_dark: Option<bool>) -> fastframe_tray::IconColour {
  pub struct AppOptions {
      /// Registers the system-tray item.
      pub tray: bool,
@@ -43,7 +43,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
      }
  }
  
-@@ -1412,6 +1433,23 @@ impl App {
+@@ -1431,6 +1452,23 @@ impl App {
              .unwrap_or(0)
              .min(accounts.len() - 1);
          let mut app = Self::with_accounts(dirs, settings, roster, accounts, active, waker.clone());
@@ -67,7 +67,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          app.pauses_media = true;
          app.call_tones = crate::call_tones::Tones::new(true);
          app.badge = Some(crate::notify::Badge::new(fastframe_desktop::desktop_entry(
-@@ -1785,6 +1823,14 @@ impl App {
+@@ -1810,6 +1848,14 @@ impl App {
              notifications: Default::default(),
              badge: None,
              app_lock,
@@ -82,7 +82,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
              announcer: Default::default(),
              announced_offline: false,
              announced_connecting: false,
-@@ -1939,7 +1985,11 @@ impl App {
+@@ -1964,7 +2010,11 @@ impl App {
              (self.adding_account && !self.is_linked()).then(|| self.account().id.clone());
          self.park_composer();
          self.clear_account_ui();
@@ -94,7 +94,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          self.adding_account = false;
          if let Some(abandoned) = abandoned {
              self.remove_account(abandoned);
-@@ -2485,8 +2535,77 @@ impl App {
+@@ -2532,8 +2582,77 @@ impl App {
          self.notifications.reset_throttle(&account, chat);
      }
  
@@ -172,7 +172,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          if !self.account().settings.notifications || self.power.conditions().display_off {
              return;
          }
-@@ -3656,6 +3775,20 @@ impl App {
+@@ -3708,6 +3827,20 @@ impl App {
      }
  
      fn apply_backend_event(&mut self, event: Event, live: bool) {
@@ -193,7 +193,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          match event {
              Event::StorageStats {
                  stats,
-@@ -4041,7 +4174,12 @@ impl App {
+@@ -4093,7 +4226,12 @@ impl App {
                          .collect();
                  }
              }
@@ -207,7 +207,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
              Event::Picked {
                  chat,
                  paths,
-@@ -5045,6 +5183,13 @@ impl App {
+@@ -5101,6 +5239,13 @@ impl App {
  
      /// Updates one account's link state, discarding its drafts when it is unlinked.
      fn handle_link(&mut self, status: LinkStatus, live: bool) {
@@ -221,7 +221,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          // Only a drop after being connected is news; the startup sequence
          // (Starting, Connecting, Connected) stays silent. An account that is
          // not on screen is never announced.
-@@ -7238,6 +7383,7 @@ impl App {
+@@ -7304,6 +7449,7 @@ impl App {
  
      fn apply_actions(&mut self, ctx: &egui::Context) {
          let deferred = std::mem::take(&mut self.deferred_account_actions);
@@ -229,7 +229,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          for (id, action) in deferred {
              let Some(index) = self.accounts.iter().position(|account| account.id == id) else {
                  continue;
-@@ -7248,6 +7394,7 @@ impl App {
+@@ -7314,6 +7460,7 @@ impl App {
              self.active = previous;
          }
          let mut actions = std::mem::take(&mut self.actions);
@@ -237,7 +237,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          while !actions.is_empty() {
              for action in actions.drain(..) {
                  self.apply(action, ctx);
-@@ -7255,6 +7402,9 @@ impl App {
+@@ -7321,6 +7468,9 @@ impl App {
              }
              actions = std::mem::take(&mut self.actions);
          }
@@ -247,7 +247,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          // A frame with no queued action still fixes the opening place, so the
          // first navigation has somewhere to return to.
          self.record_location();
-@@ -10419,12 +10569,172 @@ impl App {
+@@ -10485,12 +10635,172 @@ impl App {
          self.tick_audio(ctx);
          self.tick_video(ctx);
          self.apply_actions(ctx);
@@ -420,7 +420,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
      }
  
      /// Answers the system's sleep and wake. Every account reconnects its link
-@@ -10516,6 +10826,8 @@ impl App {
+@@ -10582,6 +10892,8 @@ impl App {
              // Nothing to unlock with; never leave the window stuck.
              if self.app_lock.is_locked() {
                  self.app_lock.release();
@@ -429,7 +429,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
              }
              return;
          }
-@@ -10536,6 +10848,13 @@ impl App {
+@@ -10602,6 +10914,13 @@ impl App {
          }
      }
  
@@ -443,7 +443,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
      /// Hides everything behind the lock screen. What was open stays open
      /// for after the unlock, except what plays, records, or shows beyond the
      /// window: media stops, a recording is discarded, the locked-chats folder
-@@ -10545,6 +10864,9 @@ impl App {
+@@ -10611,6 +10930,9 @@ impl App {
              return;
          }
          self.app_lock.lock();
@@ -453,7 +453,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          // Nothing private stays readable in the tree behind the lock screen.
          self.announcer.forget_private();
          self.window_focused = false;
-@@ -10619,6 +10941,7 @@ impl App {
+@@ -10685,6 +11007,7 @@ impl App {
      /// Applies what the password thread worked out.
      fn app_lock_outcome(&mut self, outcome: crate::app_lock::Outcome) {
          use crate::app_lock::{FormError, Outcome};
@@ -461,7 +461,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          match outcome {
              Outcome::Unlock(matched) => {
                  if !self.app_lock.is_locked() {
-@@ -10626,6 +10949,8 @@ impl App {
+@@ -10692,6 +11015,8 @@ impl App {
                  }
                  self.app_lock.unlocked(matched);
                  if matched {
@@ -470,7 +470,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
                      // In the order they were asked for, so the last one is
                      // what the reader finds on screen. Nothing switches
                      // accounts while locked, so a link was meant for the
-@@ -10668,6 +10993,8 @@ impl App {
+@@ -10734,6 +11059,8 @@ impl App {
          self.app_lock.form = None;
          self.app_lock.deferred.clear();
          self.app_lock.release();
@@ -479,7 +479,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          if self.settings.app_lock_hash.take().is_some() {
              self.save_settings();
          }
-@@ -11796,6 +12123,12 @@ impl App {
+@@ -11862,6 +12189,12 @@ impl App {
      }
  
      pub fn shutdown(&mut self) {
@@ -492,7 +492,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
          self.call_tones.set(None);
          self.save_state();
          self.flush_open_draft();
-@@ -12361,6 +12694,141 @@ mod tests {
+@@ -12432,6 +12765,141 @@ mod tests {
      use super::*;
      use crate::model::{ChatKind, Content, Dialog, Media, MediaState, ReplyTarget, ToastKind};
  
@@ -634,7 +634,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
      fn composer_undo_boundary_frame(
          app: &mut App,
          ctx: &egui::Context,
-@@ -12671,6 +13139,22 @@ mod tests {
+@@ -12742,6 +13210,22 @@ mod tests {
          App::headless(AppDirs::under(&root), Settings::default()).0
      }
  
@@ -657,7 +657,7 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
      #[test]
      fn gif_pages_append_retry_and_ignore_overtaken_searches() {
          let mut app = app();
-@@ -26777,6 +27261,64 @@ mod app_lock_tests {
+@@ -26902,6 +27386,64 @@ mod app_lock_tests {
          );
      }
  
@@ -723,10 +723,10 @@ index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469
      fn messages_do_not_notify_while_the_display_is_off() {
          let mut app = unlocked_app();
 diff --git a/src/app/calls.rs b/src/app/calls.rs
-index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c528964b9 100644
+index 9fa131f..7cf659e 100644
 --- a/src/app/calls.rs
 +++ b/src/app/calls.rs
-@@ -200,6 +200,121 @@ impl App {
+@@ -208,6 +208,121 @@ impl App {
          }
      }
  
@@ -848,7 +848,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
      /// Takes the window in or out of full screen for the call surface. Only
      /// the window moves; the call is not touched.
      fn set_call_fullscreen(&mut self, ctx: &egui::Context, fullscreen: bool) {
-@@ -256,7 +371,7 @@ impl App {
+@@ -264,7 +379,7 @@ impl App {
      ///
      /// A finished call keeps its surface for a moment so the outcome can be
      /// read, then goes; the backend has already released the media.
@@ -857,7 +857,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
          let account = self.account().id.clone();
          let other_account = self
              .call_account
-@@ -333,14 +448,23 @@ impl App {
+@@ -341,14 +456,23 @@ impl App {
              .retain(|member, _| sending.contains(&member.as_str()));
          self.call_member_textures
              .retain(|member, _| sending.contains(&member.as_str()));
@@ -881,7 +881,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
                  return;
              }
              self.call_surface_until = Some(Instant::now() + CALL_FAREWELL);
-@@ -447,6 +571,8 @@ impl App {
+@@ -455,6 +579,8 @@ impl App {
          self.call_surface_until = None;
          self.call_placed = None;
          self.call_rings = None;
@@ -890,7 +890,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
          self.drop_call_frames();
          self.sync_call_tone();
          self.request_call_repaint();
-@@ -640,6 +766,8 @@ impl App {
+@@ -648,6 +774,8 @@ impl App {
              self.call_surface_until = None;
              self.call = None;
              self.call_account = None;
@@ -899,7 +899,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
              self.drop_call_frames();
          }
          if let Some(placed) = self.call_placed
-@@ -738,6 +866,8 @@ impl App {
+@@ -753,6 +881,8 @@ impl App {
              self.call_account = None;
              self.call_surface_until = None;
              self.call_rings = None;
@@ -908,7 +908,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
              self.call_cancel = None;
              self.call_placed = None;
              self.drop_call_frames();
-@@ -825,6 +955,20 @@ mod tests {
+@@ -840,6 +970,20 @@ mod tests {
          update
      }
  
@@ -929,7 +929,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
      #[test]
      fn a_ringing_call_takes_the_screen_and_is_announced_once() {
          let directory = tempfile::tempdir().unwrap();
-@@ -1479,4 +1623,160 @@ mod tests {
+@@ -1525,4 +1669,160 @@ mod tests {
          app.handle_call_update(update(1, CallPhase::Incoming));
          assert_eq!(app.call_tone(), None, "a muted chat does not ring");
      }
@@ -1091,7 +1091,7 @@ index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c
 +    }
  }
 diff --git a/src/demo/tour/session.rs b/src/demo/tour/session.rs
-index 65df2829b978f2fd61757497366ec9b76805c19f..be184d1155fbddc91800bbd6e874d59676a61a54 100644
+index 65df282..be184d1 100644
 --- a/src/demo/tour/session.rs
 +++ b/src/demo/tour/session.rs
 @@ -323,6 +323,16 @@ pub fn respond(app: &mut App) {

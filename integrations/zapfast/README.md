@@ -4,7 +4,7 @@ This directory makes the WhatBar integration with upstream
 [`crmne/zapfast`](https://github.com/crmne/zapfast) reproducible without the
 private ZapFast-WhatBar fork.
 
-The patch kit pins the accepted production source and provides a small patch
+The patch kit pins the upstream source and provides a small patch
 series, a portable reconstruction script, original notification assets and
 fail-closed tests. Normal reconstruction uses only public upstream plus the
 files in this directory.
@@ -14,15 +14,15 @@ files in this directory.
 | Item | Value |
 | --- | --- |
 | Upstream repository | `https://github.com/crmne/zapfast.git` |
-| Upstream tag | `v0.21.1` |
-| Upstream commit | `92f5ecac34814a77042ceea5827aa8964c3d0c1d` |
-| Accepted compiled source | `25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19` |
-| Accepted production binary | `9B81FD059B8BE86E021E09894E6FC13D67A76A66FA6A30CC88B8987BFA9F76B9` |
+| Upstream tag | `v0.21.3` |
+| Upstream commit | `a6f0f624a4a82dbdc5b0b08e721794fbe943348a` |
+| Expected source | 17 files verified by `expected-source-manifest.json` |
+| Last accepted production baseline | ZapFast `v0.21.1` source `25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19`, binary `9B81FD059B8BE86E021E09894E6FC13D67A76A66FA6A30CC88B8987BFA9F76B9` (not this candidate) |
 | Rust toolchain | repository `rust-toolchain.toml`, currently `1.98.0` |
 | Build | `cargo build --release --locked --bin zapfast` with no extra features |
 
 `upstream.lock` is the machine-readable pin. `Cargo.lock` is not patched:
-upstream already carries the accepted locked dependency graph.
+upstream carries its own locked dependency graph.
 
 `patch-set.json` pins each patch file by SHA-256 and byte size. Its
 `series_sha256` is the SHA-256 of the UTF-8 lines
@@ -72,7 +72,7 @@ The workspace path is caller-supplied and must not already exist. The script:
 
 1. reads `upstream.lock` and verifies the patch-set hashes;
 2. creates a fresh Git repository in `<WorkspacePath>\source`;
-3. fetches `refs/tags/v0.21.1` at depth 1 and verifies the tag commit equals
+3. fetches `refs/tags/v0.21.3` at depth 1 and verifies the tag commit equals
    the pinned commit;
 4. checks out the exact commit and verifies a clean tree and the `Cargo.lock`
    hash;
@@ -105,8 +105,8 @@ reconstruction uses the pinned defaults.
 ## Patch series
 
 The series is a curated overlay against the exact pinned upstream commit, not
-a copy of the private fork history. It contains only source required to build
-the accepted production binary.
+a copy of the private fork history. It contains only the source needed for the
+WhatBar compatibility build.
 
 | Patch | Contents | Classification |
 | --- | --- | --- |
@@ -126,18 +126,22 @@ attribution. The reconstruction fetches upstream's `LICENSE` unchanged.
 
 ### Deliberately excluded private files
 
-The accepted source commit also changed private-fork documentation, repository
-policy and machine-specific tooling. They are not required to build the
-production binary and are intentionally excluded from the public patch kit.
-The excluded categories are private repository policy/architecture notes,
-private fork notes, machine-specific deployment notes/scripts, a
-machine-specific production diagnostic and WhatBar-owned build-isolation
-tooling.
+The last accepted production source (ZapFast `v0.21.1` plus this series) also
+changed private-fork documentation, repository policy and machine-specific
+tooling. They are not required to build the compatibility binary and are
+intentionally excluded from the public patch kit. The excluded categories are
+private repository policy/architecture notes, private fork notes,
+machine-specific deployment notes/scripts, a machine-specific production
+diagnostic and WhatBar-owned build-isolation tooling.
 
-The excluded paths are private/non-production material and do not affect the
-compatibility build. A normal reconstruction differs from the accepted source
-tree only in those eight private paths. The replacement notification assets and
-the notice change described above are separate, documented differences.
+`upstream.lock` keeps `accepted_source_commit` and
+`accepted_production_binary_sha256` as the last accepted production baseline
+for reporting only. The `v0.21.3` pin is a review candidate: it has not been
+accepted, deployed or compared byte-for-byte with that binary. A reconstruction
+therefore reports `binary_equivalent=false`, and it differs from the accepted
+source by the upstream `v0.21.1..v0.21.3` delta as well as the excluded private
+paths. The replacement notification assets and the notice change described
+above are separate, documented differences.
 
 ## Maintenance hotspots
 
