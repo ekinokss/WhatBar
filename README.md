@@ -122,9 +122,11 @@ single entry point that detects WidBar, WhatBar and official/portable/compatible
 ZapFast, preserves account data and refuses to start a second session. See
 [`docs/public/INSTALLER-FOUNDATION.md`](docs/public/INSTALLER-FOUNDATION.md),
 with the upgrade plan in
-[`docs/public/UPGRADE-ROLLBACK.md`](docs/public/UPGRADE-ROLLBACK.md) and the
+[`docs/public/UPGRADE-ROLLBACK.md`](docs/public/UPGRADE-ROLLBACK.md), the
 signing inquiry in
-[`docs/public/SIGNING-ELIGIBILITY.md`](docs/public/SIGNING-ELIGIBILITY.md).
+[`docs/public/SIGNING-ELIGIBILITY.md`](docs/public/SIGNING-ELIGIBILITY.md), and
+the package-footprint assessment in
+[`docs/public/PACKAGE-FOOTPRINT.md`](docs/public/PACKAGE-FOOTPRINT.md).
 
 ## License
 
