@@ -88,6 +88,18 @@ jobs:
             -TargetDirectory (Join-Path $workspace 'target') `
             -LogPath (Join-Path $report 'regressions.log')
 
+      - name: Verify reconstruction fails closed
+        id: failclosed
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
+          $workRoot = Join-Path $env:RUNNER_TEMP 'zapfast-fail-closed'
+          ./integrations/zapfast/tests/test-fail-closed.ps1 -WorkRoot $workRoot *>&1 |
+            Tee-Object -FilePath (Join-Path $report 'fail-closed.log')
+          if ($LASTEXITCODE -ne 0) {
+            throw "Fail-closed tests failed with exit $LASTEXITCODE"
+          }
+
       - name: Build and self-test WhatBar BridgeProbe
         id: bridgeprobe
         shell: pwsh
@@ -148,12 +160,14 @@ jobs:
         env:
           RECONSTRUCT_OUTCOME: ${{ steps.reconstruct.outcome }}
           REGRESSION_OUTCOME: ${{ steps.regressions.outcome }}
+          FAILCLOSED_OUTCOME: ${{ steps.failclosed.outcome }}
           BRIDGEPROBE_OUTCOME: ${{ steps.bridgeprobe.outcome }}
         run: |
           $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
           $phases = [ordered]@{
             reconstruct  = $env:RECONSTRUCT_OUTCOME
             regressions  = $env:REGRESSION_OUTCOME
+            failclosed   = $env:FAILCLOSED_OUTCOME
             bridgeprobe  = $env:BRIDGEPROBE_OUTCOME
           } | ConvertTo-Json -Compress
           ./scripts/write-ci-outcome.ps1 -Kind pinned -ReportDirectory $report -PhasesJson $phases
