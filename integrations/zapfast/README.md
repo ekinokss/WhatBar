@@ -115,6 +115,7 @@ WhatBar compatibility build.
 | `0003-backend-worker-archive.patch` | `src/backend.rs`, `src/backend/worker.rs`, `src/backend/worker/calls.rs`, `src/archive.rs` | Command plumbing, worker global-read execution and durable read-sync, archive transactions and unread boundaries, call-action dispatch |
 | `0004-original-notification-sounds.patch` | `THIRD-PARTY-NOTICES.md` | Removes the Pidgin GPLv2 sound notice and records the original WhatBar sound assets and upstream MIT attribution |
 | `0005-backend-lifecycle.patch` | `src/autostart.rs`, `src/updates.rs`, `src/main.rs`, `src/app.rs`, `src/ui/settings.rs`, `src/archive.rs`, `src/backend/worker.rs` | WhatBar-owned startup, disabled upstream updater, managed-update UI, debug invariant pinning global reads outside runtime-event batches |
+| `0006-upgrade-safety.patch` | `src/archive.rs` | Synthetic encrypted old-schema fixture proving forward archive migration keeps rows; no backward executable guarantee |
 
 ### Backend lifecycle
 
