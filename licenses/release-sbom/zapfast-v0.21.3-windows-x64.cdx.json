@@ -36,10 +36,6 @@
           "value": "a6f0f624a4a82dbdc5b0b08e721794fbe943348a"
         },
         {
-          "name": "whatbar:patch-series-sha256",
-          "value": "41F15220B244195134E607939B46FCA9134E59F354AFAF189A8585979D556187"
-        },
-        {
           "name": "whatbar:cargo-lock-sha256",
           "value": "4B4F1BCEC84928DDA1A5A2C0208C1954FCFE9E664A4E675C190055281CFF843A"
         },
