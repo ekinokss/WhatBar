@@ -1,0 +1,180 @@
+using WhatBar.Installer;
+
+var environment = new WindowsInstallerEnvironment();
+var options = CommandOptions.Parse(args);
+if (options.ShowHelp)
+{
+    PrintHelp();
+    return 0;
+}
+
+if (options.Command is "status")
+{
+    PrintStatus(environment);
+    return 0;
+}
+
+var request = new InstallRequest
+{
+    WhatBarMsixPath = options.WhatBarMsix,
+    ZapFastSourceDirectory = options.ZapFastDirectory,
+    Apply = options.Apply,
+    ReplaceOfficial = options.ReplaceOfficial,
+    NoStartup = options.NoStartup,
+    Uninstall = options.Command is "uninstall",
+    UninstallWhatBar = options.UninstallWhatBar,
+    UninstallZapFast = options.UninstallZapFast,
+    RecoverResume = options.RecoverResume,
+    RecoverClear = options.RecoverClear,
+    Recover = options.Command is "recover",
+};
+if (options.Command is "plan")
+{
+    request = request with { Apply = false };
+}
+
+var planner = new InstallerPlanner(environment);
+var plan = planner.Plan(request);
+Console.WriteLine(request.Uninstall ? "Uninstall plan:" : "Install plan:");
+foreach (var action in plan.Actions)
+{
+    Console.WriteLine($"  [{(action.Mutates ? "change" : "info")}] {action.Description}");
+}
+if (plan.Blockers.Count > 0)
+{
+    Console.WriteLine("Blockers:");
+    foreach (var blocker in plan.Blockers)
+    {
+        Console.WriteLine("  - " + blocker);
+    }
+}
+if (!request.Apply)
+{
+    Console.WriteLine("Dry run: no changes made. Pass --apply to execute this plan.");
+    return plan.CanApply ? 0 : 1;
+}
+
+var executor = new InstallerExecutor(environment);
+return executor.Execute(plan, request) ? 0 : 1;
+
+static void PrintStatus(IInstallerEnvironment environment)
+{
+    var state = new InstallationDetector(environment).Detect();
+    Console.WriteLine($"WidBar: {(state.WidBar.Installed ? state.WidBar.Version?.ToString() ?? "installed" : "not installed")}{(state.WidBar.PackageName is null ? string.Empty : $" ({state.WidBar.PackageName})")}");
+    Console.WriteLine($"WhatBar: {(state.WhatBar.Installed ? state.WhatBar.Version?.ToString() ?? "installed" : "not installed")}");
+    Console.WriteLine($"ZapFast: {state.ZapFast.Kind} {state.ZapFast.Version?.ToString()}");
+    if (!string.IsNullOrWhiteSpace(state.ZapFast.ExecutablePath))
+    {
+        Console.WriteLine($"  executable: {state.ZapFast.ExecutablePath}");
+    }
+    if (!string.IsNullOrWhiteSpace(state.ZapFast.PortableExecutablePath))
+    {
+        Console.WriteLine($"  separate portable copy: {state.ZapFast.PortableExecutablePath}");
+    }
+    Console.WriteLine($"ZapFast running: {state.ZapFast.Running}");
+    foreach (var entry in state.RunEntries.Where(StartupInventory.IsZapFastCommand))
+    {
+        Console.WriteLine($"Startup [{entry.Source}] {entry.Name} = {entry.Command}");
+    }
+    foreach (var shortcut in state.StartupShortcuts.Where(StartupInventory.IsZapFastShortcut))
+    {
+        Console.WriteLine($"Startup [shortcut] {shortcut.Name} -> {shortcut.TargetPath} {shortcut.Arguments}");
+    }
+    if (state.Journal is not null)
+    {
+        Console.WriteLine($"Installer journal: {state.Journal.Status} ({state.Journal.StartedUtc})");
+    }
+}
+
+static void PrintHelp()
+{
+    Console.WriteLine("""
+        WhatBar installer foundation (dry-run by default)
+
+        Usage:
+          WhatBar.Installer status
+          WhatBar.Installer plan    [options]
+          WhatBar.Installer install [options] [--apply]
+          WhatBar.Installer uninstall [--whatbar] [--zapfast] [--apply]
+          WhatBar.Installer recover --resume|--clear [--apply]
+
+        Options:
+          --whatbar-msix PATH   Signed WhatBar MSIX to install or update
+          --zapfast-dir PATH    Compatible ZapFast program directory
+          --replace-official    Explicitly replace an existing official ZapFast
+          --no-startup          Do not create a WhatBar startup entry
+          --apply               Execute the plan; without it only prints actions
+          --help                This help
+
+        The installer never starts ZapFast and never deletes, moves or restores
+        an account, session, archive or settings database.
+        """);
+}
+
+internal sealed record CommandOptions
+{
+    public string Command { get; private init; } = "plan";
+    public bool ShowHelp { get; private init; }
+    public bool Apply { get; private init; }
+    public bool ReplaceOfficial { get; private init; }
+    public bool NoStartup { get; private init; }
+    public bool UninstallWhatBar { get; private init; }
+    public bool UninstallZapFast { get; private init; }
+    public bool RecoverResume { get; private init; }
+    public bool RecoverClear { get; private init; }
+    public string? WhatBarMsix { get; private init; }
+    public string? ZapFastDirectory { get; private init; }
+
+    public static CommandOptions Parse(string[] args)
+    {
+        var command = args.FirstOrDefault(argument => !argument.StartsWith('-')) ?? "plan";
+        var options = new CommandOptions { Command = command };
+        for (var index = 0; index < args.Length; index++)
+        {
+            var argument = args[index];
+            switch (argument)
+            {
+                case "--help" or "-h":
+                    options = options with { ShowHelp = true };
+                    break;
+                case "--apply":
+                    options = options with { Apply = true };
+                    break;
+                case "--replace-official":
+                    options = options with { ReplaceOfficial = true };
+                    break;
+                case "--no-startup":
+                    options = options with { NoStartup = true };
+                    break;
+                case "--whatbar":
+                    options = options with { UninstallWhatBar = true };
+                    break;
+                case "--zapfast":
+                    options = options with { UninstallZapFast = true };
+                    break;
+                case "--resume":
+                    options = options with { RecoverResume = true };
+                    break;
+                case "--clear":
+                    options = options with { RecoverClear = true };
+                    break;
+                case "--whatbar-msix":
+                    options = options with { WhatBarMsix = Next(args, ref index, argument) };
+                    break;
+                case "--zapfast-dir":
+                    options = options with { ZapFastDirectory = Next(args, ref index, argument) };
+                    break;
+                default:
+                    if (argument.StartsWith('-')) throw new ArgumentException($"Unknown option: {argument}");
+                    break;
+            }
+        }
+        return options;
+    }
+
+    private static string Next(string[] args, ref int index, string option)
+    {
+        if (index + 1 >= args.Length) throw new ArgumentException($"Missing value for {option}");
+        return args[++index];
+    }
+}
