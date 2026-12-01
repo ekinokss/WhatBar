@@ -36,13 +36,23 @@ License. See [`licenses/WidBar-SDK-MIT.txt`](licenses/WidBar-SDK-MIT.txt).
 
 The WhatBar MSIX uses Microsoft Windows App SDK 2.6.4 and declares framework
 dependencies on Windows App Runtime 2.6.4 and Microsoft.VCLibs 14.0. The
-package also contains binplaced Windows App SDK, WebView2, ONNX Runtime,
-DirectML, WinUI and related runtime files. These components are **not** MIT.
+package also contains binplaced Windows App SDK, WebView2, Windows ML/ONNX
+Runtime, DirectML, WinUI and related runtime files. These components are
+**not** MIT.
 
-- Microsoft Windows App SDK license: [`licenses/Microsoft-WindowsAppSDK-license.txt`](licenses/Microsoft-WindowsAppSDK-license.txt)
-- Microsoft third-party notices: [`licenses/Microsoft-WindowsAppSDK-NOTICE.txt`](licenses/Microsoft-WindowsAppSDK-NOTICE.txt)
-- .NET 8 runtime license: [`licenses/dotnet-runtime-LICENSE.txt`](licenses/dotnet-runtime-LICENSE.txt)
-- .NET third-party notices: [`licenses/dotnet-runtime-ThirdPartyNotices.txt`](licenses/dotnet-runtime-ThirdPartyNotices.txt)
+The license and notice files below are the exact texts shipped in the
+corresponding NuGet packages (Windows App SDK 2.6.4, WebView2 1.0.3719.77 and
+Windows ML Runtime 2.4.89) and the .NET 8.0.33 runtime host. They replace the
+older Microsoft texts previously committed here.
+
+- Windows App SDK 2.6.4 license: [`licenses/Microsoft-WindowsAppSDK-license.txt`](licenses/Microsoft-WindowsAppSDK-license.txt)
+- Windows App SDK 2.6.4 third-party notices: [`licenses/Microsoft-WindowsAppSDK-NOTICE.txt`](licenses/Microsoft-WindowsAppSDK-NOTICE.txt)
+- WebView2 1.0.3719.77 license: [`licenses/Microsoft-WebView2-1.0.3719.77-LICENSE.txt`](licenses/Microsoft-WebView2-1.0.3719.77-LICENSE.txt)
+- WebView2 1.0.3719.77 notice: [`licenses/Microsoft-WebView2-1.0.3719.77-NOTICE.txt`](licenses/Microsoft-WebView2-1.0.3719.77-NOTICE.txt)
+- Windows ML Runtime 2.4.89 license: [`licenses/Microsoft-WindowsML-2.4.89-license.txt`](licenses/Microsoft-WindowsML-2.4.89-license.txt)
+- Windows ML Runtime 2.4.89 third-party notices: [`licenses/Microsoft-WindowsML-2.4.89-ThirdPartyNotices.txt`](licenses/Microsoft-WindowsML-2.4.89-ThirdPartyNotices.txt)
+- .NET 8.0.33 runtime license: [`licenses/dotnet-runtime-LICENSE.txt`](licenses/dotnet-runtime-LICENSE.txt)
+- .NET 8.0.33 third-party notices: [`licenses/dotnet-runtime-ThirdPartyNotices.txt`](licenses/dotnet-runtime-ThirdPartyNotices.txt)
 
 Microsoft's terms govern distribution of binplaced Windows App SDK files,
 including notices and end-user terms. A public distributor must review those
