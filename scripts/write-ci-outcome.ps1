@@ -54,7 +54,7 @@ try {
     $phaseError = "Could not parse phase outcomes: $($_.Exception.Message)"
 }
 
-$required = if ($Kind -eq 'pinned') { @('reconstruct', 'regressions', 'bridgeprobe') } else { @('discover', 'evaluate') }
+$required = if ($Kind -eq 'pinned') { @('reconstruct', 'regressions', 'failclosed', 'bridgeprobe') } else { @('discover', 'evaluate') }
 $missing = @($required | Where-Object { -not $phaseMap -or -not $phaseMap.Contains($_) -or [string]::IsNullOrWhiteSpace($phaseMap[$_]) })
 $anyFailure = @($required | Where-Object { $phaseMap -and $phaseMap.Contains($_) -and $phaseMap[$_] -in @('failure', 'cancelled') }).Count -gt 0
 $anySkipped = @($required | Where-Object { $phaseMap -and $phaseMap.Contains($_) -and $phaseMap[$_] -eq 'skipped' }).Count -gt 0
