@@ -1,21 +1,21 @@
 {
   "schema": 1,
-  "upstream_commit": "92f5ecac34814a77042ceea5827aa8964c3d0c1d",
+  "upstream_commit": "a6f0f624a4a82dbdc5b0b08e721794fbe943348a",
   "patches": [
     {
       "file": "0001-whatbar-bridge-protocol.patch",
-      "sha256": "F96B71A81A296A6E391B13F55192FC44FA4CBBD1E8B70948A87447E4A3839A6F",
-      "size": 254188
+      "sha256": "7F4E36CECD1C4CBB7F52782141EE15D086A6D7186CE9F3A65BB4F740A40004C4",
+      "size": 253792
     },
     {
       "file": "0002-app-state-and-call-projection.patch",
-      "sha256": "5FF6B5749926D7BCA1E46BB99D0E314AE3F972B2DF2FF469FB426810B0CAAEAA",
-      "size": 45054
+      "sha256": "AE6FCE10CD503958D810E7C4CE66F332AA8D593AAF42C6C4DB430DAE4FF44404",
+      "size": 44856
     },
     {
       "file": "0003-backend-worker-archive.patch",
-      "sha256": "6B80C01DDB5BBCF415C3BBCD97A4C1284272D57FF7410168B12DCAF295B09698",
-      "size": 54799
+      "sha256": "789E6F943DD9FDA08119063B363A77161EB393E6B6F2527109075033882F0CFE",
+      "size": 58080
     },
     {
       "file": "0004-original-notification-sounds.patch",
@@ -23,5 +23,5 @@
       "size": 19424
     }
   ],
-  "series_sha256": "1EA2FA15BD4B22FDAF1DE6A7D7D0033D55006E6C17FD0C3D008B0CF67435FC81"
+  "series_sha256": "A643875F0877D7924041551B44DCE34EFAC3A6AAF85F8656FFEAD33D136D4BE3"
 }

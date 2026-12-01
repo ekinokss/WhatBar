@@ -36,7 +36,10 @@ $checks = @(
     @{ name = 'worker'; args = @('test', '--release', '--lib', '--locked', '--target-dir', $targetPath, 'backend::worker::tests::', '--', '--test-threads=1') },
     @{ name = 'app'; args = @('test', '--release', '--lib', '--locked', '--target-dir', $targetPath, 'app::tests::', '--', '--test-threads=1') },
     @{ name = 'call-actions'; args = @('test', '--release', '--lib', '--locked', '--target-dir', $targetPath, 'whatbar_call_actions_are_disabled_by_default', '--', '--test-threads=1') },
-    @{ name = 'read-all'; args = @('test', '--release', '--lib', '--locked', '--target-dir', $targetPath, 'read_all', '--', '--test-threads=1') }
+    @{ name = 'read-all'; args = @('test', '--release', '--lib', '--locked', '--target-dir', $targetPath, 'read_all', '--', '--test-threads=1') },
+    # Every applicable upstream library test, not only the WhatBar-focused
+    # filters above. This runs last so a diagnosis names the narrow suite first.
+    @{ name = 'full-library'; args = @('test', '--release', '--lib', '--locked', '--target-dir', $targetPath, '--', '--test-threads=1') }
 )
 
 try {

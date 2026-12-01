@@ -28,7 +28,7 @@ lightweight notification display, not a second WhatsApp client.
 
 - Windows 11 (the package targets Windows 10.0.22621 or newer).
 - WidBar 1.3.x; the current development host is WidBar 1.3.7.
-- ZapFast 0.21.1 with the WhatBar compatibility patch series in this
+- ZapFast 0.21.3 with the WhatBar compatibility patch series in this
   repository. A stock ZapFast does not expose the read-only bridge.
 - .NET 8 SDK, Visual Studio 2022 Build Tools (or equivalent MSBuild), Rust
   1.98.0 and PowerShell 7 for building from source.

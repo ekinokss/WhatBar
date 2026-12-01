@@ -56,7 +56,7 @@ for the separate source-publication and binary-distribution checklists.
 
 ## Rust dependencies
 
-The pinned ZapFast dependency graph contains 861 packages. The machine-readable
+The pinned ZapFast dependency graph contains 856 packages. The machine-readable
 inventory is [`licenses/rust-dependencies.csv`](licenses/rust-dependencies.csv)
 and the grouped license summary is
 [`licenses/rust-license-summary.json`](licenses/rust-license-summary.json).
@@ -66,6 +66,8 @@ The scan found no GPL-only crate. The review set includes:
 - dual-licensed `r-efi` and `self_cell` with permissive alternatives; the
   GPL/LGPL alternatives are not selected;
 - `CDLA-Permissive-2.0` (`webpki-roots`) and `BSD-1-Clause` alternatives;
+- SQLCipher 4.20 on SQLite 3.54.1 with libtomcrypt 1.18.2, supplied by
+  `sqlcipher-src` under `MIT AND BSD-3-Clause AND blessing AND WTFPL`;
 - OFL font expressions from egui's bundled fonts;
 - MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, Unlicense/CC0 and similar
   permissive expressions.
@@ -73,16 +75,18 @@ The scan found no GPL-only crate. The review set includes:
 MPL-2.0 is file-level copyleft; WhatBar does not modify those crate sources.
 A public binary release must include the MPL notice and make the corresponding
 source available as required. Standard texts, including `BSD-1-Clause`,
-`CDLA-Permissive-2.0` and `OFL-1.1`, are included in
-[`licenses/`](licenses/); the dependency table is the authoritative list.
-This inventory is not a substitute for a full SBOM/license-bundle generation
-immediately before a public release, and it is not a legal clearance.
+`CDLA-Permissive-2.0`, `WTFPL`, the SQLite blessing and `OFL-1.1`, are
+included in [`licenses/`](licenses/); the dependency table is the authoritative
+list. This inventory is not a substitute for a full SBOM/license-bundle
+generation immediately before a public release, and it is not a legal
+clearance.
 
 ## Fonts and icons
 
 The reconstructed ZapFast source includes:
 
-- Inter and Noto Color Emoji under the SIL Open Font License 1.1;
+- Inter and Noto Color Emoji under the SIL Open Font License 1.1; the bundled
+  Noto Color Emoji asset was refreshed in ZapFast 0.21.3 under the same license;
 - Lucide/Feather icons under ISC/MIT;
 - CC0/public-domain demo media compiled only with the `demo` feature.
 

@@ -1,8 +1,8 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 387da0c0efb89c50c49d745bf89e3f67231affc0..319caaaed75b61d2450a54dfb877cb733fd07087 100644
+index 5bc03e8..ca64ffe 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -301,8 +301,9 @@ nokhwa = { version = "0.10.11", default-features = false, features = ["input-avf
+@@ -307,8 +307,9 @@ nokhwa = { version = "0.10.11", default-features = false, features = ["input-avf
  
  [target.'cfg(windows)'.dependencies]
  windows-native-keyring-store = { version = "1.1", default-features = false }
@@ -14,7 +14,7 @@ index 387da0c0efb89c50c49d745bf89e3f67231affc0..319caaaed75b61d2450a54dfb877cb73
  # Accesses the native window handle for the Messages theme's Mica backdrop.
  raw-window-handle = "0.6"
  # The camera for video calls, through Media Foundation.
-@@ -334,6 +335,10 @@ harness = false
+@@ -340,6 +341,10 @@ harness = false
  [features]
  # Sample data, layout tests, and screenshots. Not used in release builds.
  demo = []
@@ -27,7 +27,7 @@ index 387da0c0efb89c50c49d745bf89e3f67231affc0..319caaaed75b61d2450a54dfb877cb73
  lto = "thin"
 diff --git a/examples/whatbar_bridge_fixture.rs b/examples/whatbar_bridge_fixture.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..1cc37a1866989f9be1fb189ec6dee7faaaa3f98a
+index 0000000..1cc37a1
 --- /dev/null
 +++ b/examples/whatbar_bridge_fixture.rs
 @@ -0,0 +1,123 @@
@@ -156,7 +156,7 @@ index 0000000000000000000000000000000000000000..1cc37a1866989f9be1fb189ec6dee7fa
 +}
 diff --git a/examples/whatbar_fixture.rs b/examples/whatbar_fixture.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..a2f0e6be004866f3831cfc61c7f330ac21a402d3
+index 0000000..a2f0e6b
 --- /dev/null
 +++ b/examples/whatbar_fixture.rs
 @@ -0,0 +1,134 @@
@@ -295,16 +295,16 @@ index 0000000000000000000000000000000000000000..a2f0e6be004866f3831cfc61c7f330ac
 +    Ok((sequence, state))
 +}
 diff --git a/src/lib.rs b/src/lib.rs
-index d388da96a0377b4b44cf4c45dc0ca70b49a96483..f3c8b0613bca92684fe895e181f7b7fc2b673420 100644
+index 9519527..7c28603 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -62,3 +62,4 @@ pub mod video;
+@@ -64,3 +64,4 @@ pub mod video;
  pub mod video_rate;
  pub mod voice;
  pub mod wallpaper;
 +pub mod whatbar;
 diff --git a/src/main.rs b/src/main.rs
-index 62e5fa7acfa3b0927b13c2f7ba6f6a43db0f098f..c55ca2f0dc3ddd5b3db5e2437029759b662ff270 100644
+index 3a30cb5..ae51655 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -25,6 +25,12 @@ struct Cli {
@@ -341,7 +341,7 @@ index 62e5fa7acfa3b0927b13c2f7ba6f6a43db0f098f..c55ca2f0dc3ddd5b3db5e2437029759b
          app.update_arguments.push("--verbose".into());
 diff --git a/src/whatbar.rs b/src/whatbar.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..f22d76d2c0c382a1648f3a0fc5bca84ef3d00260
+index 0000000..59ddedd
 --- /dev/null
 +++ b/src/whatbar.rs
 @@ -0,0 +1,6304 @@
