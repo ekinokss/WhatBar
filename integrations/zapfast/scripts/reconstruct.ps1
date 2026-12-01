@@ -73,6 +73,17 @@ function Get-Sha256Text([string]$Text) {
     }
 }
 
+function Get-VersionLine {
+    param(
+        [object[]]$Output,
+        [string]$Pattern
+    )
+    $lines = @($Output | ForEach-Object { $_.ToString() })
+    $match = @($lines | Where-Object { $_ -match $Pattern } | Select-Object -Last 1)
+    if ($match.Count -gt 0) { return $match[0].Trim() }
+    return (($lines -join "`n").Trim())
+}
+
 function Invoke-Git {
     param(
         [Parameter(Mandatory = $true)][string]$WorkDir,
@@ -368,10 +379,28 @@ $toolchainInfo = [ordered]@{
 }
 Push-Location $source
 try {
-    $toolchainInfo.rustc_version = (& rustc --version 2>&1 | Out-String).Trim()
-    $toolchainInfo.cargo_version = (& cargo --version 2>&1 | Out-String).Trim()
-    $toolchainInfo.rustc_verbose = (& rustc -Vv 2>&1 | Out-String).Trim()
-    $toolchainInfo.active_toolchain = (& rustup show active-toolchain 2>&1 | Out-String).Trim()
+    $rustcVersionOutput = @(& rustc --version 2>&1)
+    $toolchainInfo.rustc_version = Get-VersionLine $rustcVersionOutput '^rustc \d+\.\d+\.\d+'
+    $cargoVersionOutput = @(& cargo --version 2>&1)
+    $toolchainInfo.cargo_version = Get-VersionLine $cargoVersionOutput '^cargo \d+\.\d+\.\d+'
+
+    $verboseLines = @(& rustc -Vv 2>&1 | ForEach-Object { $_.ToString() })
+    $verboseStart = -1
+    for ($i = 0; $i -lt $verboseLines.Count; $i++) {
+        if ($verboseLines[$i] -match '^rustc \d+\.\d+\.\d+') { $verboseStart = $i; break }
+    }
+    if ($verboseStart -ge 0) {
+        $verboseLines = @($verboseLines[$verboseStart..($verboseLines.Count - 1)])
+    }
+    $toolchainInfo.rustc_verbose = ($verboseLines -join "`n").Trim()
+
+    $activeLines = @(& rustup show active-toolchain 2>&1 | ForEach-Object { $_.ToString() })
+    $activeLine = @($activeLines | Where-Object { $_ -match '\S' } | Select-Object -Last 1)
+    $toolchainInfo.active_toolchain = if ($activeLine.Count -gt 0) {
+        $activeLine[0].Trim()
+    } else {
+        ($activeLines -join "`n").Trim()
+    }
     foreach ($property in @('rustc_version', 'cargo_version', 'rustc_verbose', 'active_toolchain')) {
         if ($toolchainInfo[$property]) {
             $sanitized = $toolchainInfo[$property].Replace($source, '<workspace>/source')
