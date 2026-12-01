@@ -116,6 +116,7 @@ WhatBar compatibility build.
 | `0004-original-notification-sounds.patch` | `THIRD-PARTY-NOTICES.md` | Removes the Pidgin GPLv2 sound notice and records the original WhatBar sound assets and upstream MIT attribution |
 | `0005-backend-lifecycle.patch` | `src/autostart.rs`, `src/updates.rs`, `src/main.rs`, `src/app.rs`, `src/ui/settings.rs`, `src/archive.rs`, `src/backend/worker.rs` | WhatBar-owned startup, disabled upstream updater, managed-update UI, debug invariant pinning global reads outside runtime-event batches |
 | `0006-upgrade-safety.patch` | `src/archive.rs` | Synthetic encrypted old-schema fixture proving forward archive migration keeps rows; no backward executable guarantee |
+| `0007-read-batch-guard.patch` | `src/archive.rs`, `src/backend/worker.rs` | Runtime refusal of a global read while an outer archive batch is open; release-safe regression test |
 
 ### Backend lifecycle
 
