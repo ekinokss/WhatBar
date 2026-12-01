@@ -40,9 +40,22 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          & git config --local --unset-all 'http.https://github.com/.extraheader' 2>$null
-          if ($LASTEXITCODE -notin @(0, 5)) { throw "Could not clear checkout credentials: $LASTEXITCODE" }
+          $headerKey = 'http.https://github.com/.extraheader'
+          & git config --local --unset-all $headerKey 2>$null
+          $unsetExit = $LASTEXITCODE
+          if ($unsetExit -notin @(0, 5)) {
+            throw "Could not clear checkout credentials (git exit $unsetExit)."
+          }
+          $null = & git config --local --get-all $headerKey 2>$null
+          $getExit = $LASTEXITCODE
+          if ($getExit -eq 0) {
+            throw 'Persisted checkout credential header is still present.'
+          }
+          if ($getExit -ne 1) {
+            throw "Could not verify checkout credential removal (git exit $getExit)."
+          }
           Write-Host 'Persisted checkout credentials are absent.'
+          exit 0
 
       - name: Discover candidate
         id: discover
@@ -85,9 +98,22 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          & git config --local --unset-all 'http.https://github.com/.extraheader' 2>$null
-          if ($LASTEXITCODE -notin @(0, 5)) { throw "Could not clear checkout credentials: $LASTEXITCODE" }
+          $headerKey = 'http.https://github.com/.extraheader'
+          & git config --local --unset-all $headerKey 2>$null
+          $unsetExit = $LASTEXITCODE
+          if ($unsetExit -notin @(0, 5)) {
+            throw "Could not clear checkout credentials (git exit $unsetExit)."
+          }
+          $null = & git config --local --get-all $headerKey 2>$null
+          $getExit = $LASTEXITCODE
+          if ($getExit -eq 0) {
+            throw 'Persisted checkout credential header is still present.'
+          }
+          if ($getExit -ne 1) {
+            throw "Could not verify checkout credential removal (git exit $getExit)."
+          }
           Write-Host 'Persisted checkout credentials are absent.'
+          exit 0
 
       - name: Set up .NET 8
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
