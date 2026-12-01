@@ -4,8 +4,8 @@
   "patches": [
     {
       "file": "0001-whatbar-bridge-protocol.patch",
-      "sha256": "9C4677C2813CCE0400264DEAD174D90F9B31822F276181CAFF035950BB3C5462",
-      "size": 254098
+      "sha256": "F96B71A81A296A6E391B13F55192FC44FA4CBBD1E8B70948A87447E4A3839A6F",
+      "size": 254188
     },
     {
       "file": "0002-app-state-and-call-projection.patch",
@@ -23,5 +23,5 @@
       "size": 19424
     }
   ],
-  "series_sha256": "FA936A2CDE1654C1025BD8EAC1E4F8D09EE97DBB16C9FD27743E852391601B39"
+  "series_sha256": "1EA2FA15BD4B22FDAF1DE6A7D7D0033D55006E6C17FD0C3D008B0CF67435FC81"
 }

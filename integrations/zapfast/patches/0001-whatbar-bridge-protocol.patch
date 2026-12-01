@@ -344,7 +344,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..f22d76d2c0c382a1648f3a0fc5bca84ef3d00260
 --- /dev/null
 +++ b/src/whatbar.rs
-@@ -0,0 +1,6303 @@
+@@ -0,0 +1,6304 @@
 +//! Opt-in, local summary and exact-chat navigation bridge for the WhatBar
 +//! WidBar widget.
 +//!
@@ -4574,7 +4574,8 @@ index 0000000000000000000000000000000000000000..f22d76d2c0c382a1648f3a0fc5bca84e
 +            let sddl = user_only_sddl().unwrap();
 +            let (mut file, temp) = create_discovery_temp(dir.path(), &sddl).unwrap();
 +            let acl = file_sddl(&temp);
-+            assert!(acl.contains(&sid), "{acl}");
++            let sid_alias = sid.ends_with("-500") && acl.contains(";;;LA");
++            assert!(acl.contains(&sid) || sid_alias, "{acl}");
 +            assert!(acl.contains(";;;SY"), "{acl}");
 +            assert!(!acl.contains(";;;WD"), "inherited Everyone ACE: {acl}");
 +            let everyone = everyone_effective_access(&temp);
