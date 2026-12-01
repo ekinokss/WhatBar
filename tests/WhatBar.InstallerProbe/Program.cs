@@ -22,6 +22,7 @@ internal static class Program
         Run("recover without a journal does not install", RecoverWithoutJournal);
         Run("apply records a journal and never starts ZapFast", ApplyJournal);
         Run("failed apply is resumable from its journal", FailedApplyIsResumable);
+        Run("recover clear removes the journal", RecoverClearRemovesJournal);
         Run("dry run does not mutate", DryRunDoesNotMutate);
 
         Console.WriteLine(failures == 0 ? "PASS: installer contract probe" : $"FAIL: {failures} case(s)");
@@ -237,6 +238,18 @@ internal static class Program
         Check(executor.Execute(resumed, Request(apply: true, recoverResume: true)), "resume succeeds");
         Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "resumed journal completes");
         Check(environment.InstalledMsix.Contains(Msix), "resume installed WhatBar");
+    }
+
+    private static void RecoverClearRemovesJournal()
+    {
+        var environment = Base();
+        environment.Journal = """
+            {"schema":1,"status":"failed","started_utc":"2026-12-02T00:00:00Z","completed_actions":[],"remaining_actions":["install WhatBar"]}
+            """;
+        var plan = new InstallerPlanner(environment).Plan(Request(recover: true, recoverClear: true, apply: true));
+        Check(plan.CanApply && Has(plan, PlanActionKind.ClearJournal), "clear plan is available");
+        Check(new InstallerExecutor(environment).Execute(plan, Request(recover: true, recoverClear: true, apply: true)), "clear applies");
+        Check(environment.Journal is null, "journal is removed rather than recreated");
     }
 
     private static void DryRunDoesNotMutate()

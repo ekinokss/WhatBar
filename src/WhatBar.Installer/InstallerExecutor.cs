@@ -22,6 +22,12 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             }
             return false;
         }
+        if (plan.Actions.Count == 1 && plan.Actions[0].Kind == PlanActionKind.ClearJournal)
+        {
+            environment.ClearJournal();
+            environment.Log("Cleared the interrupted installation journal.");
+            return true;
+        }
 
         var journal = new InstallJournal.Record
         {
