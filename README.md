@@ -47,7 +47,13 @@ Build the widget and its tests from a checkout:
 ```powershell
 dotnet build src\WhatBar.Widget\WhatBar.Widget.csproj -c Release -p:Platform=x64
 dotnet build tests\WhatBar.BridgeProbe\WhatBar.BridgeProbe.csproj -c Release -p:Platform=x64
+dotnet build src\WhatBar.Installer\WhatBar.Installer.csproj -c Release -p:Platform=x64
+dotnet run --project src\WhatBar.Installer\WhatBar.Installer.csproj -- plan
 ```
+
+The installer is dry-run by default and never starts ZapFast. Run the synthetic
+installer contracts with
+`dotnet run --project tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -c Release -p:Platform=x64`.
 
 Build the MSIX with Visual Studio/MSBuild from `WhatBar.sln` or
 `src\WhatBar.Package\WhatBar.Package.wapproj`. Do not install an unsigned
@@ -110,6 +116,15 @@ privacy review. Until then, the package should be treated as an unsigned
 developer artifact only. Source-publication and binary-distribution obligations
 are separated in
 [`docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md`](docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md).
+
+The installer foundation lives in `src/WhatBar.Installer`; it is a dry-run-first
+single entry point that detects WidBar, WhatBar and official/portable/compatible
+ZapFast, preserves account data and refuses to start a second session. See
+[`docs/public/INSTALLER-FOUNDATION.md`](docs/public/INSTALLER-FOUNDATION.md),
+with the upgrade plan in
+[`docs/public/UPGRADE-ROLLBACK.md`](docs/public/UPGRADE-ROLLBACK.md) and the
+signing inquiry in
+[`docs/public/SIGNING-ELIGIBILITY.md`](docs/public/SIGNING-ELIGIBILITY.md).
 
 ## License
 

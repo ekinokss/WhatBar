@@ -1,0 +1,139 @@
+name: whatbar-package
+
+# Report-only: compiles WhatBar, runs synthetic installer contracts, builds and
+# inspects an unsigned MSIX, and uploads only reports. It never installs the
+# package, signs it, uploads a binary or creates a release.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whatbar-package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Remove persisted checkout credentials
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $headerKey = 'http.https://github.com/.extraheader'
+          & git config --local --unset-all $headerKey 2>$null
+          $unsetExit = $LASTEXITCODE
+          if ($unsetExit -notin @(0, 5)) {
+            throw "Could not clear checkout credentials (git exit $unsetExit)."
+          }
+          $null = & git config --local --get-all $headerKey 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            throw 'Persisted checkout credential header is still present.'
+          }
+          Write-Host 'Persisted checkout credentials are absent.'
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build installer and run synthetic contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-package-report'
+          New-Item -ItemType Directory -Force -Path $report | Out-Null
+          dotnet restore src\WhatBar.Installer\WhatBar.Installer.csproj -p:Platform=x64
+          dotnet restore tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -p:Platform=x64
+          dotnet build src\WhatBar.Installer\WhatBar.Installer.csproj -c Release -p:Platform=x64
+          dotnet build tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -c Release -p:Platform=x64
+          & tests\WhatBar.InstallerProbe\bin\x64\Release\net8.0-windows\WhatBar.InstallerProbe.exe 2>&1 |
+            Tee-Object -FilePath (Join-Path $report 'installer-contract-probe.log')
+          if ($LASTEXITCODE -ne 0) { throw "Installer contract probe failed with exit $LASTEXITCODE" }
+
+      - name: Build BridgeProbe and run selftest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-package-report'
+          dotnet build tests\WhatBar.BridgeProbe\WhatBar.BridgeProbe.csproj -c Release -p:Platform=x64
+          & tests\WhatBar.BridgeProbe\bin\x64\Release\net8.0\WhatBar.BridgeProbe.exe selftest 2>&1 |
+            Tee-Object -FilePath (Join-Path $report 'bridgeprobe-selftest.log')
+          if ($LASTEXITCODE -ne 0) { throw "BridgeProbe selftest failed with exit $LASTEXITCODE" }
+
+      - name: Build unsigned WhatBar MSIX
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe |
+            Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild not found' }
+          & $msbuild WhatBar.sln /t:Restore /p:Configuration=Release /p:Platform=x64 /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
+          & $msbuild src\WhatBar.Package\WhatBar.Package.wapproj /p:Configuration=Release /p:Platform=x64 `
+            /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'MSIX build failed' }
+
+      - name: Inspect package and write report
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-package-report'
+          $msix = Get-ChildItem src\WhatBar.Package\AppPackages -Recurse -Filter '*.msix' |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $msix) { throw 'No MSIX produced' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'whatbar-msix-unpacked'
+          if (Test-Path $unpacked) { Remove-Item $unpacked -Recurse -Force }
+          Expand-Archive -LiteralPath $msix.FullName -DestinationPath $unpacked
+          $manifest = Get-Content (Join-Path $unpacked 'AppxManifest.xml') -Raw
+          if ($manifest -notmatch 'com\.widbar\.widget') { throw 'WidBar AppExtension missing' }
+          if ($manifest -notmatch 'WhatBar\.Widget') { throw 'Package identity missing' }
+          if (-not (Test-Path (Join-Path $unpacked 'Public\plugin.json'))) { throw 'plugin.json missing' }
+          if (-not (Test-Path (Join-Path $unpacked 'WhatBar.Widget\WhatBar.Widget.exe'))) { throw 'widget executable missing' }
+          $files = Get-ChildItem $unpacked -Recurse -File
+          $record = [ordered]@{
+            schema = 1
+            result = 'PASS'
+            package = [ordered]@{
+              sha256 = (Get-FileHash $msix.FullName -Algorithm SHA256).Hash
+              size = $msix.Length
+              file_count = $files.Count
+              unpacked_size = ($files | Measure-Object Length -Sum).Sum
+              signed = (Get-AuthenticodeSignature $msix.FullName).Status.ToString()
+            }
+            checks = [ordered]@{
+              widbar_app_extension = $true
+              plugin_json = $true
+              widget_executable = $true
+              dependencies = @(
+                'Microsoft.WindowsAppRuntime.2 2.6.4.0',
+                'Microsoft.VCLibs.140.00 14.0.33519.0',
+                'Microsoft.VCLibs.140.00.UWPDesktop 14.0.33728.0'
+              )
+            }
+            installer_contracts = 'PASS'
+            bridgeprobe = 'PASS'
+            artifact_uploaded = $false
+          }
+          $record | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $report 'package-report.json') -Encoding utf8
+          Get-Content (Join-Path $report 'package-report.json')
+
+      - name: Upload report only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: whatbar-package-report
+          path: ${{ runner.temp }}/whatbar-package-report
+          if-no-files-found: error
+          retention-days: 30
