@@ -32,6 +32,13 @@ before compilation and patches the upstream notice.
 WidBar.SDK 2.3.0 is Copyright (c) 2026 WidBar and licensed under the MIT
 License. See [`licenses/WidBar-SDK-MIT.txt`](licenses/WidBar-SDK-MIT.txt).
 
+## Release SBOM
+
+The exact release-graph SBOMs are in
+[`licenses/release-sbom`](licenses/release-sbom/): 555 Rust components for the
+ZapFast compatibility build and 21 components for the WhatBar MSIX. They are
+source-graph inventories, not a byte-for-byte binary analysis.
+
 ## Microsoft components
 
 The WhatBar MSIX uses Microsoft Windows App SDK 2.6.4 and declares framework

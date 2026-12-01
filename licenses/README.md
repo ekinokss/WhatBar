@@ -3,6 +3,15 @@
 This directory contains the license and notice material for the public WhatBar
 snapshot.
 
+## Release SBOMs
+
+- `release-sbom/zapfast-v0.21.3-windows-x64.cdx.json` — 555-component Rust
+  release graph.
+- `release-sbom/whatbar-0.1.0-windows-x64.cdx.json` — 21-component WhatBar MSIX
+  graph.
+
+See `release-sbom/README.md` for the exact source, hashes and limitations.
+
 ## WhatBar, ZapFast and the patch kit
 
 - `MIT.txt` - canonical MIT text used by WhatBar-owned source and the patch kit.
