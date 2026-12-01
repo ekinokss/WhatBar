@@ -20,6 +20,7 @@ internal static class Program
         Run("interrupted installation requires recovery", InterruptedRequiresRecovery);
         Run("recover without a journal does not install", RecoverWithoutJournal);
         Run("apply records a journal and never starts ZapFast", ApplyJournal);
+        Run("failed apply is resumable from its journal", FailedApplyIsResumable);
         Run("dry run does not mutate", DryRunDoesNotMutate);
 
         Console.WriteLine(failures == 0 ? "PASS: installer contract probe" : $"FAIL: {failures} case(s)");
@@ -203,6 +204,24 @@ internal static class Program
         Check(startup.Command.Contains("--whatbar-bridge") && startup.Command.Contains("--start-hidden"), "single startup entry has both flags");
         Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "journal completed");
         Check(environment.Processes.Count == 0, "installer did not start a process");
+    }
+
+    private static void FailedApplyIsResumable()
+    {
+        var environment = Base();
+        environment.FailInstallMsix = true;
+        var plan = new InstallerPlanner(environment).Plan(Request(apply: true));
+        var executor = new InstallerExecutor(environment);
+        Check(!executor.Execute(plan, Request(apply: true)), "failed apply returns false");
+        Check(environment.Journal?.Contains("\"status\": \"failed\"") == true, "journal records failure");
+        Check(environment.InstalledMsix.Count == 0, "failed MSIX install was not recorded as complete");
+
+        environment.FailInstallMsix = false;
+        var resumed = new InstallerPlanner(environment).Plan(Request(apply: true, recoverResume: true));
+        Check(resumed.CanApply && Has(resumed, PlanActionKind.ResumeJournal), "resume plan is available");
+        Check(executor.Execute(resumed, Request(apply: true, recoverResume: true)), "resume succeeds");
+        Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "resumed journal completes");
+        Check(environment.InstalledMsix.Contains(Msix), "resume installed WhatBar");
     }
 
     private static void DryRunDoesNotMutate()

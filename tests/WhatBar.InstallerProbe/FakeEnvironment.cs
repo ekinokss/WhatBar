@@ -23,6 +23,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public List<string> OpenedStores { get; } = [];
     public List<string> Logged { get; } = [];
     public List<string> Copied { get; } = [];
+    public bool FailInstallMsix { get; set; }
     public string? Journal { get; set; }
 
     public IReadOnlyList<PackageInfo> GetPackages() => Packages;
@@ -59,7 +60,11 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
 
     public string? GetFileVersion(string path) => Versions.TryGetValue(path, out var version) ? version : null;
 
-    public void InstallMsix(string path) => InstalledMsix.Add(path);
+    public void InstallMsix(string path)
+    {
+        if (FailInstallMsix) throw new InvalidOperationException("synthetic package failure");
+        InstalledMsix.Add(path);
+    }
     public void UninstallMsix(string packageName) => UninstalledMsix.Add(packageName);
     public void UninstallMsi(string productCode) => UninstalledMsi.Add(productCode);
 
