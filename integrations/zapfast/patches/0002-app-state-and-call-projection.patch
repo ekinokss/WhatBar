@@ -1,0 +1,1113 @@
+diff --git a/src/app.rs b/src/app.rs
+index 31879c38cbda18b3e6bca219539551023cd393b5..655848cdca931fcc0908d78d37893469dd488622 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -971,6 +971,22 @@ pub struct App {
+     /// The app lock: whether the window shows only the lock screen, the
+     /// inactivity count, and the Settings password form.
+     pub app_lock: crate::app_lock::AppLock,
++    /// Opt-in local WhatBar bridge. `None` unless `--whatbar-bridge` was
++    /// passed; it never changes WhatsApp state.
++    pub whatbar_bridge: Option<crate::whatbar::Bridge>,
++    whatbar_sequence: u64,
++    whatbar_dirty: bool,
++    /// Opaque lifecycle and action identity for the current call. The id is
++    /// stable for one call; the token is rotated when authorization changes
++    /// and is exposed only while an incoming call may be acted on.
++    pub(crate) whatbar_call_id: Option<String>,
++    pub(crate) whatbar_call_token: Option<String>,
++    whatbar_call_key: Option<(u64, String, String)>,
++    whatbar_call_action_used: Option<String>,
++    /// The verified local message-toast owner. False means ZapFast owns its
++    /// message toasts; true only while WhatBar holds a live local lease.
++    /// Call alerts and ringing are outside this flag.
++    whatbar_message_owner: std::sync::Arc<std::sync::atomic::AtomicBool>,
+     /// Spoken announcements for screen readers, emitted every frame.
+     pub announcer: crate::announcer::Announcer,
+     /// Whether "Connection lost" was announced, so the way back is announced
+@@ -1360,11 +1376,16 @@ fn tray_colour(panel_dark: Option<bool>) -> fastframe_tray::IconColour {
+ pub struct AppOptions {
+     /// Registers the system-tray item.
+     pub tray: bool,
++    /// Publishes the WhatBar summary over a local named pipe.
++    pub whatbar_bridge: bool,
+ }
+ 
+ impl Default for AppOptions {
+     fn default() -> Self {
+-        Self { tray: true }
++        Self {
++            tray: true,
++            whatbar_bridge: false,
++        }
+     }
+ }
+ 
+@@ -1412,6 +1433,23 @@ impl App {
+             .unwrap_or(0)
+             .min(accounts.len() - 1);
+         let mut app = Self::with_accounts(dirs, settings, roster, accounts, active, waker.clone());
++        if options.whatbar_bridge {
++            match crate::whatbar::default_discovery_path().and_then(|path| {
++                crate::whatbar::Bridge::start(
++                    path,
++                    &crate::whatbar::snapshot(&app, 1),
++                    app.waker.clone(),
++                    std::sync::Arc::clone(&app.whatbar_message_owner),
++                )
++            }) {
++                Ok(bridge) => {
++                    app.whatbar_sequence = 1;
++                    app.whatbar_bridge = Some(bridge);
++                    log::info!("WhatBar bridge is listening");
++                }
++                Err(error) => log::warn!("WhatBar bridge unavailable: {error}"),
++            }
++        }
+         app.pauses_media = true;
+         app.call_tones = crate::call_tones::Tones::new(true);
+         app.badge = Some(crate::notify::Badge::new(fastframe_desktop::desktop_entry(
+@@ -1785,6 +1823,14 @@ impl App {
+             notifications: Default::default(),
+             badge: None,
+             app_lock,
++            whatbar_bridge: None,
++            whatbar_sequence: 0,
++            whatbar_dirty: false,
++            whatbar_call_id: None,
++            whatbar_call_token: None,
++            whatbar_call_key: None,
++            whatbar_call_action_used: None,
++            whatbar_message_owner: Default::default(),
+             announcer: Default::default(),
+             announced_offline: false,
+             announced_connecting: false,
+@@ -1939,7 +1985,11 @@ impl App {
+             (self.adding_account && !self.is_linked()).then(|| self.account().id.clone());
+         self.park_composer();
+         self.clear_account_ui();
++        // Leaving an account invalidates any global read authorized there.
++        self.backend.bump_authorization();
+         self.active = index;
++        self.whatbar_call_token = None;
++        self.whatbar_dirty = true;
+         self.adding_account = false;
+         if let Some(abandoned) = abandoned {
+             self.remove_account(abandoned);
+@@ -2485,8 +2535,77 @@ impl App {
+         self.notifications.reset_throttle(&account, chat);
+     }
+ 
++    /// Positive evidence for S-020: the window is up and focused, the chat
++    /// view is showing, and the chat it is showing. Merely selecting a chat in
++    /// a hidden or unfocused window is not foreground evidence.
++    pub fn whatbar_foreground(&self) -> (bool, Option<String>) {
++        let foreground =
++            !self.events_hidden && !self.window_hidden && self.window_focused && self.chat_view();
++        let chat = if foreground {
++            self.open_chat.clone()
++        } else {
++            None
++        };
++        (foreground, chat)
++    }
++
++    /// Whether the verified local WhatBar lease currently owns message toasts.
++    pub fn whatbar_message_owner(&self) -> bool {
++        self.whatbar_message_owner
++            .load(std::sync::atomic::Ordering::Acquire)
++    }
++
++    /// Offers one genuine live incoming message to the verified owner. The
++    /// bridge rechecks its liveness lease before ZapFast decides whether to
++    /// keep its own message toast.
++    fn publish_whatbar_incoming(&mut self, chat_id: &str, message: &Message) {
++        if !self.whatbar_message_owner() || self.app_lock.is_locked() {
++            return;
++        }
++        let Some(chat) = self.chat(chat_id) else {
++            return;
++        };
++        if chat.locked {
++            return;
++        }
++        let Some(bridge) = &self.whatbar_bridge else {
++            // No bridge cannot own anything. Never leave the app-visible
++            // owner flag latched without a delivery path.
++            self.whatbar_message_owner
++                .store(false, std::sync::atomic::Ordering::Release);
++            return;
++        };
++        let now = crate::util::now();
++        let (foreground, foreground_chat) = self.whatbar_foreground();
++        let handed_off = bridge.publish_event(crate::whatbar::IncomingEvent {
++            schema: crate::whatbar::EVENT_SCHEMA,
++            kind: "incoming",
++            sequence: 0,
++            generation: self.whatbar_sequence,
++            account_id: self.account().id.0.clone(),
++            chat_id: chat_id.to_owned(),
++            message_id: message.id.clone(),
++            timestamp: message.timestamp,
++            foreground,
++            foreground_chat,
++            muted: chat.muted(now),
++            archived: chat.archived,
++            group: chat.is_group(),
++        });
++        if !handed_off {
++            // The lease did not actually deliver this event. Drop it now so
++            // ZapFast's own message toast is not suppressed.
++            bridge.clear_notification_owner("event was not accepted");
++        }
++    }
++
+     /// Sends a desktop notification for an unseen incoming message.
+     fn maybe_notify(&mut self, chat_id: &str, message: &Message) {
++        // A verified WhatBar lease owns message toasts. Calls never pass
++        // through here, so ZapFast keeps its own ringing and call alerts.
++        if self.whatbar_message_owner() {
++            return;
++        }
+         if !self.account().settings.notifications || self.power.conditions().display_off {
+             return;
+         }
+@@ -3656,6 +3775,20 @@ impl App {
+     }
+ 
+     fn apply_backend_event(&mut self, event: Event, live: bool) {
++        if matches!(
++            &event,
++            Event::Chats(_)
++                | Event::ChatUpdated(_)
++                | Event::Link(_)
++                | Event::Me { .. }
++                | Event::Incoming { .. }
++                | Event::MessageUpdated(_)
++                | Event::MessageDeleted { .. }
++                | Event::ChatRemoved { .. }
++                | Event::ChatCleared { .. }
++        ) {
++            self.whatbar_dirty = true;
++        }
+         match event {
+             Event::StorageStats {
+                 stats,
+@@ -4041,7 +4174,12 @@ impl App {
+                         .collect();
+                 }
+             }
+-            Event::Incoming { chat, message } => self.maybe_notify(&chat, &message),
++            Event::Incoming { chat, message } => {
++                if live {
++                    self.publish_whatbar_incoming(&chat, &message);
++                }
++                self.maybe_notify(&chat, &message);
++            }
+             Event::Picked {
+                 chat,
+                 paths,
+@@ -5045,6 +5183,13 @@ impl App {
+ 
+     /// Updates one account's link state, discarding its drafts when it is unlinked.
+     fn handle_link(&mut self, status: LinkStatus, live: bool) {
++        // Every link transition invalidates queued global-read authorization.
++        // The worker checks this epoch before each chat.
++        self.backend.bump_authorization();
++        // The bridge snapshot must follow link transitions. Without this, a
++        // reconnect after the bridge's initial snapshot can leave WhatBar on
++        // the stale disconnected state even though the account is connected.
++        self.whatbar_dirty = true;
+         // Only a drop after being connected is news; the startup sequence
+         // (Starting, Connecting, Connected) stays silent. An account that is
+         // not on screen is never announced.
+@@ -7238,6 +7383,7 @@ impl App {
+ 
+     fn apply_actions(&mut self, ctx: &egui::Context) {
+         let deferred = std::mem::take(&mut self.deferred_account_actions);
++        let mut had_actions = !deferred.is_empty();
+         for (id, action) in deferred {
+             let Some(index) = self.accounts.iter().position(|account| account.id == id) else {
+                 continue;
+@@ -7248,6 +7394,7 @@ impl App {
+             self.active = previous;
+         }
+         let mut actions = std::mem::take(&mut self.actions);
++        had_actions |= !actions.is_empty();
+         while !actions.is_empty() {
+             for action in actions.drain(..) {
+                 self.apply(action, ctx);
+@@ -7255,6 +7402,9 @@ impl App {
+             }
+             actions = std::mem::take(&mut self.actions);
+         }
++        if had_actions {
++            self.whatbar_dirty = true;
++        }
+         // A frame with no queued action still fixes the opening place, so the
+         // first navigation has somewhere to return to.
+         self.record_location();
+@@ -10419,12 +10569,172 @@ impl App {
+         self.tick_audio(ctx);
+         self.tick_video(ctx);
+         self.apply_actions(ctx);
++        self.handle_whatbar_navigation(ctx);
++        self.handle_whatbar_read_all();
++        self.handle_whatbar_call_action();
+         self.sync_chat_export_permission();
+         self.sync_prefetch();
+         self.hold_media();
+         self.follow_receipts();
+         self.sync_badge();
+         self.request_attention(ctx);
++        self.publish_whatbar_if_dirty();
++    }
++
++    /// Sends a full replacement snapshot only after state that the bridge
++    /// exposes changed. This is event-driven: no timer and no per-frame
++    /// serialization while nothing visible changed.
++    fn publish_whatbar_if_dirty(&mut self) {
++        if !std::mem::take(&mut self.whatbar_dirty) {
++            return;
++        }
++        self.whatbar_sequence = self.whatbar_sequence.wrapping_add(1);
++        let snapshot = crate::whatbar::snapshot(self, self.whatbar_sequence);
++        if let Some(bridge) = &self.whatbar_bridge {
++            bridge.publish(&snapshot);
++        }
++    }
++
++    fn handle_whatbar_navigation(&mut self, ctx: &egui::Context) {
++        loop {
++            let request = self
++                .whatbar_bridge
++                .as_ref()
++                .and_then(crate::whatbar::Bridge::take_navigation);
++            let Some(request) = request else {
++                break;
++            };
++            let result = self.navigate_whatbar(
++                &request.account_id,
++                &request.chat_id,
++                request.generation,
++                ctx,
++            );
++            request.complete(result);
++        }
++    }
++
++    fn handle_whatbar_read_all(&mut self) {
++        loop {
++            let request = self
++                .whatbar_bridge
++                .as_ref()
++                .and_then(crate::whatbar::Bridge::take_read_all);
++            let Some(request) = request else {
++                break;
++            };
++            self.admit_whatbar_read_all(request);
++        }
++    }
++
++    /// Validates a user-initiated global read against the current lock, link,
++    /// account and published generation before it can reach the worker.
++    fn admit_whatbar_read_all(&mut self, mut request: crate::whatbar::ReadAllRequest) {
++        let request_id = request.request_id.clone();
++        if request.expires_at <= std::time::Instant::now() {
++            request.complete(crate::whatbar::ReadAllResult::rejected(
++                request_id,
++                "Read request expired before admission",
++            ));
++            return;
++        }
++        if self.app_lock.is_locked() {
++            request.complete(crate::whatbar::ReadAllResult::rejected(
++                request_id,
++                "ZapFast is locked",
++            ));
++            return;
++        }
++        if self.link != crate::backend::LinkStatus::Connected {
++            request.complete(crate::whatbar::ReadAllResult::rejected(
++                request_id,
++                "WhatsApp is not connected",
++            ));
++            return;
++        }
++        if request.account_id != self.account().id.0 {
++            request.complete(crate::whatbar::ReadAllResult::rejected(
++                request_id,
++                "Account changed",
++            ));
++            return;
++        }
++        if request.generation != self.whatbar_sequence {
++            request.complete(crate::whatbar::ReadAllResult::rejected(
++                request_id,
++                "Stale read request",
++            ));
++            return;
++        }
++        let receipts = self.account().settings.send_read_receipts;
++        request.authorization_epoch = Some(self.backend.authorization_epoch());
++        self.backend
++            .send(Command::MarkAllRead { request, receipts });
++    }
++
++    fn handle_whatbar_call_action(&mut self) {
++        loop {
++            let request = self
++                .whatbar_bridge
++                .as_ref()
++                .and_then(crate::whatbar::Bridge::take_call_action);
++            let Some(request) = request else {
++                break;
++            };
++            if request.expired() {
++                request.complete(crate::whatbar::CallActionResult::rejected(
++                    "Call action expired before admission",
++                ));
++                continue;
++            }
++            let result = self.apply_whatbar_call_action(
++                &request.account_id,
++                &request.call_id,
++                &request.token,
++                request.generation,
++                request.answer,
++            );
++            request.complete(result);
++        }
++    }
++
++    pub(crate) fn navigate_whatbar(
++        &mut self,
++        account_id: &str,
++        chat_id: &str,
++        generation: u64,
++        ctx: &egui::Context,
++    ) -> crate::whatbar::NavigationResult {
++        if self.app_lock.is_locked() {
++            return crate::whatbar::NavigationResult::rejected("ZapFast is locked");
++        }
++        if self.link != crate::backend::LinkStatus::Connected {
++            return crate::whatbar::NavigationResult::rejected("WhatsApp is not connected");
++        }
++        if account_id != self.account().id.0.as_str() {
++            return crate::whatbar::NavigationResult::rejected("Account changed");
++        }
++        if generation != self.whatbar_sequence {
++            return crate::whatbar::NavigationResult::rejected("Stale navigation request");
++        }
++        let Some(chat) = self.chat(chat_id) else {
++            return crate::whatbar::NavigationResult::rejected(
++                "Conversation is no longer available",
++            );
++        };
++        if chat.locked {
++            return crate::whatbar::NavigationResult::rejected("Conversation is locked");
++        }
++        if chat.is_channel() {
++            return crate::whatbar::NavigationResult::rejected("Not a conversation");
++        }
++        self.apply(Action::ShowWindow, ctx);
++        self.apply(Action::OpenChat(chat_id.to_owned()), ctx);
++        if self.open_chat.as_deref() == Some(chat_id) {
++            crate::whatbar::NavigationResult::success()
++        } else {
++            crate::whatbar::NavigationResult::rejected("Could not open conversation")
++        }
+     }
+ 
+     /// Answers the system's sleep and wake. Every account reconnects its link
+@@ -10516,6 +10826,8 @@ impl App {
+             // Nothing to unlock with; never leave the window stuck.
+             if self.app_lock.is_locked() {
+                 self.app_lock.release();
++                self.bump_authorization_all();
++                self.whatbar_dirty = true;
+             }
+             return;
+         }
+@@ -10536,6 +10848,13 @@ impl App {
+         }
+     }
+ 
++    /// Invalidates global reads authorized before an app-wide lock transition.
++    fn bump_authorization_all(&self) {
++        for account in &self.accounts {
++            account.backend.bump_authorization();
++        }
++    }
++
+     /// Hides everything behind the lock screen. What was open stays open
+     /// for after the unlock, except what plays, records, or shows beyond the
+     /// window: media stops, a recording is discarded, the locked-chats folder
+@@ -10545,6 +10864,9 @@ impl App {
+             return;
+         }
+         self.app_lock.lock();
++        self.bump_authorization_all();
++        self.whatbar_dirty = true;
++        self.whatbar_call_token = None;
+         // Nothing private stays readable in the tree behind the lock screen.
+         self.announcer.forget_private();
+         self.window_focused = false;
+@@ -10619,6 +10941,7 @@ impl App {
+     /// Applies what the password thread worked out.
+     fn app_lock_outcome(&mut self, outcome: crate::app_lock::Outcome) {
+         use crate::app_lock::{FormError, Outcome};
++        self.whatbar_dirty = true;
+         match outcome {
+             Outcome::Unlock(matched) => {
+                 if !self.app_lock.is_locked() {
+@@ -10626,6 +10949,8 @@ impl App {
+                 }
+                 self.app_lock.unlocked(matched);
+                 if matched {
++                    self.bump_authorization_all();
++                    self.refresh_whatbar_call_token();
+                     // In the order they were asked for, so the last one is
+                     // what the reader finds on screen. Nothing switches
+                     // accounts while locked, so a link was meant for the
+@@ -10668,6 +10993,8 @@ impl App {
+         self.app_lock.form = None;
+         self.app_lock.deferred.clear();
+         self.app_lock.release();
++        self.bump_authorization_all();
++        self.whatbar_dirty = true;
+         if self.settings.app_lock_hash.take().is_some() {
+             self.save_settings();
+         }
+@@ -11796,6 +12123,12 @@ impl App {
+     }
+ 
+     pub fn shutdown(&mut self) {
++        if let Some(bridge) = &self.whatbar_bridge {
++            bridge.clear_notification_owner("ZapFast is shutting down");
++        }
++        self.whatbar_bridge = None;
++        self.whatbar_message_owner
++            .store(false, std::sync::atomic::Ordering::Release);
+         self.call_tones.set(None);
+         self.save_state();
+         self.flush_open_draft();
+@@ -12361,6 +12694,141 @@ mod tests {
+     use super::*;
+     use crate::model::{ChatKind, Content, Dialog, Media, MediaState, ReplyTarget, ToastKind};
+ 
++    #[test]
++    fn whatbar_navigation_opens_exact_normal_group_and_lid_and_rejects_unsafe() {
++        let directory = tempfile::tempdir().unwrap();
++        let (mut app, _) = App::headless(AppDirs::under(directory.path()), Settings::default());
++        app.link = crate::backend::LinkStatus::Connected;
++        app.whatbar_sequence = 10;
++        let account = app.account().id.0.clone();
++        let normal = "120363000000000003@s.whatsapp.net";
++        let group = "120363000000000001@g.us";
++        let lid = "120363000000000002@lid";
++        for id in [normal, group, lid] {
++            app.chats
++                .push(Chat::new(id.to_owned(), "Synthetic".to_owned()));
++        }
++        let ctx = egui::Context::default();
++
++        for id in [normal, group, lid] {
++            let result = app.navigate_whatbar(&account, id, 10, &ctx);
++            assert!(result.ok, "{id}: {:?}", result.error);
++            assert_eq!(app.open_chat.as_deref(), Some(id));
++        }
++
++        // A row from an older published generation is stale, even if the
++        // target still exists.
++        assert!(!app.navigate_whatbar(&account, normal, 9, &ctx).ok);
++        assert_eq!(app.open_chat.as_deref(), Some(lid));
++
++        app.chats
++            .iter_mut()
++            .find(|chat| chat.id == group)
++            .unwrap()
++            .locked = true;
++        assert!(!app.navigate_whatbar(&account, group, 10, &ctx).ok);
++        assert_eq!(app.open_chat.as_deref(), Some(lid));
++
++        assert!(!app.navigate_whatbar("another-account", normal, 10, &ctx).ok);
++        assert!(
++            !app.navigate_whatbar(&account, "missing@s.whatsapp.net", 10, &ctx)
++                .ok
++        );
++        assert!(!app.navigate_whatbar(&account, normal, 11, &ctx).ok);
++        assert_eq!(app.open_chat.as_deref(), Some(lid));
++
++        app.link = crate::backend::LinkStatus::Disconnected {
++            reason: "synthetic".into(),
++        };
++        assert!(!app.navigate_whatbar(&account, normal, 10, &ctx).ok);
++        app.link = crate::backend::LinkStatus::Connected;
++
++        app.app_lock = crate::app_lock::AppLock::new(true);
++        assert!(!app.navigate_whatbar(&account, normal, 10, &ctx).ok);
++        assert_eq!(app.open_chat.as_deref(), Some(lid));
++    }
++
++    #[test]
++    fn whatbar_read_all_rejects_locked_disconnected_stale_and_cross_account_requests() {
++        let directory = tempfile::tempdir().unwrap();
++        let (mut app, _) = App::headless(AppDirs::under(directory.path()), Settings::default());
++        let (backend, mut commands) = crate::backend::Backend::recording();
++        app.backend = backend;
++        app.link = crate::backend::LinkStatus::Connected;
++        app.whatbar_sequence = 10;
++        app.app_lock = crate::app_lock::AppLock::new(false);
++        let account = app.account().id.0.clone();
++
++        let attempt = |app: &mut App,
++                       account_id: &str,
++                       generation: u64,
++                       expired: bool|
++         -> Option<crate::whatbar::ReadAllResult> {
++            let (response, received) = std::sync::mpsc::sync_channel(1);
++            app.admit_whatbar_read_all(crate::whatbar::ReadAllRequest {
++                account_id: account_id.to_owned(),
++                generation,
++                request_id: "readall-test-0001".to_owned(),
++                expires_at: if expired {
++                    std::time::Instant::now() - std::time::Duration::from_secs(1)
++                } else {
++                    std::time::Instant::now() + std::time::Duration::from_secs(30)
++                },
++                authorization_epoch: None,
++                ownership: None,
++                response,
++            });
++            received.try_recv().ok()
++        };
++        let rejected = |result: Option<crate::whatbar::ReadAllResult>, expected: &str| {
++            let result = result.expect("the request should have been rejected");
++            assert_eq!(result.state, "rejected");
++            assert_eq!(result.error.as_deref(), Some(expected));
++        };
++
++        // A current request is forwarded rather than answered locally. The
++        // worker channel queues it for the ordinary backend loop, carrying the
++        // epoch current at admission.
++        assert!(attempt(&mut app, &account, 10, false).is_none());
++        match commands.try_recv() {
++            Ok(Command::MarkAllRead { request, .. }) => {
++                assert_eq!(request.account_id, account);
++                assert_eq!(request.generation, 10);
++                assert_eq!(
++                    request.authorization_epoch,
++                    Some(app.backend.authorization_epoch())
++                );
++            }
++            other => panic!(
++                "expected a forwarded global read, got {:?}",
++                std::mem::discriminant(&other)
++            ),
++        }
++
++        app.app_lock = crate::app_lock::AppLock::new(true);
++        rejected(attempt(&mut app, &account, 10, false), "ZapFast is locked");
++        app.app_lock = crate::app_lock::AppLock::new(false);
++
++        app.link = crate::backend::LinkStatus::Disconnected {
++            reason: "synthetic".into(),
++        };
++        rejected(
++            attempt(&mut app, &account, 10, false),
++            "WhatsApp is not connected",
++        );
++        app.link = crate::backend::LinkStatus::Connected;
++
++        rejected(
++            attempt(&mut app, "another-account", 10, false),
++            "Account changed",
++        );
++        rejected(attempt(&mut app, &account, 9, false), "Stale read request");
++        rejected(
++            attempt(&mut app, &account, 10, true),
++            "Read request expired before admission",
++        );
++    }
++
+     fn composer_undo_boundary_frame(
+         app: &mut App,
+         ctx: &egui::Context,
+@@ -12671,6 +13139,22 @@ mod tests {
+         App::headless(AppDirs::under(&root), Settings::default()).0
+     }
+ 
++    #[test]
++    fn link_transitions_mark_the_whatbar_snapshot_dirty() {
++        let mut app = app();
++        app.whatbar_dirty = false;
++        app.handle_link(LinkStatus::Connected, true);
++        assert!(app.whatbar_dirty);
++        app.whatbar_dirty = false;
++        app.handle_link(
++            LinkStatus::Disconnected {
++                reason: "test".into(),
++            },
++            true,
++        );
++        assert!(app.whatbar_dirty);
++    }
++
+     #[test]
+     fn gif_pages_append_retry_and_ignore_overtaken_searches() {
+         let mut app = app();
+@@ -26777,6 +27261,64 @@ mod app_lock_tests {
+         );
+     }
+ 
++    #[test]
++    fn a_verified_whatbar_owner_suppresses_only_message_toasts() {
++        let mut app = unlocked_app();
++        let message = incoming(&mut app);
++        app.whatbar_message_owner
++            .store(true, std::sync::atomic::Ordering::Release);
++        app.maybe_notify(CHAT, &message);
++        assert!(app.notifications.shown.is_empty());
++        assert!(!app.wants_attention);
++        app.whatbar_message_owner
++            .store(false, std::sync::atomic::Ordering::Release);
++        app.maybe_notify(CHAT, &message);
++        assert_eq!(app.notifications.shown.len(), 1);
++    }
++
++    #[test]
++    fn a_missing_bridge_never_leaves_message_toasts_owned() {
++        let mut app = unlocked_app();
++        let message = incoming(&mut app);
++        app.whatbar_message_owner
++            .store(true, std::sync::atomic::Ordering::Release);
++        app.publish_whatbar_incoming(CHAT, &message);
++        assert!(
++            !app.whatbar_message_owner(),
++            "an owner flag without a bridge must fail closed"
++        );
++    }
++
++    #[test]
++    fn whatbar_foreground_needs_a_visible_focused_chat_view() {
++        let mut app = unlocked_app();
++        app.window_hidden = false;
++        app.window_focused = true;
++        app.page = Page::Chats;
++        app.open_chat = Some(CHAT.into());
++        assert_eq!(
++            app.whatbar_foreground(),
++            (true, Some(CHAT.to_owned())),
++            "positive foreground and selection"
++        );
++
++        app.window_focused = false;
++        assert_eq!(app.whatbar_foreground(), (false, None));
++        app.window_focused = true;
++        app.window_hidden = true;
++        assert_eq!(app.whatbar_foreground(), (false, None));
++        app.window_hidden = false;
++        app.page = Page::Settings;
++        assert_eq!(app.whatbar_foreground(), (false, None));
++        app.page = Page::Chats;
++        app.open_chat = None;
++        assert_eq!(
++            app.whatbar_foreground(),
++            (true, None),
++            "foreground with no chat selected"
++        );
++    }
++
+     #[test]
+     fn messages_do_not_notify_while_the_display_is_off() {
+         let mut app = unlocked_app();
+diff --git a/src/app/calls.rs b/src/app/calls.rs
+index e2b565cfa7e467aa1c9c27bd6a08a9b6e871a66c..e64896c0693d73cfb338e1d908df8f3c528964b9 100644
+--- a/src/app/calls.rs
++++ b/src/app/calls.rs
+@@ -200,6 +200,121 @@ impl App {
+         }
+     }
+ 
++    /// Creates a fresh opaque identity for a new call lifecycle and rotates
++    /// the short-lived action token when the call is not actionable. An
++    /// unchanged duplicate ringing frame keeps both, so WhatBar does not
++    /// reopen its alert for one call.
++    fn refresh_whatbar_call_identity(
++        &mut self,
++        previous_live: bool,
++        previous_key: Option<(u64, String, String)>,
++        update: &CallUpdate,
++        account: &AccountId,
++    ) {
++        let key = (update.generation, update.chat.clone(), account.0.clone());
++        let same_lifecycle = previous_live && previous_key.as_ref() == Some(&key);
++        if !same_lifecycle {
++            self.whatbar_call_id = Some(crate::whatbar::new_call_token());
++            self.whatbar_call_token = None;
++            self.whatbar_call_action_used = None;
++        }
++        self.whatbar_call_key = Some(key);
++
++        let actionable = update.phase == CallPhase::Incoming
++            && update.direction == CallDirection::Incoming
++            && !self.app_lock.is_locked()
++            && self.chat(&update.chat).is_some();
++        if actionable {
++            if self.whatbar_call_token.is_none() {
++                self.whatbar_call_token = Some(crate::whatbar::new_call_token());
++            }
++        } else {
++            self.whatbar_call_token = None;
++        }
++    }
++
++    /// Rotates the action token after an unlock without reopening the call
++    /// alert for the same call id.
++    pub(super) fn refresh_whatbar_call_token(&mut self) {
++        let Some(call) = self.call.clone() else {
++            self.clear_whatbar_call_identity();
++            return;
++        };
++        let account = self.account().id.clone();
++        self.whatbar_call_token = None;
++        self.refresh_whatbar_call_identity(true, self.whatbar_call_key.clone(), &call, &account);
++    }
++
++    /// Drops the call's identity when no call remains. A later call always
++    /// gets a new opaque id, even if its numeric generation is reused.
++    pub(super) fn clear_whatbar_call_identity(&mut self) {
++        self.whatbar_call_id = None;
++        self.whatbar_call_token = None;
++        self.whatbar_call_key = None;
++        self.whatbar_call_action_used = None;
++    }
++
++    /// The exact-call admission check for the opt-in bridge. `ok` means the
++    /// action was accepted for dispatch to the worker, never that the call was
++    /// answered or declined. The worker checks the generation once more.
++    pub(crate) fn apply_whatbar_call_action(
++        &mut self,
++        account_id: &str,
++        call_id: &str,
++        token: &str,
++        generation: u64,
++        answer: bool,
++    ) -> crate::whatbar::CallActionResult {
++        use crate::whatbar::CallActionResult;
++
++        if !crate::whatbar::CALL_ACTIONS_ENABLED {
++            return CallActionResult::rejected("Call actions are disabled");
++        }
++        if self.app_lock.is_locked() {
++            return CallActionResult::rejected("ZapFast is locked");
++        }
++        if self.link != crate::backend::LinkStatus::Connected {
++            return CallActionResult::rejected("WhatsApp is not connected");
++        }
++        let account = self.account().id.clone();
++        if account_id != account.0.as_str() {
++            return CallActionResult::rejected("Account changed");
++        }
++        if self.call_account.as_ref() != Some(&account) {
++            return CallActionResult::rejected("Account changed");
++        }
++        let Some(call) = self.call.as_ref() else {
++            return CallActionResult::rejected("No ringing call");
++        };
++        if call.generation != generation
++            || call.phase != CallPhase::Incoming
++            || call.direction != CallDirection::Incoming
++        {
++            return CallActionResult::rejected("Call is no longer ringing");
++        }
++        let Some(chat) = self.chat(&call.chat) else {
++            return CallActionResult::rejected("Conversation is no longer available");
++        };
++        if chat.is_channel() {
++            return CallActionResult::rejected("Not a conversation");
++        }
++        if self.whatbar_call_id.as_deref() != Some(call_id)
++            || self.whatbar_call_token.as_deref() != Some(token)
++        {
++            return CallActionResult::rejected("Call identity changed");
++        }
++        if self.whatbar_call_action_used.as_deref() == Some(call_id) {
++            return CallActionResult::rejected("Call action already accepted");
++        }
++        if self.call_backend().is_none() {
++            return CallActionResult::rejected("Call backend is unavailable");
++        }
++
++        self.whatbar_call_action_used = Some(call_id.to_owned());
++        self.send_call_command(Command::WhatBarCallAction { generation, answer });
++        CallActionResult::accepted()
++    }
++
+     /// Takes the window in or out of full screen for the call surface. Only
+     /// the window moves; the call is not touched.
+     fn set_call_fullscreen(&mut self, ctx: &egui::Context, fullscreen: bool) {
+@@ -256,7 +371,7 @@ impl App {
+     ///
+     /// A finished call keeps its surface for a moment so the outcome can be
+     /// read, then goes; the backend has already released the media.
+-    pub(super) fn handle_call_update(&mut self, update: CallUpdate) {
++    pub(crate) fn handle_call_update(&mut self, update: CallUpdate) {
+         let account = self.account().id.clone();
+         let other_account = self
+             .call_account
+@@ -333,14 +448,23 @@ impl App {
+             .retain(|member, _| sending.contains(&member.as_str()));
+         self.call_member_textures
+             .retain(|member, _| sending.contains(&member.as_str()));
++        let was_live_call = self
++            .call
++            .as_ref()
++            .is_some_and(|current| current.phase.is_live());
++        let previous_call_key = self.whatbar_call_key.clone();
++        self.refresh_whatbar_call_identity(was_live_call, previous_call_key, &update, &account);
+         self.call = Some(update);
+         self.call_account = Some(account);
++        self.whatbar_dirty = true;
+         if finished {
+             if !was_live && self.call_surface_until.is_none() {
+                 // Nothing was drawn for this call, so there is nothing to
+                 // take down or say farewell to.
+                 self.call = None;
+                 self.call_account = None;
++                self.whatbar_dirty = true;
++                self.clear_whatbar_call_identity();
+                 return;
+             }
+             self.call_surface_until = Some(Instant::now() + CALL_FAREWELL);
+@@ -447,6 +571,8 @@ impl App {
+         self.call_surface_until = None;
+         self.call_placed = None;
+         self.call_rings = None;
++        self.whatbar_dirty = true;
++        self.clear_whatbar_call_identity();
+         self.drop_call_frames();
+         self.sync_call_tone();
+         self.request_call_repaint();
+@@ -640,6 +766,8 @@ impl App {
+             self.call_surface_until = None;
+             self.call = None;
+             self.call_account = None;
++            self.whatbar_dirty = true;
++            self.clear_whatbar_call_identity();
+             self.drop_call_frames();
+         }
+         if let Some(placed) = self.call_placed
+@@ -738,6 +866,8 @@ impl App {
+             self.call_account = None;
+             self.call_surface_until = None;
+             self.call_rings = None;
++            self.whatbar_dirty = true;
++            self.clear_whatbar_call_identity();
+             self.call_cancel = None;
+             self.call_placed = None;
+             self.drop_call_frames();
+@@ -825,6 +955,20 @@ mod tests {
+         update
+     }
+ 
++    #[test]
++    fn whatbar_message_ownership_leaves_calls_alone() {
++        let directory = tempfile::tempdir().unwrap();
++        let (mut app, _) = app(directory.path());
++        app.whatbar_message_owner.store(true, Ordering::Release);
++        app.handle_call_update(update(1, CallPhase::Incoming));
++        assert_eq!(
++            app.notifications.shown.len(),
++            1,
++            "ZapFast keeps its own incoming-call alert"
++        );
++        assert_eq!(app.notifications.shown[0].title, "Ada");
++    }
++
+     #[test]
+     fn a_ringing_call_takes_the_screen_and_is_announced_once() {
+         let directory = tempfile::tempdir().unwrap();
+@@ -1479,4 +1623,160 @@ mod tests {
+         app.handle_call_update(update(1, CallPhase::Incoming));
+         assert_eq!(app.call_tone(), None, "a muted chat does not ring");
+     }
++
++    #[cfg(not(feature = "whatbar-synthetic-call-actions"))]
++    #[test]
++    fn whatbar_call_actions_are_disabled_by_default() {
++        let directory = tempfile::tempdir().unwrap();
++        let (mut app, mut commands) = app(directory.path());
++        app.link = LinkStatus::Connected;
++        app.handle_call_update(update(7, CallPhase::Incoming));
++        let account = app.account().id.0.clone();
++        let id = app.whatbar_call_id.clone().unwrap();
++        let token = app.whatbar_call_token.clone().unwrap();
++
++        let result = app.apply_whatbar_call_action(&account, &id, &token, 7, true);
++        assert!(!result.ok);
++        assert_eq!(result.outcome, "rejected");
++        assert!(
++            sent(&mut commands)
++                .iter()
++                .all(|command| !matches!(command, Command::WhatBarCallAction { .. }))
++        );
++    }
++
++    #[cfg(feature = "whatbar-synthetic-call-actions")]
++    #[test]
++    fn whatbar_call_action_is_exact_and_dispatches_once() {
++        let directory = tempfile::tempdir().unwrap();
++        let (mut app, mut commands) = app(directory.path());
++        app.link = LinkStatus::Connected;
++        app.handle_call_update(update(7, CallPhase::Incoming));
++        let account = app.account().id.0.clone();
++        let id = app.whatbar_call_id.clone().unwrap();
++        let token = app.whatbar_call_token.clone().unwrap();
++
++        let result = app.apply_whatbar_call_action(&account, &id, &token, 7, true);
++        assert!(result.ok, "{result:?}");
++        let dispatched = sent(&mut commands);
++        assert!(
++            dispatched.iter().any(|command| matches!(
++                command,
++                Command::WhatBarCallAction {
++                    generation: 7,
++                    answer: true
++                }
++            )),
++            "{dispatched:?}"
++        );
++
++        let repeated = app.apply_whatbar_call_action(&account, &id, &token, 7, true);
++        assert!(!repeated.ok, "the same action must not dispatch twice");
++        assert!(sent(&mut commands).is_empty());
++
++        // A rotated token must not re-enable the same call.
++        app.refresh_whatbar_call_token();
++        let rotated = app.whatbar_call_token.clone().unwrap();
++        assert!(
++            !app.apply_whatbar_call_action(&account, &id, &rotated, 7, true)
++                .ok
++        );
++
++        let stale = app.apply_whatbar_call_action(&account, &id, &token, 6, true);
++        assert!(!stale.ok);
++        let wrong_token = app.apply_whatbar_call_action(&account, &id, "not-the-token", 7, true);
++        assert!(!wrong_token.ok);
++    }
++
++    #[cfg(feature = "whatbar-synthetic-call-actions")]
++    #[test]
++    fn whatbar_decline_action_is_dispatched_once() {
++        let directory = tempfile::tempdir().unwrap();
++        let (mut app, mut commands) = app(directory.path());
++        app.link = LinkStatus::Connected;
++        app.handle_call_update(update(8, CallPhase::Incoming));
++        let account = app.account().id.0.clone();
++        let id = app.whatbar_call_id.clone().unwrap();
++        let token = app.whatbar_call_token.clone().unwrap();
++
++        assert!(
++            app.apply_whatbar_call_action(&account, &id, &token, 8, false)
++                .ok
++        );
++        let dispatched = sent(&mut commands);
++        assert!(dispatched.iter().any(|command| matches!(
++            command,
++            Command::WhatBarCallAction {
++                generation: 8,
++                answer: false
++            }
++        )));
++        assert!(
++            !app.apply_whatbar_call_action(&account, &id, &token, 8, false)
++                .ok
++        );
++        assert!(sent(&mut commands).is_empty());
++    }
++
++    #[cfg(feature = "whatbar-synthetic-call-actions")]
++    #[test]
++    fn whatbar_call_action_rejects_stale_locked_and_switched_calls() {
++        let directory = tempfile::tempdir().unwrap();
++        let (mut app, _) = app(directory.path());
++        app.link = LinkStatus::Connected;
++        app.handle_call_update(update(9, CallPhase::Incoming));
++        let account = app.account().id.0.clone();
++        let id = app.whatbar_call_id.clone().unwrap();
++        let token = app.whatbar_call_token.clone().unwrap();
++
++        // A locked chat remains actionable through its opaque identity, but
++        // its published projection is anonymous.
++        app.chats[0].locked = true;
++        let frame = crate::whatbar::snapshot(&app, 1);
++        let projected = frame.call.expect("the locked call is projected");
++        assert!(projected.anonymous);
++        assert!(projected.chat.is_none());
++        assert!(projected.token.is_some());
++        assert!(
++            app.apply_whatbar_call_action(&account, &id, &token, 9, false)
++                .ok
++        );
++
++        // A new call reusing the same numeric generation has a new opaque
++        // identity and cannot accept the old action.
++        app.handle_call_update(ended(9, CallOutcome::Missed));
++        app.handle_call_update(update(9, CallPhase::Incoming));
++        let new_id = app.whatbar_call_id.clone().unwrap();
++        let new_token = app.whatbar_call_token.clone().unwrap();
++        assert_ne!(new_id, id);
++        assert_ne!(new_token, token);
++        assert!(
++            !app.apply_whatbar_call_action(&account, &id, &token, 9, true)
++                .ok
++        );
++        assert!(
++            app.apply_whatbar_call_action(&account, &new_id, &new_token, 9, true)
++                .ok
++        );
++
++        // Account switching invalidates the current action even if the call
++        // record is still present.
++        let _second = second_account(&mut app);
++        app.active = 1;
++        assert!(
++            !app.apply_whatbar_call_action(&account, &new_id, &new_token, 9, true)
++                .ok
++        );
++
++        // App lock clears the capability.
++        app.active = 0;
++        app.handle_call_update(update(10, CallPhase::Incoming));
++        let lock_id = app.whatbar_call_id.clone().unwrap();
++        let lock_token = app.whatbar_call_token.clone().unwrap();
++        app.app_lock.lock();
++        assert!(
++            !app.apply_whatbar_call_action(&account, &lock_id, &lock_token, 10, true)
++                .ok
++        );
++    }
+ }
+diff --git a/src/demo/tour/session.rs b/src/demo/tour/session.rs
+index 65df2829b978f2fd61757497366ec9b76805c19f..be184d1155fbddc91800bbd6e874d59676a61a54 100644
+--- a/src/demo/tour/session.rs
++++ b/src/demo/tour/session.rs
+@@ -323,6 +323,16 @@ pub fn respond(app: &mut App) {
+                 call.remote_video = call.video;
+                 call.camera_on = call.video;
+             }),
++            Command::WhatBarCallAction { answer: true, .. } => update_call(app, |call| {
++                call.phase = crate::calls::CallPhase::Active;
++                call.started = Some(std::time::Instant::now());
++                call.remote_video = call.video;
++                call.camera_on = call.video;
++            }),
++            Command::WhatBarCallAction { answer: false, .. } => update_call(app, |call| {
++                call.phase = crate::calls::CallPhase::Ended;
++                call.outcome = Some(crate::model::CallStatus::Declined);
++            }),
+             Command::LoadCallLog => {
+                 // The sample's history, with the calls made on this run.
+                 let mut log = super::super::call_entries(crate::util::now());

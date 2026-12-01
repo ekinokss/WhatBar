@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "upstream_commit": "92f5ecac34814a77042ceea5827aa8964c3d0c1d",
+  "accepted_source_commit": "25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19",
+  "files": {
+    "Cargo.toml": {
+      "sha256": "1A77182082B95A0FC18CE58F5F637D496709EE4B387B90EE24FC910351011122",
+      "size": 21683
+    },
+    "examples/whatbar_bridge_fixture.rs": {
+      "sha256": "B0E2B8038DA9A7A2349DEE950084BB783C25F1F248AB15DA42D6935F13D7D2C3",
+      "size": 4376
+    },
+    "examples/whatbar_fixture.rs": {
+      "sha256": "4537668B898924D947484B780E68E9FFAECB2E7AAC7EA439A08784FF7D401139",
+      "size": 4882
+    },
+    "src/app.rs": {
+      "sha256": "6DF7BCDD7191F27FBC9B49EA21F5882750A50FB062525DCA3A7D7612EE916710",
+      "size": 1100257
+    },
+    "src/app/calls.rs": {
+      "sha256": "683C9C9B27923871A915F984CFBEDBDA1B9FB4FAAB99DE0C8AE5E9DBDA7FFE9F",
+      "size": 73364
+    },
+    "src/archive.rs": {
+      "sha256": "ED3B989DCE3F06ABF1D2C3BB74D2B8E8B6079A840D4F40D2554F9DE85CB0B9C1",
+      "size": 283015
+    },
+    "src/backend.rs": {
+      "sha256": "A7FA481D081EC358A35EDD50EE39DD5216CEE84750565C134A2FA538F8B29EFB",
+      "size": 66289
+    },
+    "src/backend/worker.rs": {
+      "sha256": "FF7A2FEB4E38C2E683C03D6423BC745C13D80B46A3F151B53A0A73B75EEF1593",
+      "size": 1113739
+    },
+    "src/backend/worker/calls.rs": {
+      "sha256": "DE98F2FF783788A7A2528ED44C564D81868345C9EC47D4ACDEF0F46E25FBFB1A",
+      "size": 80613
+    },
+    "src/demo/tour/session.rs": {
+      "sha256": "54464D6D379180DE43959C4938080B6B84F7810E538CEB264CB5069F2931AB78",
+      "size": 16859
+    },
+    "src/lib.rs": {
+      "sha256": "BF645FA71A488A65A7D5984EBFF2F9D1EAA03AE10378FE6B9B49AD3A87BDF64F",
+      "size": 1185
+    },
+    "src/main.rs": {
+      "sha256": "A066B0815E0EB4BD88CD6CB27A8B5293E0302D07771E857A10873F507134E5BB",
+      "size": 47107
+    },
+    "src/whatbar.rs": {
+      "sha256": "90108E4E52C6557C2E459BC285E7214FE357222BF59BD64BE5570ADAE7937188",
+      "size": 234436
+    },
+    "THIRD-PARTY-NOTICES.md": {
+      "sha256": "84F6F9005C57DBDC9FFE0B479AF1261CD7BB63501AC150BB8ACE140E6D87BFA2",
+      "size": 626
+    },
+    "assets/sounds/alert.wav": {
+      "sha256": "32679C287CE360205734D4E2DA7227DF0D50A0CFF273A7B3466F950CBDF57961",
+      "size": 23196
+    },
+    "assets/sounds/receive.wav": {
+      "sha256": "C6E30D5FF7F857A6ECCE393D75C3A45EE0C947370ADFE42F6C59B626DE8B465E",
+      "size": 54728
+    },
+    "assets/sounds/README.md": {
+      "sha256": "2DFE64C73D952FE36C5B436263F6FE014DE1955B6F5C5F403AF8E5087D5A681B",
+      "size": 1076
+    }
+  }
+}

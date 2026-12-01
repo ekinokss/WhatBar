@@ -1,0 +1,1296 @@
+diff --git a/src/archive.rs b/src/archive.rs
+index d1801aba4b6a6095bc0ec95b325f36e0b4a398e9..aac0650d85ceef2bc4a592cd6ab0d1299b58ff19 100644
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -68,6 +68,15 @@ pub struct Archive {
+ 
+ pub type Result<T> = std::result::Result<T, rusqlite::Error>;
+ 
++/// A global-read mutation that must commit locally and enter the durable sync
++/// queue together. The variant says which step failed so the caller can report
++/// a queue failure separately from a local archive failure.
++#[derive(Debug)]
++pub enum ReadMutationError {
++    Local(rusqlite::Error),
++    Queue(rusqlite::Error),
++}
++
+ /// Marks an archived photo whose clip is known as a motion photo. Only the
+ /// photo's own sender can give it a clip.
+ const MARK_MOTION: &str = "UPDATE messages SET content = json_set(content, '$.motion', json('{}'))
+@@ -858,6 +867,10 @@ impl Archive {
+     /// A message id disambiguates rapid messages with the same second-level
+     /// timestamp. A receipt for the first must leave the later messages unread.
+     pub fn mark_read_to(&self, chat: &str, message: &str) -> Result<()> {
++        self.mark_read_to_changed(chat, message).map(|_| ())
++    }
++
++    fn mark_read_to_changed(&self, chat: &str, message: &str) -> Result<usize> {
+         self.connection.execute(
+             "UPDATE chats SET
+              read_through = MAX(COALESCE(read_through, 0),
+@@ -871,7 +884,74 @@ impl Archive {
+                           (COALESCE(boundary.history_order, 9223372036854775807), boundary.rowid)))))
+              WHERE id = ?1 AND EXISTS(SELECT 1 FROM messages WHERE chat = ?1 AND id = ?2)",
+             params![chat, message],
+-        )?;
++        )
++    }
++
++    /// Commits the local read, clears a manually unread mark and records the
++    /// boundary in the durable sync queue in one transaction. If the queue
++    /// write fails, the local read is rolled back so a local mutation can never
++    /// exist without the required synchronization work.
++    pub fn mark_read_to_and_queue(
++        &self,
++        chat: &str,
++        message: &str,
++    ) -> std::result::Result<(), ReadMutationError> {
++        let transaction = self
++            .connection
++            .unchecked_transaction()
++            .map_err(ReadMutationError::Local)?;
++        let changed = self
++            .mark_read_to_changed(chat, message)
++            .map_err(ReadMutationError::Local)?;
++        if changed == 0 {
++            return Err(ReadMutationError::Local(
++                rusqlite::Error::QueryReturnedNoRows,
++            ));
++        }
++        self.set_marked_unread(chat, false)
++            .map_err(ReadMutationError::Local)?;
++        self.queue_read_sync(chat)
++            .map_err(ReadMutationError::Queue)?;
++        transaction.commit().map_err(ReadMutationError::Local)?;
++        Ok(())
++    }
++
++    /// The zero-unread variant of [`Self::mark_read_to_and_queue`]: the latest
++    /// real message becomes the read position, and the queue write shares the
++    /// transaction.
++    pub fn mark_read_and_queue(&self, chat: &str) -> std::result::Result<(), ReadMutationError> {
++        let transaction = self
++            .connection
++            .unchecked_transaction()
++            .map_err(ReadMutationError::Local)?;
++        self.mark_read(chat).map_err(ReadMutationError::Local)?;
++        self.queue_read_sync(chat)
++            .map_err(ReadMutationError::Queue)?;
++        transaction.commit().map_err(ReadMutationError::Local)?;
++        Ok(())
++    }
++
++    /// The no-boundary variant of [`Self::mark_read_to_and_queue`]: clears
++    /// through a position captured before the operation rather than a message
++    /// id. A message that arrived after that position stays unread. This is
++    /// for a chat whose unread count outlived the messages behind it, such as
++    /// when every unread message was deleted for everyone.
++    pub fn mark_read_and_queue_at(
++        &self,
++        chat: &str,
++        through: i64,
++    ) -> std::result::Result<(), ReadMutationError> {
++        let transaction = self
++            .connection
++            .unchecked_transaction()
++            .map_err(ReadMutationError::Local)?;
++        self.mark_read_through(chat, through)
++            .map_err(ReadMutationError::Local)?;
++        self.set_marked_unread(chat, false)
++            .map_err(ReadMutationError::Local)?;
++        self.queue_read_sync(chat)
++            .map_err(ReadMutationError::Queue)?;
++        transaction.commit().map_err(ReadMutationError::Local)?;
+         Ok(())
+     }
+ 
+@@ -894,6 +974,64 @@ impl Archive {
+         Ok(())
+     }
+ 
++    #[cfg(test)]
++    pub(crate) fn inject_read_queue_failure(&self) {
++        self.connection
++            .execute_batch(
++                "CREATE TEMP TRIGGER injected_read_queue_failure
++                 BEFORE UPDATE OF pending_read ON chats
++                 BEGIN SELECT RAISE(ABORT, 'injected read-sync queue failure'); END;",
++            )
++            .expect("inject read queue failure");
++    }
++
++    #[cfg(test)]
++    pub(crate) fn clear_read_queue_failure(&self) {
++        self.connection
++            .execute_batch("DROP TRIGGER IF EXISTS injected_read_queue_failure")
++            .expect("clear read queue failure");
++    }
++
++    /// Fails the read-sync queue write for one chat only, so a community test
++    /// can keep its other groups' reads succeeding.
++    #[cfg(test)]
++    pub(crate) fn inject_read_queue_failure_for(&self, chat: &str) {
++        let chat = chat.replace('\'', "''");
++        self.connection
++            .execute_batch(&format!(
++                "CREATE TEMP TRIGGER injected_read_queue_failure_for
++                 BEFORE UPDATE OF pending_read ON chats
++                 WHEN OLD.id = '{chat}'
++                 BEGIN SELECT RAISE(ABORT, 'injected read-sync queue failure'); END;"
++            ))
++            .expect("inject per-chat read queue failure");
++    }
++
++    #[cfg(test)]
++    pub(crate) fn clear_read_queue_failure_for(&self) {
++        self.connection
++            .execute_batch("DROP TRIGGER IF EXISTS injected_read_queue_failure_for")
++            .expect("clear per-chat read queue failure");
++    }
++
++    #[cfg(test)]
++    pub(crate) fn inject_read_mutation_failure(&self) {
++        self.connection
++            .execute_batch(
++                "CREATE TEMP TRIGGER injected_read_mutation_failure
++                 BEFORE UPDATE OF read_through ON chats
++                 BEGIN SELECT RAISE(ABORT, 'injected local read failure'); END;",
++            )
++            .expect("inject local read failure");
++    }
++
++    #[cfg(test)]
++    pub(crate) fn clear_read_mutation_failure(&self) {
++        self.connection
++            .execute_batch("DROP TRIGGER IF EXISTS injected_read_mutation_failure")
++            .expect("clear local read failure");
++    }
++
+     pub fn pending_reads(&self) -> Result<Vec<(String, i64)>> {
+         self.connection
+             .prepare("SELECT id, pending_read FROM chats WHERE pending_read IS NOT NULL")?
+@@ -4035,6 +4173,224 @@ pub(crate) mod tests {
+         );
+     }
+ 
++    #[test]
++    fn local_read_and_durable_sync_queue_roll_back_together() {
++        let archive = Archive::in_memory().expect("opens");
++        let chat = "1@s.whatsapp.net";
++        archive.ensure_chat(chat, "Ada").expect("chat");
++        archive
++            .insert_message(&message(chat, "m1", 100, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        let boundary = archive
++            .unread_incoming(chat, 1)
++            .expect("unread ids")
++            .first()
++            .expect("boundary")
++            .0
++            .clone();
++
++        archive.inject_read_queue_failure();
++        let error = archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect_err("the queue failure must fail the mutation");
++        assert!(matches!(error, ReadMutationError::Queue(_)));
++        let row = archive.chat(chat).expect("chat").expect("exists");
++        assert_eq!(row.unread, 1, "the local read must roll back");
++        assert_eq!(
++            archive.read_through(chat).expect("position"),
++            None,
++            "the read position must not advance"
++        );
++        assert!(
++            archive.pending_reads().expect("queue").is_empty(),
++            "no queue entry may survive"
++        );
++
++        archive.clear_read_queue_failure();
++        archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect("retry");
++        assert_eq!(archive.chat(chat).expect("chat").expect("exists").unread, 0);
++        assert_eq!(
++            archive.pending_reads().expect("queue"),
++            vec![(chat.to_owned(), 100)]
++        );
++    }
++
++    #[test]
++    fn local_read_failure_is_not_reported_as_a_queued_read() {
++        let archive = Archive::in_memory().expect("opens");
++        let chat = "1@s.whatsapp.net";
++        archive.ensure_chat(chat, "Ada").expect("chat");
++        archive
++            .insert_message(&message(chat, "m1", 100, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        let boundary = archive
++            .unread_incoming(chat, 1)
++            .expect("unread ids")
++            .first()
++            .expect("boundary")
++            .0
++            .clone();
++
++        archive.inject_read_mutation_failure();
++        let error = archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect_err("the local failure must stop the mutation");
++        assert!(matches!(error, ReadMutationError::Local(_)));
++        assert_eq!(archive.chat(chat).expect("chat").expect("exists").unread, 1);
++        assert!(archive.pending_reads().expect("queue").is_empty());
++
++        archive.clear_read_mutation_failure();
++        archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect("retry");
++        assert_eq!(archive.chat(chat).expect("chat").expect("exists").unread, 0);
++        assert_eq!(
++            archive.pending_reads().expect("queue"),
++            vec![(chat.to_owned(), 100)]
++        );
++    }
++
++    #[test]
++    fn a_boundaryless_read_clears_stale_unread_but_keeps_a_later_arrival() {
++        let archive = Archive::in_memory().expect("opens");
++        let chat = "1@g.us";
++        archive.ensure_chat(chat, "Community group").expect("chat");
++        archive
++            .insert_message(&message(chat, "deleted", 100, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        archive.delete_message(chat, "deleted").expect("delete");
++        assert_eq!(archive.chat(chat).expect("chat").expect("exists").unread, 1);
++
++        // The later arrival is beyond the position captured for the
++        // boundaryless clear, so it must stay unread.
++        archive
++            .insert_message(&message(chat, "later", 150, false), None)
++            .expect("later");
++        archive.bump_unread(chat).expect("later unread");
++
++        archive
++            .mark_read_and_queue_at(chat, 100)
++            .expect("boundaryless clear");
++
++        let row = archive.chat(chat).expect("chat").expect("exists");
++        assert_eq!(row.unread, 1, "the later arrival stays unread");
++        assert!(!row.marked_unread);
++        assert_eq!(
++            archive.read_through(chat).expect("position"),
++            Some(100),
++            "the captured position is kept, not the later message"
++        );
++        assert_eq!(
++            archive.pending_reads().expect("queue"),
++            vec![(chat.to_owned(), 100)]
++        );
++    }
++
++    #[test]
++    fn captured_boundary_excludes_later_arrivals_through_delayed_delivery() {
++        let archive = Archive::in_memory().expect("opens");
++        let chat = "1@s.whatsapp.net";
++        archive.ensure_chat(chat, "Ada").expect("chat");
++        archive
++            .insert_message(&message(chat, "m1", 100, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        let boundary = archive
++            .unread_incoming(chat, 1)
++            .expect("unread ids")
++            .first()
++            .expect("boundary")
++            .0
++            .clone();
++
++        // Arrives between target selection and mutation.
++        archive
++            .insert_message(&message(chat, "m2", 200, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect("read");
++        let row = archive.chat(chat).expect("chat").expect("exists");
++        assert_eq!(row.unread, 1, "the newer message stays unread");
++        assert_eq!(
++            archive.pending_reads().expect("queue"),
++            vec![(chat.to_owned(), 100)]
++        );
++
++        // Arrives before the queued read is delivered. The queue still names
++        // the original boundary.
++        archive
++            .insert_message(&message(chat, "m3", 300, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        assert_eq!(
++            archive.pending_reads().expect("queue"),
++            vec![(chat.to_owned(), 100)]
++        );
++        archive.finish_read_sync(chat, 100).expect("delivered");
++        assert!(archive.pending_reads().expect("queue").is_empty());
++        assert_eq!(
++            archive.chat(chat).expect("chat").expect("exists").unread,
++            2,
++            "delivery of the old boundary cannot clear later messages"
++        );
++    }
++
++    #[test]
++    fn manual_unread_mark_is_cleared_without_covering_a_later_message() {
++        let archive = Archive::in_memory().expect("opens");
++        let chat = "1@s.whatsapp.net";
++        archive.ensure_chat(chat, "Ada").expect("chat");
++        archive.set_marked_unread(chat, true).expect("mark");
++        archive
++            .insert_message(&message(chat, "m1", 100, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        assert!(
++            !archive
++                .chat(chat)
++                .expect("chat")
++                .expect("exists")
++                .marked_unread,
++            "a real arrival supersedes the empty unread mark"
++        );
++        assert_eq!(archive.chat(chat).expect("chat").expect("exists").unread, 1);
++
++        let boundary = archive
++            .unread_incoming(chat, 1)
++            .expect("unread ids")
++            .first()
++            .expect("boundary")
++            .0
++            .clone();
++        archive
++            .mark_read_to_and_queue(chat, &boundary)
++            .expect("read");
++        let row = archive.chat(chat).expect("chat").expect("exists");
++        assert!(!row.marked_unread);
++        assert_eq!(row.unread, 0);
++
++        archive
++            .insert_message(&message(chat, "m2", 200, false), None)
++            .expect("message");
++        archive.bump_unread(chat).expect("unread");
++        assert_eq!(
++            archive.chat(chat).expect("chat").expect("exists").unread,
++            1,
++            "a later message is not covered by the earlier mark"
++        );
++        assert_eq!(
++            archive.pending_reads().expect("queue"),
++            vec![(chat.to_owned(), 100)]
++        );
++    }
++
+     #[test]
+     fn a_zero_unread_snapshot_does_not_read_through_a_timer_notice() {
+         let archive = Archive::in_memory().expect("opens");
+diff --git a/src/backend.rs b/src/backend.rs
+index 1abbb7622202402f30de198014cb53a68a646680..e6b9cb9b3ce373c3c0a4d77ba677f70976e3d5f8 100644
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -5,6 +5,7 @@
+ 
+ use std::path::PathBuf;
+ use std::sync::Arc;
++use std::sync::atomic::{AtomicU64, Ordering};
+ use std::time::Duration;
+ 
+ use tokio::sync::mpsc;
+@@ -266,6 +267,14 @@ pub enum Command {
+         chat: ChatId,
+         receipts: bool,
+     },
++    /// Marks every currently-unread unlocked chat read through the boundaries
++    /// captured at initiation. The request carries its account, expiry and
++    /// authorization epoch through to execution; the response goes to the
++    /// waiting WhatBar command socket and no chat identifiers cross it.
++    MarkAllRead {
++        request: crate::whatbar::ReadAllRequest,
++        receipts: bool,
++    },
+     /// Marks a chat with nothing pending as unread, here and on the phone.
+     MarkUnread(ChatId),
+     /// Follows one of our group messages' receipts while "Message info" is
+@@ -523,6 +532,13 @@ pub enum Command {
+     AnswerCall,
+     /// Declines the ringing incoming call with the real `<reject>`.
+     DeclineCall,
++    /// Dispatches one exact-call action after the bridge validated its opaque
++    /// identity. The generation is checked again against the worker's current
++    /// call, so a stale action can never answer a later call.
++    WhatBarCallAction {
++        generation: u64,
++        answer: bool,
++    },
+     /// Ends the current call.
+     HangupCall,
+     /// Mutes or unmutes the current call's microphone through the engine.
+@@ -1750,6 +1766,10 @@ pub struct Backend {
+     events: std::sync::mpsc::Receiver<Event>,
+     thread: Option<std::thread::JoinHandle<()>>,
+     offline: bool,
++    /// Incremented on lock, disconnect and account-handoff transitions. A
++    /// global read carries the value read at admission and stops when it no
++    /// longer matches.
++    authorization_epoch: Arc<AtomicU64>,
+     #[cfg(any(test, feature = "demo"))]
+     demo_commands: Option<std::sync::Mutex<Vec<Command>>>,
+     #[cfg(any(test, feature = "demo"))]
+@@ -1770,12 +1790,22 @@ impl Backend {
+             .expect("unable to start the async runtime");
+         let worker_commands = command_tx.clone();
+         let (startup, started) = tokio::sync::oneshot::channel();
++        let authorization_epoch = Arc::new(AtomicU64::new(1));
++        let worker_authorization = Arc::clone(&authorization_epoch);
+         let thread = std::thread::Builder::new()
+             .name("zapfast-backend".to_string())
+             .spawn(move || {
+                 runtime.block_on(async move {
+                     if started.await.is_ok() {
+-                        worker::run(dirs, event_tx, worker_commands, command_rx, waker).await;
++                        worker::run(
++                            dirs,
++                            event_tx,
++                            worker_commands,
++                            command_rx,
++                            waker,
++                            worker_authorization,
++                        )
++                        .await;
+                     }
+                 });
+                 runtime.shutdown_timeout(Duration::from_secs(3));
+@@ -1788,6 +1818,7 @@ impl Backend {
+             events: event_rx,
+             thread: Some(thread),
+             offline: false,
++            authorization_epoch,
+             #[cfg(any(test, feature = "demo"))]
+             demo_commands: None,
+             #[cfg(any(test, feature = "demo"))]
+@@ -1808,6 +1839,7 @@ impl Backend {
+                 events: event_rx,
+                 thread: None,
+                 offline: true,
++                authorization_epoch: Arc::new(AtomicU64::new(1)),
+                 #[cfg(any(test, feature = "demo"))]
+                 demo_commands: None,
+                 #[cfg(any(test, feature = "demo"))]
+@@ -1858,6 +1890,19 @@ impl Backend {
+         self.offline
+     }
+ 
++    /// Current lifecycle epoch for user-initiated mutations. Paired with
++    /// [`Self::bump_authorization`] on lock, disconnect and account-switch
++    /// transitions.
++    pub(crate) fn authorization_epoch(&self) -> u64 {
++        self.authorization_epoch.load(Ordering::Acquire)
++    }
++
++    /// Invalidates every request that captured the previous epoch. Returns the
++    /// new value for tests and diagnostics.
++    pub(crate) fn bump_authorization(&self) -> u64 {
++        self.authorization_epoch.fetch_add(1, Ordering::AcqRel) + 1
++    }
++
+     /// Queue runtime work, or handle local preview work in an offline demo.
+     pub fn send(&self, command: Command) {
+         if self.offline && !matches!(command, Command::Shutdown) {
+diff --git a/src/backend/worker.rs b/src/backend/worker.rs
+index 68e6530133df0481a20aa438b9c239f7136dd29a..595437283c5e9d5caf1302b9342916862711b304 100644
+--- a/src/backend/worker.rs
++++ b/src/backend/worker.rs
+@@ -77,6 +77,7 @@ use crate::model::{
+ };
+ use crate::paths::AccountDirs;
+ use crate::privacy::{self, PrivacyChoice, PrivacyKind};
++use crate::whatbar::{ReadAllRequest, ReadAllResult};
+ 
+ /// Delay after the last history chunk before sync is complete.
+ const SYNC_QUIET: Duration = Duration::from_secs(20);
+@@ -858,6 +859,7 @@ pub async fn run(
+     commands: mpsc::UnboundedSender<Command>,
+     mut inbox: mpsc::UnboundedReceiver<Command>,
+     waker: Waker,
++    authorization_epoch: Arc<std::sync::atomic::AtomicU64>,
+ ) {
+     let archive = loop {
+         let path = dirs.archive_db();
+@@ -988,6 +990,7 @@ pub async fn run(
+         pin_generation: HashMap::new(),
+         withheld_pages: Vec::new(),
+         dirs,
++        authorization_epoch,
+         events,
+         commands,
+         waker,
+@@ -1498,6 +1501,9 @@ struct Worker {
+     /// one has, an answer with an unknown id is still matched by its chat.
+     older_ids_match: bool,
+     dirs: AccountDirs,
++    /// Shared with the UI's backend handle; global reads stop when this no
++    /// longer matches the epoch captured at admission.
++    authorization_epoch: Arc<std::sync::atomic::AtomicU64>,
+     events: std::sync::mpsc::Sender<Event>,
+     commands: mpsc::UnboundedSender<Command>,
+     waker: Waker,
+@@ -6042,7 +6048,7 @@ impl Worker {
+             .unwrap_or(message);
+         self.polish(&mut stored);
+         // Notify only for live incoming messages, not history replay.
+-        let incoming = (unread && !self.syncing).then(|| stored.clone());
++        let incoming = live_incoming(unread, self.syncing).then(|| stored.clone());
+         self.emit(Event::Messages {
+             chat: chat.clone(),
+             messages: vec![stored],
+@@ -7220,6 +7226,9 @@ impl Worker {
+             } => self.join_call_link(token, video, generation, cancel).await,
+             Command::AnswerCall => self.answer_call().await,
+             Command::DeclineCall => self.decline_call().await,
++            Command::WhatBarCallAction { generation, answer } => {
++                self.whatbar_call_action(generation, answer).await;
++            }
+             Command::HangupCall => self.hangup_call().await,
+             Command::SetCallMuted(muted) => self.set_call_muted(muted).await,
+             Command::SetCallCamera(on) => self.set_call_camera(on).await,
+@@ -7324,6 +7333,10 @@ impl Worker {
+                 });
+             }
+             Command::MarkRead { chat, receipts } => self.mark_read(chat, receipts),
++            Command::MarkAllRead { request, receipts } => {
++                let result = self.mark_all_read(&request, receipts);
++                request.complete(result);
++            }
+             Command::MarkUnread(chat) => match self.archive.mark_unread(&chat) {
+                 Ok(marked) => {
+                     self.emit_chat(&chat);
+@@ -9972,6 +9985,191 @@ impl Worker {
+         self.send_read_receipts(chat, ids);
+     }
+ 
++    /// Marks every unlocked chat that looks unread at initiation, but only
++    /// through the latest unread message id captured for that chat. A message
++    /// arriving later is beyond that id and remains unread. Locked chats are
++    /// counted and skipped: WhatBar has no locked-folder authorization context.
++    fn mark_all_read(&mut self, request: &ReadAllRequest, receipts: bool) -> ReadAllResult {
++        self.mark_all_read_with(request, receipts, || {})
++    }
++
++    /// Test seam for a deterministic authorization transition between chats.
++    fn mark_all_read_with(
++        &mut self,
++        request: &ReadAllRequest,
++        receipts: bool,
++        mut after_chat: impl FnMut(),
++    ) -> ReadAllResult {
++        const MAX_CHATS: usize = 20_000;
++        let request_id = request.request_id.clone();
++        if request.account_id != self.dirs.id.0 {
++            return ReadAllResult::rejected(request_id, "Account changed");
++        }
++        if request.expires_at <= Instant::now() {
++            return ReadAllResult::rejected(request_id, "Read request expired before execution");
++        }
++        if request.authorization_epoch
++            != Some(
++                self.authorization_epoch
++                    .load(std::sync::atomic::Ordering::Acquire),
++            )
++        {
++            return ReadAllResult::rejected(request_id, "Authorization changed");
++        }
++        if !matches!(self.status, LinkStatus::Connected) {
++            return ReadAllResult::rejected(request_id, "ZapFast is not connected");
++        }
++        let chats = match self.archive.chats() {
++            Ok(chats) => chats,
++            Err(error) => {
++                log::warn!("could not enumerate chats for mark all read: {error}");
++                return ReadAllResult::uncertain(request_id, "Chat list unavailable");
++            }
++        };
++        let mut marked = 0_u32;
++        let mut locked_skipped = 0_u32;
++        let mut skipped = 0_u32;
++        let mut sync_failed = 0_u32;
++        let mut pending_sync = 0_u32;
++        let limit = chats.len().min(MAX_CHATS);
++        for chat in &chats[..limit] {
++            if let Some(reason) = self.read_all_abort_reason(request) {
++                if pending_sync > 0 {
++                    self.pump_read_sync();
++                }
++                return ReadAllResult::stopped(
++                    request_id,
++                    marked,
++                    locked_skipped,
++                    skipped,
++                    sync_failed,
++                    pending_sync,
++                    reason,
++                );
++            }
++            if !chat.looks_unread() {
++                continue;
++            }
++            // Broadcast streams (status and broadcast lists) are not ordinary
++            // receiving conversations and must not receive chat read receipts
++            // through this path.
++            if chat.id.ends_with("@broadcast") {
++                continue;
++            }
++            if chat.locked {
++                locked_skipped = locked_skipped.saturating_add(1);
++                continue;
++            }
++
++            if chat.unread == 0 {
++                // A manually marked unread chat has no message boundary;
++                // clearing it uses the existing per-chat read path. The local
++                // mutation and its durable queue entry commit together.
++                match self.archive.mark_read_and_queue(&chat.id) {
++                    Ok(()) => {
++                        pending_sync = pending_sync.saturating_add(1);
++                        marked = marked.saturating_add(1);
++                        self.emit_chat(&chat.id);
++                        after_chat();
++                    }
++                    Err(crate::archive::ReadMutationError::Queue(error)) => {
++                        log::warn!("could not queue manual read sync: {error}");
++                        sync_failed = sync_failed.saturating_add(1);
++                    }
++                    Err(crate::archive::ReadMutationError::Local(error)) => {
++                        log::warn!("could not mark manual chat read: {error}");
++                        skipped = skipped.saturating_add(1);
++                    }
++                }
++                continue;
++            }
++
++            let ids = match self.archive.unread_incoming(&chat.id, chat.unread) {
++                Ok(ids) => ids,
++                Err(_) => {
++                    skipped = skipped.saturating_add(1);
++                    continue;
++                }
++            };
++            let Some((boundary, _)) = ids.first() else {
++                // The unread count can outlive the messages behind it, for
++                // example when every unread message was deleted for everyone.
++                // There is no id this operation can safely name, so clear
++                // through the latest activity captured before the loop. Any
++                // message arriving after that position remains unread.
++                match self
++                    .archive
++                    .mark_read_and_queue_at(&chat.id, chat.last_activity)
++                {
++                    Ok(()) => {
++                        pending_sync = pending_sync.saturating_add(1);
++                        marked = marked.saturating_add(1);
++                        self.emit_chat(&chat.id);
++                        after_chat();
++                    }
++                    Err(crate::archive::ReadMutationError::Queue(error)) => {
++                        log::warn!("could not queue read sync: {error}");
++                        sync_failed = sync_failed.saturating_add(1);
++                    }
++                    Err(crate::archive::ReadMutationError::Local(error)) => {
++                        log::warn!("could not mark chat read: {error}");
++                        skipped = skipped.saturating_add(1);
++                    }
++                }
++                continue;
++            };
++            let boundary = boundary.clone();
++            match self.archive.mark_read_to_and_queue(&chat.id, &boundary) {
++                Ok(()) => {
++                    pending_sync = pending_sync.saturating_add(1);
++                    marked = marked.saturating_add(1);
++                    self.emit_chat(&chat.id);
++                    if receipts {
++                        self.send_read_receipts(chat.id.clone(), ids);
++                    }
++                    after_chat();
++                }
++                Err(crate::archive::ReadMutationError::Queue(error)) => {
++                    log::warn!("could not queue read sync: {error}");
++                    sync_failed = sync_failed.saturating_add(1);
++                }
++                Err(crate::archive::ReadMutationError::Local(error)) => {
++                    log::warn!("could not mark chat read: {error}");
++                    skipped = skipped.saturating_add(1);
++                }
++            }
++        }
++        skipped = skipped.saturating_add((chats.len() - limit) as u32);
++        if pending_sync > 0 {
++            self.pump_read_sync();
++        }
++        ReadAllResult::completed(
++            request_id,
++            marked,
++            locked_skipped,
++            skipped,
++            sync_failed,
++            pending_sync,
++        )
++    }
++
++    fn read_all_abort_reason(&self, request: &ReadAllRequest) -> Option<&'static str> {
++        if request.expires_at <= Instant::now() {
++            Some("Read request expired during execution")
++        } else if request.authorization_epoch
++            != Some(
++                self.authorization_epoch
++                    .load(std::sync::atomic::Ordering::Acquire),
++            )
++        {
++            Some("Authorization changed during read")
++        } else if !matches!(self.status, LinkStatus::Connected) {
++            Some("WhatsApp disconnected during read")
++        } else {
++            None
++        }
++    }
++
+     fn pump_read_sync(&mut self) {
+         if !matches!(self.status, LinkStatus::Connected) || !self.read_sync.ready(Instant::now()) {
+             return;
+@@ -14633,6 +14831,13 @@ fn clear_boundary(read: crate::archive::Result<Vec<Message>>) -> Option<i64> {
+     })
+ }
+ 
++/// A stored message is a genuine live arrival only when it is unread and the
++/// worker is not replaying history. The notification bridge relies on this
++/// distinction: a replayed or already-read row must never become an event.
++fn live_incoming(unread: bool, syncing: bool) -> bool {
++    unread && !syncing
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -18675,6 +18880,451 @@ mod receipt_tests {
+     pub(super) const PEER: &str = "4917663430455@s.whatsapp.net";
+     const PEER_LID: &str = "167650256810092@lid";
+ 
++    fn read_all_request(
++        worker: &Worker,
++        request_id: &str,
++        generation: u64,
++        expires_in: Duration,
++    ) -> ReadAllRequest {
++        let (response, _received) = std::sync::mpsc::sync_channel(1);
++        ReadAllRequest {
++            account_id: worker.dirs.id.0.clone(),
++            generation,
++            request_id: request_id.to_owned(),
++            expires_at: Instant::now() + expires_in,
++            authorization_epoch: Some(
++                worker
++                    .authorization_epoch
++                    .load(std::sync::atomic::Ordering::Acquire),
++            ),
++            ownership: None,
++            response,
++        }
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_uses_unlocked_boundaries_and_skips_locked_chats() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        let direct = "fixture-direct@s.whatsapp.net";
++        let locked = "fixture-locked@s.whatsapp.net";
++        let marked_only = "fixture-marked@s.whatsapp.net";
++        let already_read = "fixture-read@s.whatsapp.net";
++        let broadcast = "status@broadcast";
++        worker.archive.ensure_chat(direct, "Direct").unwrap();
++        worker.archive.ensure_chat(locked, "Locked").unwrap();
++        worker.archive.ensure_chat(marked_only, "Marked").unwrap();
++        worker.archive.ensure_chat(already_read, "Read").unwrap();
++        worker.archive.ensure_chat(broadcast, "Status").unwrap();
++        worker.archive.set_archived_at(direct, true, 1).unwrap();
++        worker.archive.set_muted(direct, Some(0)).unwrap();
++        worker.archive.set_locked(locked, true).unwrap();
++        worker.archive.set_marked_unread(marked_only, true).unwrap();
++        worker.archive.set_unread(broadcast, 1).unwrap();
++
++        for (id, timestamp) in [("m1", 100), ("m2", 200)] {
++            let mut message = incoming(id, timestamp);
++            message.chat = direct.into();
++            worker.archive.insert_message(&message, None).unwrap();
++            worker.archive.bump_unread(direct).unwrap();
++        }
++        let mut locked_message = incoming("l1", 100);
++        locked_message.chat = locked.into();
++        worker
++            .archive
++            .insert_message(&locked_message, None)
++            .unwrap();
++        worker.archive.bump_unread(locked).unwrap();
++
++        let request = read_all_request(&worker, "readall-worker-0001", 1, Duration::from_secs(30));
++        let result = worker.mark_all_read(&request, false);
++        assert_eq!(result.state, "partial");
++        assert_eq!(result.marked, 2);
++        assert_eq!(result.locked_skipped, 1);
++        assert_eq!(result.skipped, 0);
++        assert_eq!(result.sync_failed, 0);
++        assert_eq!(result.pending_sync, 2);
++        assert_eq!(worker.archive.chat(direct).unwrap().unwrap().unread, 0);
++        assert_eq!(worker.archive.chat(locked).unwrap().unwrap().unread, 1);
++        assert!(
++            !worker
++                .archive
++                .chat(marked_only)
++                .unwrap()
++                .unwrap()
++                .marked_unread
++        );
++        assert_eq!(
++            worker.archive.chat(already_read).unwrap().unwrap().unread,
++            0
++        );
++        assert_eq!(worker.archive.chat(broadcast).unwrap().unwrap().unread, 1);
++
++        // A message arriving after the operation is not covered by the
++        // captured boundary and must remain unread.
++        let mut later = incoming("m3", 300);
++        later.chat = direct.into();
++        worker.archive.insert_message(&later, None).unwrap();
++        worker.archive.bump_unread(direct).unwrap();
++        assert_eq!(worker.archive.chat(direct).unwrap().unwrap().unread, 1);
++
++        // A manually marked unread chat cleared by the operation stays clear
++        // of the new arrival that follows it.
++        let mut manual_later = incoming("m4", 400);
++        manual_later.chat = marked_only.into();
++        worker.archive.insert_message(&manual_later, None).unwrap();
++        worker.archive.bump_unread(marked_only).unwrap();
++        assert_eq!(worker.archive.chat(marked_only).unwrap().unwrap().unread, 1);
++
++        // The worker refuses the operation itself if the link dropped between
++        // admission and execution.
++        worker.status = LinkStatus::Disconnected {
++            reason: "synthetic".into(),
++        };
++        let refused_request =
++            read_all_request(&worker, "readall-worker-0002", 1, Duration::from_secs(30));
++        let refused = worker.mark_all_read(&refused_request, false);
++        assert_eq!(refused.state, "rejected");
++        assert_eq!(refused.error.as_deref(), Some("ZapFast is not connected"));
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_processes_every_unread_group_in_a_community() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        let community_a_announcement = "120363100000000001@g.us";
++        let community_a_ordinary = "120363100000000001-0000000001@g.us";
++        let community_a_archived = "120363100000000001-0000000002@g.us";
++        let community_a_deleted = "120363100000000001-0000000003@g.us";
++        let community_b_announcement = "120363100000000002@g.us";
++        let community_b_ordinary = "120363100000000002-0000000001@g.us";
++        let standalone = "120363100000000009@g.us";
++        let locked = "120363100000000010@g.us";
++        let direct = "fixture-community-direct@s.whatsapp.net";
++        let broadcast = "status@broadcast";
++
++        seed_unread_group(&worker, community_a_announcement, "A announcements", 2, 100);
++        worker
++            .archive
++            .set_group_info(community_a_announcement, Some("A announcements"), &[], true)
++            .unwrap();
++        worker
++            .archive
++            .set_group_settings(
++                community_a_announcement,
++                &crate::model::GroupSettings {
++                    announce: true,
++                    ..Default::default()
++                },
++            )
++            .unwrap();
++        seed_unread_group(&worker, community_a_ordinary, "A general", 3, 102);
++        worker
++            .archive
++            .set_muted(community_a_ordinary, Some(0))
++            .unwrap();
++        seed_unread_group(&worker, community_a_archived, "A archive", 1, 105);
++        worker
++            .archive
++            .set_archived_at(community_a_archived, true, 1)
++            .unwrap();
++        seed_unread_group(&worker, community_a_deleted, "A deleted", 1, 106);
++        worker
++            .archive
++            .delete_message(community_a_deleted, &format!("{community_a_deleted}-m0"))
++            .unwrap();
++
++        seed_unread_group(&worker, community_b_announcement, "B announcements", 1, 110);
++        seed_unread_group(&worker, community_b_ordinary, "B general", 2, 111);
++        worker
++            .archive
++            .set_archived_at(community_b_ordinary, true, 1)
++            .unwrap();
++        seed_unread_group(&worker, standalone, "Standalone", 1, 120);
++        seed_unread_group(&worker, locked, "Locked", 2, 130);
++        worker.archive.set_locked(locked, true).unwrap();
++        seed_unread_group(&worker, direct, "Direct", 1, 140);
++        worker.archive.ensure_chat(broadcast, "Status").unwrap();
++        worker.archive.set_unread(broadcast, 1).unwrap();
++
++        let community_a = [
++            community_a_announcement,
++            community_a_ordinary,
++            community_a_archived,
++            community_a_deleted,
++        ];
++        let community_b = [community_b_announcement, community_b_ordinary];
++        let before: u32 = community_a
++            .iter()
++            .chain(community_b.iter())
++            .map(|chat| unread_of(&worker, chat))
++            .sum();
++        assert_eq!(before, 10, "the two communities start with ten unread");
++
++        let request = read_all_request(&worker, "readall-worker-0005", 1, Duration::from_secs(30));
++        let result = worker.mark_all_read(&request, false);
++
++        assert_eq!(result.state, "partial");
++        assert_eq!(result.marked, 8);
++        assert_eq!(result.locked_skipped, 1);
++        assert_eq!(result.skipped, 0);
++        assert_eq!(result.sync_failed, 0);
++        assert_eq!(result.pending_sync, 8);
++        for chat in community_a.iter().chain(community_b.iter()) {
++            assert_eq!(unread_of(&worker, chat), 0, "{chat} stayed unread");
++            assert!(!worker.archive.chat(chat).unwrap().unwrap().marked_unread);
++        }
++        let after: u32 = community_a
++            .iter()
++            .chain(community_b.iter())
++            .map(|chat| unread_of(&worker, chat))
++            .sum();
++        assert_eq!(after, 0, "every group in both communities was cleared");
++        assert_eq!(unread_of(&worker, standalone), 0);
++        assert_eq!(unread_of(&worker, direct), 0);
++        assert_eq!(unread_of(&worker, locked), 2);
++        assert_eq!(unread_of(&worker, broadcast), 1);
++
++        // A message arriving afterwards belongs to its own group and raises
++        // that community's aggregate from zero.
++        let mut arrival = incoming("a-new", 200);
++        arrival.chat = community_a_ordinary.into();
++        worker.archive.insert_message(&arrival, None).unwrap();
++        worker.archive.bump_unread(community_a_ordinary).unwrap();
++        assert_eq!(unread_of(&worker, community_a_ordinary), 1);
++        let aggregate: u32 = community_a
++            .iter()
++            .map(|chat| unread_of(&worker, chat))
++            .sum();
++        assert_eq!(aggregate, 1);
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_clears_a_group_whose_unread_message_was_deleted() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        let community = [
++            "120363100000000003-0000000001@g.us",
++            "120363100000000003-0000000002@g.us",
++        ];
++        seed_unread_group(&worker, community[0], "Deleted", 1, 100);
++        worker
++            .archive
++            .delete_message(community[0], &format!("{}-m0", community[0]))
++            .unwrap();
++        seed_unread_group(&worker, community[1], "Sibling", 1, 110);
++
++        let request = read_all_request(&worker, "readall-worker-0006", 1, Duration::from_secs(30));
++        let result = worker.mark_all_read(&request, false);
++
++        assert_eq!(result.state, "completed");
++        assert_eq!(result.marked, 2);
++        assert_eq!(result.skipped, 0);
++        assert_eq!(result.sync_failed, 0);
++        assert_eq!(unread_of(&worker, community[0]), 0);
++        assert_eq!(unread_of(&worker, community[1]), 0);
++        let mut pending = worker.archive.pending_reads().unwrap();
++        pending.sort();
++        assert_eq!(
++            pending,
++            vec![
++                (community[0].to_owned(), 100),
++                (community[1].to_owned(), 110),
++            ]
++        );
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_keeps_the_other_groups_read_when_one_sync_queue_fails() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        let failing = "120363100000000004-0000000001@g.us";
++        let sibling = "120363100000000004-0000000002@g.us";
++        seed_unread_group(&worker, failing, "Failing", 2, 100);
++        seed_unread_group(&worker, sibling, "Sibling", 1, 110);
++        worker.archive.inject_read_queue_failure_for(failing);
++
++        let request = read_all_request(&worker, "readall-worker-0007", 1, Duration::from_secs(30));
++        let result = worker.mark_all_read(&request, false);
++
++        assert_eq!(result.state, "partial");
++        assert_eq!(result.marked, 1);
++        assert_eq!(result.skipped, 0);
++        assert_eq!(result.sync_failed, 1);
++        assert_eq!(result.pending_sync, 1);
++        assert_eq!(unread_of(&worker, failing), 2);
++        assert_eq!(unread_of(&worker, sibling), 0);
++
++        worker.archive.clear_read_queue_failure_for();
++        let retry = read_all_request(&worker, "readall-worker-0008", 1, Duration::from_secs(30));
++        let retried = worker.mark_all_read(&retry, false);
++        assert_eq!(retried.state, "completed");
++        assert_eq!(retried.marked, 1);
++        assert_eq!(retried.sync_failed, 0);
++        assert_eq!(unread_of(&worker, failing), 0);
++    }
++
++    fn seed_unread_group(worker: &Worker, chat: &str, name: &str, unread: u32, base: i64) {
++        worker.archive.ensure_chat(chat, name).unwrap();
++        for index in 0..unread {
++            let mut message = incoming(&format!("{chat}-m{index}"), base + i64::from(index));
++            message.chat = chat.into();
++            worker.archive.insert_message(&message, None).unwrap();
++            worker.archive.bump_unread(chat).unwrap();
++        }
++    }
++
++    fn unread_of(worker: &Worker, chat: &str) -> u32 {
++        worker.archive.chat(chat).unwrap().unwrap().unread
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_reports_a_zero_result_when_nothing_is_unread() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        worker
++            .archive
++            .ensure_chat("fixture-read@s.whatsapp.net", "Read")
++            .unwrap();
++        let request = read_all_request(&worker, "readall-worker-0003", 1, Duration::from_secs(30));
++        let result = worker.mark_all_read(&request, false);
++        assert_eq!(result.state, "completed");
++        assert_eq!(result.marked, 0);
++        assert_eq!(result.locked_skipped, 0);
++        assert_eq!(result.skipped, 0);
++        assert_eq!(result.sync_failed, 0);
++        assert_eq!(result.pending_sync, 0);
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_rejects_expired_foreign_or_stale_authorization() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        let chat = "fixture-direct@s.whatsapp.net";
++        worker.archive.ensure_chat(chat, "Direct").unwrap();
++        let mut message = incoming("m1", 100);
++        message.chat = chat.into();
++        worker.archive.insert_message(&message, None).unwrap();
++        worker.archive.bump_unread(chat).unwrap();
++
++        let expired = read_all_request(&worker, "readall-worker-0010", 1, Duration::ZERO);
++        assert_eq!(worker.mark_all_read(&expired, false).state, "rejected");
++        assert_eq!(worker.archive.chat(chat).unwrap().unwrap().unread, 1);
++
++        let mut foreign =
++            read_all_request(&worker, "readall-worker-0011", 1, Duration::from_secs(5));
++        foreign.account_id = "another-account".into();
++        let foreign_result = worker.mark_all_read(&foreign, false);
++        assert_eq!(foreign_result.state, "rejected");
++        assert_eq!(foreign_result.error.as_deref(), Some("Account changed"));
++
++        let stale = read_all_request(&worker, "readall-worker-0012", 1, Duration::from_secs(5));
++        worker
++            .authorization_epoch
++            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
++        let stale_result = worker.mark_all_read(&stale, false);
++        assert_eq!(stale_result.state, "rejected");
++        assert_eq!(stale_result.error.as_deref(), Some("Authorization changed"));
++        assert_eq!(worker.archive.chat(chat).unwrap().unwrap().unread, 1);
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_stops_at_a_safe_boundary_when_authorization_changes() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        for (id, activity) in [
++            ("fixture-a@s.whatsapp.net", 100),
++            ("fixture-b@s.whatsapp.net", 200),
++        ] {
++            worker.archive.ensure_chat(id, id).unwrap();
++            let mut message = incoming(&format!("m-{activity}"), activity);
++            message.chat = id.into();
++            worker.archive.insert_message(&message, None).unwrap();
++            worker.archive.bump_unread(id).unwrap();
++        }
++        let request = read_all_request(&worker, "readall-worker-0020", 1, Duration::from_secs(30));
++        let epoch = Arc::clone(&worker.authorization_epoch);
++        let mut bumped = false;
++        let result = worker.mark_all_read_with(&request, false, || {
++            if !bumped {
++                bumped = true;
++                epoch.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
++            }
++        });
++        assert_eq!(result.state, "partial");
++        assert_eq!(result.marked, 1);
++        assert_eq!(result.locked_skipped, 0);
++        assert_eq!(result.skipped, 0);
++        assert_eq!(result.sync_failed, 0);
++        assert_eq!(result.pending_sync, 1);
++        assert_eq!(
++            result.error.as_deref(),
++            Some("Authorization changed during read")
++        );
++        let remaining: u32 = ["fixture-a@s.whatsapp.net", "fixture-b@s.whatsapp.net"]
++            .iter()
++            .map(|id| worker.archive.chat(id).unwrap().unwrap().unread)
++            .sum();
++        assert_eq!(remaining, 1);
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_does_not_commit_a_local_read_when_sync_queueing_fails() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        let chat = "fixture-direct@s.whatsapp.net";
++        worker.archive.ensure_chat(chat, "Direct").unwrap();
++        let mut message = incoming("m1", 100);
++        message.chat = chat.into();
++        worker.archive.insert_message(&message, None).unwrap();
++        worker.archive.bump_unread(chat).unwrap();
++        worker.archive.inject_read_queue_failure();
++
++        let request = read_all_request(&worker, "readall-worker-0030", 1, Duration::from_secs(30));
++        let result = worker.mark_all_read(&request, false);
++        assert_eq!(result.state, "partial");
++        assert_eq!(result.marked, 0);
++        assert_eq!(result.locked_skipped, 0);
++        assert_eq!(result.skipped, 0);
++        assert_eq!(result.sync_failed, 1);
++        assert_eq!(result.pending_sync, 0);
++        assert_eq!(worker.archive.chat(chat).unwrap().unwrap().unread, 1);
++        assert!(worker.archive.pending_reads().unwrap().is_empty());
++
++        worker.archive.clear_read_queue_failure();
++        let retry = read_all_request(&worker, "readall-worker-0031", 1, Duration::from_secs(30));
++        let retried = worker.mark_all_read(&retry, false);
++        assert_eq!(retried.state, "completed");
++        assert_eq!(retried.marked, 1);
++        assert_eq!(retried.pending_sync, 1);
++        assert_eq!(worker.archive.chat(chat).unwrap().unwrap().unread, 0);
++        assert_eq!(
++            worker.archive.pending_reads().unwrap(),
++            vec![(chat.to_owned(), 100)]
++        );
++    }
++
++    #[tokio::test]
++    async fn mark_all_read_reports_a_local_mutation_failure_as_partial() {
++        let (mut worker, _events, _inbox, _wa) = worker();
++        let chat = "fixture-direct@s.whatsapp.net";
++        worker.archive.ensure_chat(chat, "Direct").unwrap();
++        let mut message = incoming("m1", 100);
++        message.chat = chat.into();
++        worker.archive.insert_message(&message, None).unwrap();
++        worker.archive.bump_unread(chat).unwrap();
++        worker.archive.inject_read_mutation_failure();
++
++        let request = read_all_request(&worker, "readall-worker-0040", 1, Duration::from_secs(30));
++        let result = worker.mark_all_read(&request, false);
++        assert_eq!(result.state, "partial");
++        assert_eq!(result.marked, 0);
++        assert_eq!(result.skipped, 1);
++        assert_eq!(result.sync_failed, 0);
++        assert_eq!(result.pending_sync, 0);
++        assert_eq!(worker.archive.chat(chat).unwrap().unwrap().unread, 1);
++        assert!(worker.archive.pending_reads().unwrap().is_empty());
++
++        worker.archive.clear_read_mutation_failure();
++        let retry = read_all_request(&worker, "readall-worker-0041", 1, Duration::from_secs(30));
++        let retried = worker.mark_all_read(&retry, false);
++        assert_eq!(retried.state, "completed");
++        assert_eq!(retried.marked, 1);
++        assert_eq!(retried.pending_sync, 1);
++    }
++
+     #[tokio::test]
+     async fn empty_group_metadata_preserves_titles_and_retries_with_backoff() {
+         let (mut worker, _events, _inbox, _wa) = worker();
+@@ -20038,6 +20688,7 @@ mod receipt_tests {
+             pin_generation: HashMap::new(),
+             withheld_pages: Vec::new(),
+             dirs: crate::paths::AppDirs::under(&root).as_account(),
++            authorization_epoch: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+             events,
+             commands,
+             waker: Waker::default(),
+@@ -27458,4 +28109,14 @@ mod lottie_sticker_tests {
+             Some(Content::Sticker { media, animated: false }) if media.mime == "image/webp"
+         ));
+     }
++
++    /// The WhatBar event stream may only carry genuine live arrivals: an
++    /// unread message while the worker is not replaying history.
++    #[test]
++    fn only_live_unread_messages_are_incoming_events() {
++        assert!(live_incoming(true, false), "a live unread arrival");
++        assert!(!live_incoming(true, true), "history replay during sync");
++        assert!(!live_incoming(false, false), "an already-read row");
++        assert!(!live_incoming(false, true), "read history during sync");
++    }
+ }
+diff --git a/src/backend/worker/calls.rs b/src/backend/worker/calls.rs
+index b83feda4e37fafb29735d18f7e1e80ed62245b6e..54368e29948877db69f7b5e8bfd2e7555935a035 100644
+--- a/src/backend/worker/calls.rs
++++ b/src/backend/worker/calls.rs
+@@ -11,7 +11,7 @@
+ //! gave. Nothing is inferred from the button that was pressed.
+ 
+ use super::*;
+-use crate::calls::{self, Call, CallUpdate, VideoTick};
++use crate::calls::{self, Call, CallPhase, CallUpdate, VideoTick};
+ use whatsapp_rust::types::call::IncomingCall;
+ use whatsapp_rust::voip::{CallEvent, KeyframeUrgency};
+ 
+@@ -445,6 +445,24 @@ impl Worker {
+         }
+     }
+ 
++    pub(super) async fn whatbar_call_action(&mut self, generation: u64, answer: bool) {
++        if !crate::whatbar::CALL_ACTIONS_ENABLED {
++            return;
++        }
++        let matches = self.call.as_ref().is_some_and(|runtime| {
++            runtime.call.generation() == generation && runtime.call.phase() == CallPhase::Incoming
++        });
++        if !matches {
++            log::warn!("[CALL] ignored a stale WhatBar call action");
++            return;
++        }
++        if answer {
++            self.answer_call().await;
++        } else {
++            self.decline_call().await;
++        }
++    }
++
+     pub(super) async fn answer_call(&mut self) {
+         let Some(client) = self.client.clone() else {
+             return;

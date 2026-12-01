@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/crmne/zapfast.git",
+  "tag": "v0.21.1",
+  "commit": "92f5ecac34814a77042ceea5827aa8964c3d0c1d",
+  "minimum_rust_version": "1.98",
+  "rust_toolchain": "1.98.0",
+  "cargo_lock_sha256": "E4593DBF9BBFBB61387F5D3139CD5EC51D0B78CA37FE4FE9DF2065C5DC979788",
+  "patch_set": "patch-set.json",
+  "expected_source_manifest": "expected-source-manifest.json",
+  "accepted_source_commit": "25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19",
+  "accepted_production_binary_sha256": "9B81FD059B8BE86E021E09894E6FC13D67A76A66FA6A30CC88B8987BFA9F76B9",
+  "build": {
+    "command": "cargo build --release --locked --bin zapfast",
+    "features": []
+  },
+  "asset_overlay": {
+    "source_directory": "assets",
+    "files": [
+      {
+        "source": "sounds/alert.wav",
+        "destination": "assets/sounds/alert.wav",
+        "sha256": "32679C287CE360205734D4E2DA7227DF0D50A0CFF273A7B3466F950CBDF57961",
+        "size": 23196
+      },
+      {
+        "source": "sounds/receive.wav",
+        "destination": "assets/sounds/receive.wav",
+        "sha256": "C6E30D5FF7F857A6ECCE393D75C3A45EE0C947370ADFE42F6C59B626DE8B465E",
+        "size": 54728
+      },
+      {
+        "source": "sounds/README.md",
+        "destination": "assets/sounds/README.md",
+        "sha256": "2DFE64C73D952FE36C5B436263F6FE014DE1955B6F5C5F403AF8E5087D5A681B",
+        "size": 1076
+      }
+    ]
+  }
+}

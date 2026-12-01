@@ -1,0 +1,220 @@
+name: upstream-compatibility-evaluation
+
+# Scheduled discovery and manual candidate evaluation. This workflow never
+# publishes a release, deploys a package or writes the accepted pin/manifest.
+# It builds/tests the candidate in the runner but uploads only sanitized
+# reports, checksums and provenance; executable/runtime binaries stay in the
+# disposable runner.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Optional upstream tag, branch or commit to evaluate
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-compatibility-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    outputs:
+      has_candidate: ${{ steps.discover.outputs.has_candidate }}
+      candidate_ref: ${{ steps.discover.outputs.candidate_ref }}
+      candidate_commit: ${{ steps.discover.outputs.candidate_commit }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Remove persisted checkout credentials
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & git config --local --unset-all 'http.https://github.com/.extraheader' 2>$null
+          if ($LASTEXITCODE -notin @(0, 5)) { throw "Could not clear checkout credentials: $LASTEXITCODE" }
+          Write-Host 'Persisted checkout credentials are absent.'
+
+      - name: Discover candidate
+        id: discover
+        shell: pwsh
+        env:
+          MANUAL_REF: ${{ github.event.inputs.candidate_ref }}
+        run: |
+          $result = ./integrations/zapfast/scripts/discover-upstream.ps1 -ManualRef $env:MANUAL_REF | ConvertFrom-Json
+          $result | ConvertTo-Json -Depth 5 | Set-Content candidate-discovery.json
+          "has_candidate=$($result.has_candidate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "candidate_ref=$($result.candidate_ref)" >> $env:GITHUB_OUTPUT
+          "candidate_commit=$($result.candidate_commit)" >> $env:GITHUB_OUTPUT
+          Get-Content candidate-discovery.json
+
+      - name: Upload discovery record
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: upstream-candidate-discovery
+          path: candidate-discovery.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  evaluate:
+    needs: discover
+    if: needs.discover.outputs.has_candidate == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      CANDIDATE_REF: ${{ needs.discover.outputs.candidate_ref }}
+      CANDIDATE_COMMIT: ${{ needs.discover.outputs.candidate_commit }}
+      DISCOVER_OUTCOME: ${{ needs.discover.result }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Remove persisted checkout credentials
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & git config --local --unset-all 'http.https://github.com/.extraheader' 2>$null
+          if ($LASTEXITCODE -notin @(0, 5)) { throw "Could not clear checkout credentials: $LASTEXITCODE" }
+          Write-Host 'Persisted checkout credentials are absent.'
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal --component rustfmt
+          rustc +1.98.0 --version
+          cargo +1.98.0 --version
+
+      - name: Evaluate newer upstream candidate
+        id: evaluate
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-candidate'
+          New-Item -ItemType Directory -Force -Path $report | Out-Null
+          $params = @{
+            CandidateRef    = $env:CANDIDATE_REF
+            WorkspacePath   = $workspace
+            OutputDirectory = $report
+          }
+          if ($env:CANDIDATE_COMMIT) { $params.CandidateCommit = $env:CANDIDATE_COMMIT }
+          ./integrations/zapfast/scripts/evaluate-upstream.ps1 @params
+
+      - name: Collect candidate diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-candidate'
+          New-Item -ItemType Directory -Force -Path $report | Out-Null
+          if (Test-Path -LiteralPath (Join-Path $workspace 'logs')) {
+            Get-ChildItem -LiteralPath (Join-Path $workspace 'logs') -File | ForEach-Object {
+              Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $report $_.Name) -Force
+            }
+          }
+          Get-ChildItem -LiteralPath $report -File | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+
+      - name: Sanitize runner paths from reports
+        if: always()
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          $replacements = [ordered]@{}
+          foreach ($pair in @(
+              @($env:GITHUB_WORKSPACE, '<repo>'),
+              @($env:RUNNER_TEMP, '<runner-temp>'),
+              @($env:RUNNER_WORKSPACE, '<runner-workspace>'),
+              @($env:USERPROFILE, '<user-profile>')
+            )) {
+            if ($pair[0]) { $replacements[$pair[0]] = $pair[1] }
+          }
+          foreach ($file in @(Get-ChildItem -LiteralPath $report -File | Where-Object { $_.Extension -in @('.json', '.txt', '.log') })) {
+            $text = Get-Content -LiteralPath $file.FullName -Raw
+            if ($null -eq $text) { continue }
+            foreach ($key in $replacements.Keys) { $text = $text.Replace($key, $replacements[$key]) }
+            Set-Content -LiteralPath $file.FullName -Value $text -NoNewline -Encoding utf8
+          }
+
+      - name: Write final candidate manifest
+        if: always()
+        shell: pwsh
+        env:
+          EVALUATE_OUTCOME: ${{ steps.evaluate.outcome }}
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          $phases = [ordered]@{
+            discover = $env:DISCOVER_OUTCOME
+            evaluate = $env:EVALUATE_OUTCOME
+          } | ConvertTo-Json -Compress
+          ./scripts/write-ci-outcome.ps1 -Kind upstream -ReportDirectory $report -PhasesJson $phases
+
+      - name: Publish compatibility summary
+        if: always()
+        shell: pwsh
+        run: |
+          $manifestPath = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report\candidate-manifest.json'
+          Add-Content $env:GITHUB_STEP_SUMMARY '### ZapFast compatibility evaluation'
+          if (Test-Path -LiteralPath $manifestPath) {
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+            Add-Content $env:GITHUB_STEP_SUMMARY "Result: **$($manifest.result)**"
+            Add-Content $env:GITHUB_STEP_SUMMARY "Candidate: ``$($manifest.candidate.resolved_commit)``"
+            Add-Content $env:GITHUB_STEP_SUMMARY "Patch result: ``$($manifest.candidate.patch_result)``"
+            Add-Content $env:GITHUB_STEP_SUMMARY 'No executable or MSIX artifact is uploaded by this workflow.'
+          } else {
+            Add-Content $env:GITHUB_STEP_SUMMARY 'Candidate manifest was not produced.'
+          }
+
+      - name: Upload sanitized compatibility report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: zapfast-compatibility-report
+          path: ${{ runner.temp }}/zapfast-candidate-report
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Enforce candidate outcome
+        if: always()
+        shell: pwsh
+        run: |
+          $manifestPath = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report\candidate-manifest.json'
+          if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'Candidate manifest is missing' }
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          if ($manifest.result -ne 'PASS') { throw "Candidate was not accepted: $($manifest.result)" }
+
+  finalize:
+    needs: [discover, evaluate]
+    if: always()
+    runs-on: windows-latest
+    steps:
+      - name: Summarize workflow outcome
+        shell: pwsh
+        run: |
+          $discover = '${{ needs.discover.result }}'
+          $hasCandidate = '${{ needs.discover.outputs.has_candidate }}'
+          $evaluate = '${{ needs.evaluate.result }}'
+          Add-Content $env:GITHUB_STEP_SUMMARY '### Workflow outcome'
+          if ($discover -ne 'success') { throw "Discovery job did not succeed: $discover" }
+          if ($hasCandidate -ne 'true') {
+            Add-Content $env:GITHUB_STEP_SUMMARY 'No newer upstream candidate was discovered; no candidate was accepted.'
+            exit 0
+          }
+          if ($evaluate -ne 'success') { throw "Compatibility evaluation did not pass: $evaluate" }
+          Add-Content $env:GITHUB_STEP_SUMMARY 'Compatibility evaluation passed.'
+

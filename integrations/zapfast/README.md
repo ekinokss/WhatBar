@@ -1,0 +1,179 @@
+# ZapFast dependency integration
+
+This directory makes the WhatBar integration with upstream
+[`crmne/zapfast`](https://github.com/crmne/zapfast) reproducible without the
+private ZapFast-WhatBar fork.
+
+The patch kit pins the accepted production source and provides a small patch
+series, a portable reconstruction script, original notification assets and
+fail-closed tests. Normal reconstruction uses only public upstream plus the
+files in this directory.
+
+## Pinned baseline
+
+| Item | Value |
+| --- | --- |
+| Upstream repository | `https://github.com/crmne/zapfast.git` |
+| Upstream tag | `v0.21.1` |
+| Upstream commit | `92f5ecac34814a77042ceea5827aa8964c3d0c1d` |
+| Accepted compiled source | `25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19` |
+| Accepted production binary | `9B81FD059B8BE86E021E09894E6FC13D67A76A66FA6A30CC88B8987BFA9F76B9` |
+| Rust toolchain | repository `rust-toolchain.toml`, currently `1.98.0` |
+| Build | `cargo build --release --locked --bin zapfast` with no extra features |
+
+`upstream.lock` is the machine-readable pin. `Cargo.lock` is not patched:
+upstream already carries the accepted locked dependency graph.
+
+`patch-set.json` pins each patch file by SHA-256 and byte size. Its
+`series_sha256` is the SHA-256 of the UTF-8 lines
+`<patch-file>:<patch-sha256>\n` in patch order.
+
+## Layout
+
+```text
+integrations/zapfast/
+  README.md
+  upstream.lock
+  patch-set.json
+  expected-source-manifest.json
+  patches/
+    0001-whatbar-bridge-protocol.patch
+    0002-app-state-and-call-projection.patch
+    0003-backend-worker-archive.patch
+    0004-original-notification-sounds.patch
+  assets/
+    sounds/
+      alert.wav
+      receive.wav
+      generate-sounds.ps1
+      README.md
+  scripts/
+    reconstruct.ps1
+    discover-upstream.ps1
+    evaluate-upstream.ps1
+    run-regressions.ps1
+  tests/
+    test-fail-closed.ps1
+```
+
+## Reconstruct
+
+Requirements: Windows, Git, PowerShell 7, Rustup, and access to the public
+upstream repository and Cargo dependencies. The repository-pinned Rust
+toolchain is selected automatically.
+
+```powershell
+pwsh -NoProfile -File integrations/zapfast/scripts/reconstruct.ps1 `
+  -WorkspacePath "$env:TEMP\zapfast-whatbar-run1" `
+  -OutputDirectory "$env:TEMP\zapfast-whatbar-out"
+```
+
+The workspace path is caller-supplied and must not already exist. The script:
+
+1. reads `upstream.lock` and verifies the patch-set hashes;
+2. creates a fresh Git repository in `<WorkspacePath>\source`;
+3. fetches `refs/tags/v0.21.1` at depth 1 and verifies the tag commit equals
+   the pinned commit;
+4. checks out the exact commit and verifies a clean tree and the `Cargo.lock`
+   hash;
+5. applies each patch with `git apply --check` before `git apply --index`;
+6. overlays the original WhatBar notification WAVs and sound README, verifying
+   their pinned hashes;
+7. verifies every expected production source hash and rejects extra changed
+   files;
+8. builds with `cargo build --release --locked --bin zapfast`;
+9. writes `reconstruction-manifest.json` and `source-manifest.txt` and,
+   optionally, stages the binary, `SHA256.txt`, source manifest and manifest in
+   the output directory.
+
+There is no fuzzy application, no source repair and no partial-success path.
+A wrong tag, wrong commit, missing file, changed patch, extra file, source hash
+mismatch or build failure stops the run. The script never installs, registers
+or launches ZapFast.
+
+The workspace is checked out with `core.autocrlf=false` and `core.eol=lf` in
+that disposable repository, so the pinned source hashes do not depend on the
+user's Git line-ending configuration. Use `-TargetDirectory` to reuse an
+existing Cargo target cache; the source workspace is still new and fully
+verified.
+
+Use `-SkipBuild` for source-only verification or fail-closed tests. The
+`-UpstreamRepository`, `-LockFile`, `-PatchSetFile`, `-PatchDirectory` and
+`-ExpectedManifestFile` overrides exist for mirrors and negative tests; normal
+reconstruction uses the pinned defaults.
+
+## Patch series
+
+The series is a curated overlay against the exact pinned upstream commit, not
+a copy of the private fork history. It contains only source required to build
+the accepted production binary.
+
+| Patch | Contents | Classification |
+| --- | --- | --- |
+| `0001-whatbar-bridge-protocol.patch` | `Cargo.toml`, `src/lib.rs`, `src/main.rs`, `src/whatbar.rs`, both `examples/whatbar_*` fixtures | WhatBar bridge, Windows pipes/discovery DACL, snapshot/event/ownership/call/global-read protocol, fixtures |
+| `0002-app-state-and-call-projection.patch` | `src/app.rs`, `src/app/calls.rs`, `src/demo/tour/session.rs` | Upstream app hooks: snapshot publication, navigation, message events, call projection/action admission, authorization epochs |
+| `0003-backend-worker-archive.patch` | `src/backend.rs`, `src/backend/worker.rs`, `src/backend/worker/calls.rs`, `src/archive.rs` | Command plumbing, worker global-read execution and durable read-sync, archive transactions and unread boundaries, call-action dispatch |
+| `0004-original-notification-sounds.patch` | `THIRD-PARTY-NOTICES.md` | Removes the Pidgin GPLv2 sound notice and records the original WhatBar sound assets and upstream MIT attribution |
+
+The sound WAVs are a deterministic asset overlay, not a binary patch. The
+original upstream `assets/sounds/alert.wav` and `receive.wav` are replaced
+before compilation with the MIT assets in `assets/sounds/`; the reconstruction
+manifest records their hashes. No Pidgin recording or GPLv2 audio is embedded
+in the compatibility build.
+
+The patched source retains upstream's MIT license, copyright and source
+attribution. The reconstruction fetches upstream's `LICENSE` unchanged.
+
+### Deliberately excluded private files
+
+The accepted source commit also changed private-fork documentation, repository
+policy and machine-specific tooling. They are not required to build the
+production binary and are intentionally excluded from the public patch kit.
+The excluded categories are private repository policy/architecture notes,
+private fork notes, machine-specific deployment notes/scripts, a
+machine-specific production diagnostic and WhatBar-owned build-isolation
+tooling.
+
+The excluded paths are private/non-production material and do not affect the
+compatibility build. A normal reconstruction differs from the accepted source
+tree only in those eight private paths. The replacement notification assets and
+the notice change described above are separate, documented differences.
+
+## Maintenance hotspots
+
+The highest future upstream-conflict areas are:
+
+| Area | Why |
+| --- | --- |
+| `src/app.rs` | Adds fields, lifecycle hooks, snapshot dirtiness, navigation and authorization-epoch bumps directly into the app update path. |
+| `src/backend.rs` | Adds command variants and lifecycle-epoch state to the backend thread and offline path. |
+| `src/backend/worker.rs` | Large command-dispatch and execution surface for global read, read-sync, ownership and call dispatch. |
+| `src/archive.rs` | Read mutation/queue transactions and unread boundary semantics are upstream-sensitive. |
+| `src/app/calls.rs` | Call identity/token projection and one-shot action admission follow upstream call state. |
+| `src/main.rs`, `src/lib.rs`, `Cargo.toml` | Small but easy-to-miss module, CLI and Windows feature changes. |
+| `src/whatbar.rs` | Mostly independent protocol/Windows IPC, but its snapshot projection directly consumes upstream app/model types. |
+
+When upstream changes these files, prefer rebasing the overlay against the new
+tag and re-running source equivalence and tests rather than resolving patches
+by hand in production.
+
+## Updating the pin
+
+1. Choose the upstream tag and commit and verify it with `git ls-remote`.
+2. Update `upstream.lock` and `patch-set.json`.
+3. Regenerate the patch series and the sound/notice overlay against the new
+   upstream commit.
+4. Regenerate `expected-source-manifest.json`.
+5. Update the patch hashes and `series_sha256`.
+6. Run the reconstruction, source comparison, fail-closed tests, Rust tests and
+   WhatBar BridgeProbe.
+7. Record the new source/build/binary equivalence separately.
+
+## License and attribution
+
+Upstream ZapFast is MIT-licensed. The patch series is a modification of that
+source and retains upstream's copyright and license. Original WhatBar code and
+the replacement notification sounds are MIT-licensed. The public repository's
+`THIRD-PARTY-NOTICES.md` and `licenses/` cover the wider dependency and
+redistribution inventory. The Pidgin GPLv2 sounds are removed by the overlay and
+must not be reintroduced.

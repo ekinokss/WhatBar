@@ -1,0 +1,9 @@
+bin/
+obj/
+AppPackages/
+.vs/
+*.user
+*.msix
+*.msixupload
+*.appx
+*.appxupload

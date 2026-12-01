@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>WhatBar.UiProbe</RootNamespace>
+    <AssemblyName>WhatBar.UiProbe</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ApplicationDefinition Include="ProbeApp.xaml" />
+    <Page Remove="ProbeApp.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="WhatBar.Core">
+      <HintPath>..\..\src\WhatBar.Core\bin\x64\Release\net8.0\WhatBar.Core.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="WhatBar.Widget">
+      <HintPath>..\..\src\WhatBar.Widget\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\WhatBar.Widget.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" />
+    <PackageReference Include="WidBar.SDK" Version="2.3.0" />
+  </ItemGroup>
+
+</Project>

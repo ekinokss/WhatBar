@@ -1,0 +1,118 @@
+# WhatBar
+
+WhatBar is a Windows taskbar widget for WidBar that shows unread WhatsApp
+conversations from [ZapFast](https://github.com/crmne/zapfast). It is a
+lightweight notification display, not a second WhatsApp client.
+
+> **Unofficial integration / pre-release.** WhatBar is not affiliated with
+> WhatsApp, Meta, ZapFast or WidBar. No public installer is available. The
+> project is under active preparation.
+
+## Features
+
+- Taskbar unread badge with conversation or message count modes.
+- Compact flyout with unread conversations, previews, timestamps and per-chat
+  counts.
+- Mute, archive and locked-chat filtering, plus account-scoped pinned chats and
+  read shortcuts.
+- Searchable, account-scoped chat whitelist: an empty list keeps the normal
+  unread view; a populated list restricts tracking to the selected chats.
+- Configurable sorting, density, previews, avatars and notification privacy.
+- Exact-chat navigation in ZapFast when a row is clicked.
+- Global "Mark all as read" for the whole authorized account, subject to the
+  existing confirmation and ownership rules.
+- Optional native Windows message notifications when enabled; notification
+  ownership and fail-closed privacy rules remain in the widget.
+
+## Requirements
+
+- Windows 11 (the package targets Windows 10.0.22621 or newer).
+- WidBar 1.3.x; the current development host is WidBar 1.3.7.
+- ZapFast 0.21.1 with the WhatBar compatibility patch series in this
+  repository. A stock ZapFast does not expose the read-only bridge.
+- .NET 8 SDK, Visual Studio 2022 Build Tools (or equivalent MSBuild), Rust
+  1.98.0 and PowerShell 7 for building from source.
+
+## Status
+
+The widget is a pre-release developer build. The current package is unsigned
+and is intended for local development and isolated testing only. No stable
+download, installer, release date or supported-platform promise is implied.
+Signed public releases require separate approval.
+
+## Build
+
+Build the widget and its tests from a checkout:
+
+```powershell
+dotnet build src\WhatBar.Widget\WhatBar.Widget.csproj -c Release -p:Platform=x64
+dotnet build tests\WhatBar.BridgeProbe\WhatBar.BridgeProbe.csproj -c Release -p:Platform=x64
+```
+
+Build the MSIX with Visual Studio/MSBuild from `WhatBar.sln` or
+`src\WhatBar.Package\WhatBar.Package.wapproj`. Do not install an unsigned
+package over a production WidBar installation.
+
+The ZapFast compatibility source is reconstructed from public upstream plus
+the pinned patch kit:
+
+```powershell
+pwsh -NoProfile -File integrations/zapfast/scripts/reconstruct.ps1 `
+  -WorkspacePath $env:TEMP\whatbar-zapfast `
+  -OutputDirectory $env:TEMP\whatbar-zapfast-release
+```
+
+The reconstruction is fail-closed, uses the repository-pinned Rust toolchain
+and never installs or launches the binary. See
+[`integrations/zapfast/README.md`](integrations/zapfast/README.md).
+
+## Privacy architecture
+
+WhatBar is a display layer. ZapFast remains the only WhatsApp session owner and
+the authority for messages, read state and calls. The widget connects to a
+user-local named pipe published by ZapFast, receives a bounded snapshot and
+never sends WhatsApp messages, creates a session, pairs a device or reads
+unprotected message stores. Settings and pins are stored by the WidBar host on
+the local machine. WhatBar does not include telemetry.
+
+The bridge is optional on the ZapFast side (`--whatbar-bridge`). WhatBar does
+not open chats, mark messages read or change account state except when the user
+explicitly clicks the relevant control.
+
+## Unofficial WhatsApp client risk
+
+ZapFast uses an unofficial WhatsApp integration. Account enforcement is
+external and opaque. WhatBar and the compatibility build are not ban-proof and
+nothing in this project removes the underlying risk of using an unofficial
+client. Do not use a primary account without understanding and accepting that
+risk. The project does not automate account login, pairing, message sending or
+read actions.
+
+## Upstream attribution
+
+- ZapFast: Copyright (c) 2026 Carmine Paolino, MIT License.
+- WhatBar integration patches and replacement notification sounds: original
+  WhatBar work, MIT License.
+- WidBar SDK: Copyright (c) 2026 WidBar, MIT License.
+- Windows App SDK, Windows App Runtime, VCLibs, WebView2 and related Microsoft
+  components retain their own Microsoft license terms; see
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
+
+The original Pidgin GPLv2 notification sounds are **not** part of the WhatBar
+compatibility build. The embedded sounds are original procedural assets in
+[`integrations/zapfast/assets/sounds`](integrations/zapfast/assets/sounds).
+
+## Planned installation and releases
+
+There is no public download or installer yet. The intended future distribution
+is a signed MSIX published through GitHub Releases after signing, licensing and
+privacy review. Until then, the package should be treated as an unsigned
+developer artifact only. Source-publication and binary-distribution obligations
+are separated in
+[`docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md`](docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md).
+
+## License
+
+WhatBar-owned source is licensed under the MIT License. See [`LICENSE`](LICENSE)
+and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). Third-party components
+remain under their respective licenses.

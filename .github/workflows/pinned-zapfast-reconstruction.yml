@@ -1,0 +1,178 @@
+name: pinned-zapfast-reconstruction
+
+# Manual, exact-pinned source verification. This workflow does not publish
+# releases, deploy packages or upload executable/runtime binaries. It uploads
+# only sanitized reports, checksums and provenance manifests.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why this pinned reconstruction is being run
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pinned-zapfast-reconstruction-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  reconstruct:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Remove persisted checkout credentials
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & git config --local --unset-all 'http.https://github.com/.extraheader' 2>$null
+          if ($LASTEXITCODE -notin @(0, 5)) { throw "Could not clear checkout credentials: $LASTEXITCODE" }
+          Write-Host 'Persisted checkout credentials are absent.'
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal --component rustfmt
+          rustc +1.98.0 --version
+          cargo +1.98.0 --version
+
+      - name: Reconstruct pinned ZapFast
+        id: reconstruct
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
+          $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-pinned'
+          # reconstruct.ps1 requires a workspace path that does not exist yet.
+          New-Item -ItemType Directory -Force -Path $report | Out-Null
+          ./integrations/zapfast/scripts/reconstruct.ps1 `
+            -WorkspacePath $workspace `
+            -TargetDirectory (Join-Path $workspace 'target') `
+            -ManifestPath (Join-Path $report 'reconstruction-manifest.json')
+
+      - name: Run synthetic Rust regressions
+        id: regressions
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
+          $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-pinned'
+          ./integrations/zapfast/scripts/run-regressions.ps1 `
+            -Source (Join-Path $workspace 'source') `
+            -TargetDirectory (Join-Path $workspace 'target') `
+            -LogPath (Join-Path $report 'regressions.log')
+
+      - name: Build and self-test WhatBar BridgeProbe
+        id: bridgeprobe
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
+          New-Item -ItemType Directory -Force -Path $report | Out-Null
+          $buildLog = Join-Path $report 'bridgeprobe-build.log'
+          $buildOutput = & dotnet build tests\WhatBar.BridgeProbe\WhatBar.BridgeProbe.csproj -c Release -p:Platform=x64 2>&1
+          $buildExit = $LASTEXITCODE
+          $buildOutput | Tee-Object -FilePath $buildLog | ForEach-Object { Write-Host $_ }
+          if ($buildExit -ne 0) { throw "BridgeProbe build failed with exit $buildExit" }
+
+          $selftestLog = Join-Path $report 'bridgeprobe-selftest.log'
+          $selftestOutput = & tests\WhatBar.BridgeProbe\bin\x64\Release\net8.0\WhatBar.BridgeProbe.exe selftest 2>&1
+          $selftestExit = $LASTEXITCODE
+          $selftestOutput | Tee-Object -FilePath $selftestLog | ForEach-Object { Write-Host $_ }
+          if ($selftestExit -ne 0) { throw "BridgeProbe selftest failed with exit $selftestExit" }
+
+      - name: Collect verification reports
+        if: always()
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
+          $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-pinned'
+          New-Item -ItemType Directory -Force -Path $report | Out-Null
+          foreach ($pair in @(
+              @((Join-Path $workspace 'source-manifest.txt'), (Join-Path $report 'source-manifest.txt')),
+              @((Join-Path $workspace 'logs\cargo-build.log'), (Join-Path $report 'cargo-build.log'))
+            )) {
+            if (Test-Path -LiteralPath $pair[0]) { Copy-Item -LiteralPath $pair[0] -Destination $pair[1] -Force }
+          }
+          Get-ChildItem -LiteralPath $report -File | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+
+      - name: Sanitize runner paths from reports
+        if: always()
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
+          $replacements = [ordered]@{}
+          foreach ($pair in @(
+              @($env:GITHUB_WORKSPACE, '<repo>'),
+              @($env:RUNNER_TEMP, '<runner-temp>'),
+              @($env:RUNNER_WORKSPACE, '<runner-workspace>'),
+              @($env:USERPROFILE, '<user-profile>')
+            )) {
+            if ($pair[0]) { $replacements[$pair[0]] = $pair[1] }
+          }
+          foreach ($file in @(Get-ChildItem -LiteralPath $report -File | Where-Object { $_.Extension -in @('.json', '.txt', '.log') })) {
+            $text = Get-Content -LiteralPath $file.FullName -Raw
+            if ($null -eq $text) { continue }
+            foreach ($key in $replacements.Keys) { $text = $text.Replace($key, $replacements[$key]) }
+            Set-Content -LiteralPath $file.FullName -Value $text -NoNewline -Encoding utf8
+          }
+
+      - name: Write final candidate manifest
+        if: always()
+        shell: pwsh
+        env:
+          RECONSTRUCT_OUTCOME: ${{ steps.reconstruct.outcome }}
+          REGRESSION_OUTCOME: ${{ steps.regressions.outcome }}
+          BRIDGEPROBE_OUTCOME: ${{ steps.bridgeprobe.outcome }}
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'whatbar-verification'
+          $phases = [ordered]@{
+            reconstruct  = $env:RECONSTRUCT_OUTCOME
+            regressions  = $env:REGRESSION_OUTCOME
+            bridgeprobe  = $env:BRIDGEPROBE_OUTCOME
+          } | ConvertTo-Json -Compress
+          ./scripts/write-ci-outcome.ps1 -Kind pinned -ReportDirectory $report -PhasesJson $phases
+
+      - name: Publish verification summary
+        if: always()
+        shell: pwsh
+        run: |
+          $manifestPath = Join-Path $env:RUNNER_TEMP 'whatbar-verification\candidate-manifest.json'
+          Add-Content $env:GITHUB_STEP_SUMMARY '### Pinned ZapFast verification'
+          if (Test-Path -LiteralPath $manifestPath) {
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+            Add-Content $env:GITHUB_STEP_SUMMARY "Result: **$($manifest.result)**"
+            Add-Content $env:GITHUB_STEP_SUMMARY "Source tree: ``$($manifest.source.tree_sha256)``"
+            Add-Content $env:GITHUB_STEP_SUMMARY "Patch set: ``$($manifest.patch_set.series_sha256)``"
+            Add-Content $env:GITHUB_STEP_SUMMARY 'No executable or MSIX artifact is uploaded by this workflow.'
+          } else {
+            Add-Content $env:GITHUB_STEP_SUMMARY 'Candidate manifest was not produced.'
+          }
+
+      - name: Upload sanitized verification report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: whatbar-pinned-verification
+          path: ${{ runner.temp }}/whatbar-verification
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Enforce candidate outcome
+        if: always()
+        shell: pwsh
+        run: |
+          $manifestPath = Join-Path $env:RUNNER_TEMP 'whatbar-verification\candidate-manifest.json'
+          if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'Candidate manifest is missing' }
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          if ($manifest.result -ne 'PASS') { throw "Candidate was not accepted: $($manifest.result)" }
+
