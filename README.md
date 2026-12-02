@@ -52,8 +52,10 @@ dotnet run --project src\WhatBar.Installer\WhatBar.Installer.csproj -- plan
 ```
 
 The installer is dry-run by default and never starts ZapFast. Run the synthetic
-installer contracts with
+and real-filesystem installer contracts with
 `dotnet run --project tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -c Release -p:Platform=x64`.
+Backend changes require `--zapfast-version`; an existing profile also requires a
+verified `--recovery-plan` (see the installer documentation).
 
 Build the MSIX with Visual Studio/MSBuild from `WhatBar.sln` or
 `src\WhatBar.Package\WhatBar.Package.wapproj`. Do not install an unsigned

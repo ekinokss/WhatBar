@@ -12,24 +12,35 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         var actions = new List<PlanAction>();
         var blockers = new List<string>();
 
-        if (state.Journal?.Interrupted == true)
+        if (state.Journal is { } journal)
         {
             if (request.RecoverClear)
             {
-                actions.Add(new(PlanActionKind.ClearJournal, "Clear the interrupted installation journal", true));
-                return new InstallPlan(true, actions, blockers);
+                actions.Add(new("a1", PlanActionKind.ClearJournal,
+                    "Discard the interrupted installation journal; this does not restore or roll back any installation", true));
+                return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover");
             }
             if (!request.RecoverResume)
             {
-                blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue or 'recover --clear' to discard the journal.");
-                return new InstallPlan(false, actions, blockers);
+                blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal.");
+                return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
             }
-            actions.Add(new(PlanActionKind.ResumeJournal, "Resume the interrupted installation journal", false));
+            if (!journal.CanResume)
+            {
+                blockers.Add(journal.Unsupported
+                    ? "The interrupted journal uses an unsupported schema and cannot be resumed safely. Only 'recover --clear' is available."
+                    : "The interrupted journal is corrupt and cannot be resumed safely. Only 'recover --clear' is available.");
+                return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+            }
+            actions.Add(new("a1", PlanActionKind.ResumeJournal,
+                $"Resume operation {journal.Operation} ({journal.OperationId}) using only its authorized actions and payload identities", false));
+            return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
         }
-        else if (request.Recover)
+
+        if (request.Recover)
         {
-            actions.Add(new(PlanActionKind.Report, "No interrupted installation journal was found", false));
-            return new InstallPlan(true, actions, blockers);
+            actions.Add(new("a1", PlanActionKind.Report, "No interrupted installation journal was found", false));
+            return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover");
         }
 
         if (request.Uninstall)
@@ -37,9 +48,12 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             return PlanUninstall(request, state, actions, blockers);
         }
 
+        PlanAmbiguity(state, blockers);
+
         if (!state.WidBar.Installed)
         {
-            actions.Add(new(PlanActionKind.OpenWidBarStore, $"WidBar is required; open the official Microsoft Store page ({InstallerPaths.WidBarStoreProductId})", false));
+            actions.Add(Next(actions, PlanActionKind.OpenWidBarStore,
+                $"WidBar is required; open the official Microsoft Store page ({InstallerPaths.WidBarStoreProductId})", false));
             blockers.Add("WidBar is not installed. Install WidBar from the Microsoft Store, then run the installer again.");
         }
         else if (state.WidBar.Version is { } widbarVersion && widbarVersion < new Version(1, 3, 0))
@@ -51,23 +65,89 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         {
             blockers.Add("ZapFast is running. Quit it before installing, upgrading or uninstalling; the installer never force-closes a session.");
         }
-        if (state.ZapFast.Kind is ZapFastKind.OfficialMsi or ZapFastKind.Compatibility
-            && state.ZapFast.PortableExecutablePath is not null)
+        foreach (var portable in state.ZapFast.Portable)
         {
-            blockers.Add($"A separate portable ZapFast was found at {state.ZapFast.PortableExecutablePath}. Remove it explicitly; the installer will not start or leave a second copy competing for the same account.");
+            blockers.Add($"A separate portable ZapFast was found at {portable.PortableExecutablePath}. Remove it explicitly; the installer will not start or leave a second copy competing for the same account.");
         }
 
+        var operation = DetermineOperation(request, state);
+        ValidateRecoveryGate(request, state, blockers);
         PlanWhatBar(request, state, actions, blockers);
         PlanZapFast(request, state, actions, blockers);
-        PlanStartup(request, state, actions, blockers);
+        var backendManaged = state.ZapFast.Compatibility.Count > 0
+            || actions.Any(action => action.Kind is PlanActionKind.InstallZapFast
+                or PlanActionKind.UpdateZapFast
+                or PlanActionKind.ReplaceOfficialZapFast);
+        if (backendManaged)
+        {
+            PlanStartup(request, state, actions, blockers);
+        }
 
-        actions.Add(new(
-            PlanActionKind.PreserveData,
+        actions.Add(Next(actions, PlanActionKind.PreserveData,
             "Never delete, move or overwrite the WhatsApp account, session, archive or settings directories: "
                 + string.Join(", ", InstallerPaths.PreservedDirectories(environment.RoamingAppData, environment.LocalAppData)),
             false));
 
-        return new InstallPlan(blockers.Count == 0, actions, blockers);
+        return new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation);
+    }
+
+    private static void PlanAmbiguity(DetectedState state, List<string> blockers)
+    {
+        if (state.ZapFast.Unverified.Count > 0)
+        {
+            blockers.Add("An unverified ZapFast Windows Installer entry was found. Its product identity could not be proven; refusing to replace or uninstall it.");
+        }
+        if (state.ZapFast.Official.Count > 1)
+        {
+            blockers.Add($"Multiple official ZapFast installations were found ({state.ZapFast.Official.Count}). Refusing an ambiguous replacement.");
+        }
+        if (state.ZapFast.Compatibility.Count > 1)
+        {
+            blockers.Add($"Multiple WhatBar-compatible ZapFast directories were found ({state.ZapFast.Compatibility.Count}). Refusing an ambiguous installation.");
+        }
+        if (state.ZapFast.Official.Count > 0 && state.ZapFast.Compatibility.Count > 0)
+        {
+            blockers.Add("An official ZapFast installation and a WhatBar-compatible installation are both present. Resolve one before changing either component.");
+        }
+        if (state.ZapFast.Portable.Count > 1)
+        {
+            blockers.Add($"Multiple portable ZapFast installations were found ({state.ZapFast.Portable.Count}). Refusing to choose one.");
+        }
+        if (state.ZapFast.Portable.Count > 0
+            && (state.ZapFast.Official.Count > 0 || state.ZapFast.Compatibility.Count > 0))
+        {
+            blockers.Add("A portable ZapFast installation overlaps a registered backend. The portable copy shares the same account profile and single-instance slot.");
+        }
+    }
+
+    private static string DetermineOperation(InstallRequest request, DetectedState state)
+    {
+        if (state.ZapFast.Official.Count > 0 && request.ReplaceOfficial)
+        {
+            return "replace-official";
+        }
+        if (state.ZapFast.Compatibility.Count > 0 && !string.IsNullOrWhiteSpace(request.ZapFastSourceDirectory))
+        {
+            return "update-compatibility";
+        }
+        return "install";
+    }
+
+    private void ValidateRecoveryGate(InstallRequest request, DetectedState state, List<string> blockers)
+    {
+        if (string.IsNullOrWhiteSpace(request.ZapFastSourceDirectory) || state.ProfileDirectories.Count == 0)
+        {
+            return;
+        }
+        if (!RecoveryPlanReader.TryLoad(
+                environment,
+                request.RecoveryPlanPath,
+                state.ProfileDirectories,
+                out _,
+                out var error))
+        {
+            blockers.Add(error);
+        }
     }
 
     private void PlanWhatBar(InstallRequest request, DetectedState state, List<PlanAction> actions, List<string> blockers)
@@ -76,7 +156,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         {
             if (!state.WhatBar.Installed)
             {
-                blockers.Add("WhatBar is not installed and no signed MSIX path was supplied (--whatbar-msix).");
+                blockers.Add("WhatBar is not installed and no MSIX path was supplied (--whatbar-msix).");
             }
             return;
         }
@@ -85,178 +165,317 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             blockers.Add($"The WhatBar MSIX was not found: {request.WhatBarMsixPath}");
             return;
         }
-        actions.Add(new(
+        var identity = environment.GetMsixIdentity(request.WhatBarMsixPath);
+        if (identity is null)
+        {
+            blockers.Add("The WhatBar MSIX identity could not be read. Refusing an unidentified package.");
+            return;
+        }
+        if (!identity.Name.Equals(InstallerPaths.WhatBarPackageName, StringComparison.OrdinalIgnoreCase))
+        {
+            blockers.Add($"The MSIX package identity is {identity.Name}, expected {InstallerPaths.WhatBarPackageName}.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(request.ExpectedMsixPublisher)
+            || !identity.Publisher.Equals(request.ExpectedMsixPublisher, StringComparison.OrdinalIgnoreCase))
+        {
+            blockers.Add($"The MSIX publisher '{identity.Publisher}' does not match the expected publisher '{request.ExpectedMsixPublisher}'.");
+            return;
+        }
+        if (!Version.TryParse(identity.Version, out var packageVersion))
+        {
+            blockers.Add($"The MSIX version '{identity.Version}' is not valid.");
+            return;
+        }
+        if (state.WhatBar.Version is { } installed && installed > packageVersion)
+        {
+            blockers.Add($"The supplied WhatBar {packageVersion} is older than the installed {installed}; refusing a downgrade.");
+            return;
+        }
+        var sha = environment.GetFileSha256(request.WhatBarMsixPath);
+        if (string.IsNullOrWhiteSpace(sha))
+        {
+            blockers.Add("The WhatBar MSIX checksum could not be read.");
+            return;
+        }
+        actions.Add(Next(actions,
             state.WhatBar.Installed ? PlanActionKind.UpdateWhatBar : PlanActionKind.InstallWhatBar,
             state.WhatBar.Installed
-                ? "Update the WhatBar MSIX, preserving package data and settings"
-                : "Install the WhatBar MSIX",
+                ? $"Update the WhatBar MSIX {identity.Version} ({identity.Architecture}); identity and publisher verified, signature verification pending release signing"
+                : $"Install the WhatBar MSIX {identity.Version} ({identity.Architecture}); identity and publisher verified, signature verification pending release signing",
             true,
-            request.WhatBarMsixPath));
+            request.WhatBarMsixPath,
+            $"msix:{identity.Name}|{identity.Publisher}|{identity.Version}|{sha}"));
     }
 
     private void PlanZapFast(InstallRequest request, DetectedState state, List<PlanAction> actions, List<string> blockers)
     {
         var source = request.ZapFastSourceDirectory;
-        switch (state.ZapFast.Kind)
+        var compatibility = state.ZapFast.Compatibility.SingleOrDefault();
+        var official = state.ZapFast.Official.SingleOrDefault();
+        var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
+        var targetExists = environment.DirectoryExists(target);
+
+        if (state.ZapFast.Portable.Count > 0 || state.ZapFast.Unverified.Count > 0)
         {
-            case ZapFastKind.Compatibility:
-                if (string.IsNullOrWhiteSpace(source))
-                {
-                    actions.Add(new(PlanActionKind.Report, "The WhatBar-compatible ZapFast is installed; no backend package was supplied for an update", false));
-                    return;
-                }
-                if (!environment.FileExists(Path.Combine(source, "zapfast.exe")))
-                {
-                    blockers.Add($"The compatible ZapFast directory has no zapfast.exe: {source}");
-                    return;
-                }
-                actions.Add(new(PlanActionKind.InstallZapFast, "Update the WhatBar-compatible ZapFast program files, preserving account data", true, source));
-                return;
-
-            case ZapFastKind.OfficialMsi:
-                if (!request.ReplaceOfficial)
-                {
-                    blockers.Add("An official ZapFast installation was found. Review the explicit replacement plan and pass --replace-official only after accepting that the official program files will be removed (account data is preserved).");
-                    return;
-                }
-                if (string.IsNullOrWhiteSpace(source))
-                {
-                    blockers.Add("Replacing the official ZapFast requires a compatible ZapFast directory (--zapfast-dir).");
-                    return;
-                }
-                if (!environment.FileExists(Path.Combine(source, "zapfast.exe")))
-                {
-                    blockers.Add($"The compatible ZapFast directory has no zapfast.exe: {source}");
-                    return;
-                }
-                if (string.IsNullOrWhiteSpace(state.ZapFast.ProductCode))
-                {
-                    blockers.Add("The official ZapFast product code could not be resolved; refusing an uninstall it cannot identify.");
-                    return;
-                }
-                actions.Add(new(
-                    PlanActionKind.ReplaceOfficialZapFast,
-                    $"Remove the official ZapFast program files for product {state.ZapFast.ProductCode}; account, session, archive and settings are preserved",
-                    true,
-                    state.ZapFast.ProductCode));
-                actions.Add(new(PlanActionKind.InstallZapFast, "Install the WhatBar-compatible ZapFast in a WhatBar-owned folder", true, source));
-                return;
-
-            case ZapFastKind.Portable:
-                blockers.Add("A portable ZapFast was found. It shares the same account profile and single-instance slot; remove it explicitly before installing the compatible backend. Two copies must never be started.");
-                return;
-
-            case ZapFastKind.None:
-                if (string.IsNullOrWhiteSpace(source))
-                {
-                    blockers.Add("No ZapFast installation was found and no compatible ZapFast directory was supplied (--zapfast-dir).");
-                    return;
-                }
-                if (!environment.FileExists(Path.Combine(source, "zapfast.exe")))
-                {
-                    blockers.Add($"The compatible ZapFast directory has no zapfast.exe: {source}");
-                    return;
-                }
-                actions.Add(new(PlanActionKind.InstallZapFast, "Install the WhatBar-compatible ZapFast in a WhatBar-owned folder", true, source));
-                return;
-
-            default:
-                blockers.Add($"Unsupported ZapFast state: {state.ZapFast.Kind}");
-                return;
+            return;
         }
+
+        if (compatibility is not null)
+        {
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                actions.Add(Next(actions, PlanActionKind.Report,
+                    "The WhatBar-compatible ZapFast is installed; no backend package was supplied for an update", false));
+                return;
+            }
+            if (compatibility.PayloadTreeHash is null)
+            {
+                blockers.Add("The installed compatibility payload has no verified manifest; refusing a replacement it cannot identify.");
+                return;
+            }
+            if (!ValidatePayload(request, source, out var identity, out var error))
+            {
+                blockers.Add(error);
+                return;
+            }
+            if (!environment.FileExists(InstallerPaths.CompatibilityMarker(environment.LocalAppData)))
+            {
+                blockers.Add("The compatibility program folder has no WhatBar ownership marker; refusing to replace an unowned directory.");
+                return;
+            }
+            if (PathSafety.Overlaps(source, target))
+            {
+                blockers.Add("The payload source overlaps the installed program directory.");
+                return;
+            }
+            actions.Add(Next(actions, PlanActionKind.UpdateZapFast,
+                $"Replace the WhatBar-compatible ZapFast {compatibility.Version} program files with {identity!.Version} using staged replacement; account data is untouched",
+                true,
+                source,
+                $"payload:{identity.TreeSha256}"));
+            return;
+        }
+
+        if (official is not null)
+        {
+            if (!request.ReplaceOfficial)
+            {
+                blockers.Add("An official ZapFast installation was found. Review the explicit replacement plan and pass --replace-official only after accepting that the official program files will be removed (account data is preserved).");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(ProductCodeOf(official)))
+            {
+                blockers.Add("The official ZapFast product code could not be proven; refusing an uninstall it cannot identify.");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                blockers.Add("Replacing the official ZapFast requires a compatible ZapFast directory (--zapfast-dir).");
+                return;
+            }
+            if (!ValidatePayload(request, source, out var identity, out var error))
+            {
+                blockers.Add(error);
+                return;
+            }
+            if (targetExists)
+            {
+                blockers.Add($"The compatibility destination already exists without a verified compatibility installation: {target}");
+                return;
+            }
+            actions.Add(Next(actions, PlanActionKind.ReplaceOfficialZapFast,
+                $"Remove the verified official ZapFast program files for product {official.ProductCode}; account, session, archive and settings are preserved",
+                true,
+                official.ProductCode,
+                official.Identity));
+            actions.Add(Next(actions, PlanActionKind.InstallZapFast,
+                $"Stage and install the WhatBar-compatible ZapFast {identity!.Version} in a WhatBar-owned folder",
+                true,
+                source,
+                $"payload:{identity.TreeSha256}"));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            blockers.Add("No ZapFast installation was found and no compatible ZapFast directory was supplied (--zapfast-dir).");
+            return;
+        }
+        if (!ValidatePayload(request, source, out var freshIdentity, out var freshError))
+        {
+            blockers.Add(freshError);
+            return;
+        }
+        if (targetExists)
+        {
+            blockers.Add($"The compatibility destination already exists without a verified compatibility marker: {target}");
+            return;
+        }
+        actions.Add(Next(actions, PlanActionKind.InstallZapFast,
+            $"Stage and install the WhatBar-compatible ZapFast {freshIdentity!.Version} in a WhatBar-owned folder",
+            true,
+            source,
+            $"payload:{freshIdentity.TreeSha256}"));
     }
+
+    private bool ValidatePayload(InstallRequest request, string source, out PayloadIdentity? identity, out string error)
+    {
+        identity = null;
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(request.ExpectedZapFastVersion)
+            || !Version.TryParse(request.ExpectedZapFastVersion, out var expected))
+        {
+            error = "The expected compatible ZapFast version is required (--zapfast-version).";
+            return false;
+        }
+        try
+        {
+            PathSafety.Canonical(source);
+            PathSafety.EnsureNoReparsePoints(environment, source);
+        }
+        catch (Exception failure) when (failure is ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            error = failure.Message;
+            return false;
+        }
+        identity = PayloadIdentityValidator.Validate(environment, source, expected, out error);
+        return identity is not null;
+    }
+
+    private static string ProductCodeOf(ZapFastInstallation official) =>
+        official.ProductCode?.Trim() ?? string.Empty;
 
     private void PlanStartup(InstallRequest request, DetectedState state, List<PlanAction> actions, List<string> blockers)
     {
-        var ownedRuns = state.RunEntries.Where(StartupInventory.IsWhatBarOwned).ToList();
-        var ownedShortcuts = state.StartupShortcuts.Where(StartupInventory.IsWhatBarOwned).ToList();
-        var officialRuns = state.RunEntries.Where(entry => StartupInventory.IsZapFastCommand(entry) && !StartupInventory.IsWhatBarOwned(entry)).ToList();
-        var officialShortcuts = state.StartupShortcuts.Where(shortcut => StartupInventory.IsZapFastShortcut(shortcut) && !StartupInventory.IsWhatBarOwned(shortcut)).ToList();
+        var canonical = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
+        var ownedRuns = state.RunEntries.Where(entry => StartupInventory.IsOwned(entry, canonical)).ToList();
+        var ownedShortcuts = state.StartupShortcuts.Where(shortcut => StartupInventory.IsOwned(shortcut, canonical)).ToList();
+        foreach (var entry in ownedRuns.Where(entry => !entry.Source.Equals("HKCU Run", StringComparison.OrdinalIgnoreCase)))
+        {
+            blockers.Add($"A WhatBar startup value exists outside the current user's Run key and cannot be removed safely: {entry.Source} '{entry.Name}'");
+        }
+        var foreignOwnedNames = state.RunEntries
+            .Where(entry => StartupInventory.IsOwnedName(entry.Name) && !StartupInventory.IsOwned(entry, canonical))
+            .Cast<object>()
+            .Concat(state.StartupShortcuts
+                .Where(shortcut => StartupInventory.IsOwnedName(shortcut.Name) && !StartupInventory.IsOwned(shortcut, canonical)))
+            .ToList();
+        if (foreignOwnedNames.Count > 0)
+        {
+            blockers.Add("A startup entry uses the WhatBar name but points at a different executable. It belongs to another installation and will not be deleted.");
+        }
+        foreach (var shortcut in ownedShortcuts.Where(shortcut =>
+                     !PathSafety.IsUnderOrEqual(PathSafety.Canonical(shortcut.Path), PathSafety.Canonical(environment.StartupFolder))))
+        {
+            blockers.Add($"A WhatBar startup shortcut exists outside the current user's Startup folder: {shortcut.Path}");
+        }
+
+        var otherZapFastRuns = state.RunEntries
+            .Where(entry => StartupInventory.TargetsZapFast(entry) && !StartupInventory.IsOwned(entry, canonical))
+            .ToList();
+        var otherZapFastShortcuts = state.StartupShortcuts
+            .Where(shortcut => StartupInventory.TargetsZapFast(shortcut) && !StartupInventory.IsOwned(shortcut, canonical))
+            .ToList();
+        var official = state.ZapFast.Official.SingleOrDefault();
 
         if (request.NoStartup)
         {
-            foreach (var entry in ownedRuns)
+            RemoveEntries(actions, ownedRuns, ownedShortcuts, "Remove the WhatBar-owned");
+            if (request.ReplaceOfficial && official is not null)
             {
-                actions.Add(new(PlanActionKind.RemoveStartup, $"Remove the WhatBar-owned startup value '{entry.Name}'", true, $"run:{entry.Name}"));
+                RemoveVerifiedOfficialEntries(actions, otherZapFastRuns, otherZapFastShortcuts, official, blockers, environment.StartupFolder);
             }
-            foreach (var shortcut in ownedShortcuts)
+            else if (otherZapFastRuns.Count + otherZapFastShortcuts.Count > 0)
             {
-                actions.Add(new(PlanActionKind.RemoveStartup, $"Remove the WhatBar-owned startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}"));
-            }
-            if (request.ReplaceOfficial)
-            {
-                foreach (var entry in officialRuns)
-                {
-                    actions.Add(new(PlanActionKind.RemoveOfficialStartup, $"Remove the official ZapFast startup value '{entry.Name}'", true, $"run:{entry.Name}"));
-                }
-                foreach (var shortcut in officialShortcuts)
-                {
-                    actions.Add(new(PlanActionKind.RemoveOfficialStartup, $"Remove the official ZapFast startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}"));
-                }
-            }
-            else if (officialRuns.Count + officialShortcuts.Count > 0)
-            {
-                blockers.Add("A ZapFast startup entry exists but startup is disabled for this installation. The existing entry was not removed because it may belong to an official installation.");
+                actions.Add(Next(actions, PlanActionKind.RetainStartup,
+                    "An existing ZapFast startup entry is left untouched because startup is disabled for this installation", false));
             }
             return;
         }
 
-        if (state.ZapFast.Kind == ZapFastKind.OfficialMsi && !request.ReplaceOfficial)
+        if (request.ReplaceOfficial && official is not null)
         {
-            if (officialRuns.Count + officialShortcuts.Count > 0)
-            {
-                blockers.Add("An official ZapFast startup entry exists. It is left alone unless the official program is explicitly replaced.");
-            }
-            return;
+            RemoveVerifiedOfficialEntries(actions, otherZapFastRuns, otherZapFastShortcuts, official, blockers, environment.StartupFolder);
         }
-
-        if (state.ZapFast.Kind == ZapFastKind.Portable)
-        {
-            return;
-        }
-
-        // An official startup entry is removed only when its program is being
-        // explicitly replaced in this plan, never silently.
-        if (request.ReplaceOfficial)
-        {
-            foreach (var entry in officialRuns)
-            {
-                actions.Add(new(PlanActionKind.RemoveOfficialStartup, $"Remove the official ZapFast startup value '{entry.Name}'", true, $"run:{entry.Name}"));
-            }
-            foreach (var shortcut in officialShortcuts)
-            {
-                actions.Add(new(PlanActionKind.RemoveOfficialStartup, $"Remove the official ZapFast startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}"));
-            }
-        }
-        else if (officialRuns.Count + officialShortcuts.Count > 0)
+        else if (otherZapFastRuns.Count + otherZapFastShortcuts.Count > 0)
         {
             blockers.Add("A non-WhatBar ZapFast startup entry exists. Resolve it explicitly before adding a second entry.");
         }
 
-        var executable = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
-        var desired = StartupInventory.Command(executable);
         var correct = ownedRuns.Count == 1
             && ownedShortcuts.Count == 0
-            && ownedRuns[0].Command.Contains("--whatbar-bridge", StringComparison.OrdinalIgnoreCase)
-            && ownedRuns[0].Command.Contains("--start-hidden", StringComparison.OrdinalIgnoreCase);
+            && StartupInventory.HasExactCommand(ownedRuns[0], canonical);
         if (correct)
         {
             return;
         }
 
-        foreach (var entry in ownedRuns)
-        {
-            actions.Add(new(PlanActionKind.RemoveStartup, $"Normalize the WhatBar startup value '{entry.Name}'", true, $"run:{entry.Name}"));
-        }
-        foreach (var shortcut in ownedShortcuts)
-        {
-            actions.Add(new(PlanActionKind.RemoveStartup, $"Normalize the WhatBar startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}"));
-        }
-        actions.Add(new(
-            PlanActionKind.WriteStartup,
-            $"Write one startup entry '{InstallerPaths.StartupValueName}': {desired}",
+        RemoveEntries(actions, ownedRuns, ownedShortcuts, "Normalize the WhatBar-owned");
+        actions.Add(Next(actions, PlanActionKind.WriteStartup,
+            $"Write one startup entry '{InstallerPaths.StartupValueName}': {StartupInventory.Command(canonical)}",
             true,
-            desired));
+            StartupInventory.Command(canonical)));
+    }
+
+    private static void RemoveVerifiedOfficialEntries(
+        List<PlanAction> actions,
+        IReadOnlyList<StartupEntry> runs,
+        IReadOnlyList<StartupShortcut> shortcuts,
+        ZapFastInstallation official,
+        List<string> blockers,
+        string startupFolder)
+    {
+        foreach (var entry in runs)
+        {
+            if (!entry.Source.Equals("HKCU Run", StringComparison.OrdinalIgnoreCase))
+            {
+                blockers.Add($"A machine-wide official startup value must be removed manually before replacement: {entry.Name}");
+                continue;
+            }
+            if (!StartupInventory.TargetsOfficial(entry, official.ExecutablePath))
+            {
+                blockers.Add($"A ZapFast startup entry does not point at the verified official executable and will not be deleted: {entry.Name}");
+                continue;
+            }
+            actions.Add(new($"a{actions.Count + 1}", PlanActionKind.RemoveOfficialStartup,
+                $"Remove the verified official ZapFast startup value '{entry.Name}'", true, $"run:{entry.Name}", entry.Command));
+        }
+        foreach (var shortcut in shortcuts)
+        {
+            if (!PathSafety.IsUnderOrEqual(PathSafety.Canonical(shortcut.Path), PathSafety.Canonical(startupFolder)))
+            {
+                blockers.Add($"A machine-wide official startup shortcut must be removed manually before replacement: {shortcut.Path}");
+                continue;
+            }
+            if (!StartupInventory.TargetsOfficial(shortcut, official.ExecutablePath))
+            {
+                blockers.Add($"A ZapFast startup shortcut does not point at the verified official executable and will not be deleted: {shortcut.Path}");
+                continue;
+            }
+            actions.Add(new($"a{actions.Count + 1}", PlanActionKind.RemoveOfficialStartup,
+                $"Remove the verified official ZapFast startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}",
+                $"{shortcut.TargetPath}|{shortcut.Arguments}"));
+        }
+    }
+
+    private static void RemoveEntries(
+        List<PlanAction> actions,
+        IReadOnlyList<StartupEntry> runs,
+        IReadOnlyList<StartupShortcut> shortcuts,
+        string prefix)
+    {
+        foreach (var entry in runs)
+        {
+            actions.Add(new($"a{actions.Count + 1}", PlanActionKind.RemoveStartup,
+                $"{prefix} startup value '{entry.Name}'", true, $"run:{entry.Name}", entry.Command));
+        }
+        foreach (var shortcut in shortcuts)
+        {
+            actions.Add(new($"a{actions.Count + 1}", PlanActionKind.RemoveStartup,
+                $"{prefix} startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}",
+                $"{shortcut.TargetPath}|{shortcut.Arguments}"));
+        }
     }
 
     private InstallPlan PlanUninstall(InstallRequest request, DetectedState state, List<PlanAction> actions, List<string> blockers)
@@ -268,35 +487,80 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
         var removeWhatBar = request.UninstallWhatBar || (!request.UninstallWhatBar && !request.UninstallZapFast);
         var removeZapFast = request.UninstallZapFast || (!request.UninstallWhatBar && !request.UninstallZapFast);
+        if (removeZapFast
+            && (state.ZapFast.Unverified.Count > 0
+                || state.ZapFast.Official.Count > 1
+                || state.ZapFast.Compatibility.Count > 1))
+        {
+            blockers.Add("The ZapFast installation is ambiguous or unverified; refusing an uninstall it cannot identify safely.");
+        }
+
+        var compatibility = state.ZapFast.Compatibility.SingleOrDefault();
+        var official = state.ZapFast.Official.SingleOrDefault();
 
         if (removeWhatBar && state.WhatBar.Installed)
         {
-            actions.Add(new(PlanActionKind.UninstallWhatBar, "Remove the WhatBar MSIX; package-local widget data may be removed by Windows, WhatsApp account data is not touched", true, InstallerPaths.WhatBarPackageName));
+            actions.Add(Next(actions, PlanActionKind.UninstallWhatBar,
+                "Remove the WhatBar MSIX; package-local widget data may be removed by Windows, WhatsApp account data is not touched",
+                true,
+                InstallerPaths.WhatBarPackageName));
         }
-        if (removeZapFast && state.ZapFast.Kind == ZapFastKind.Compatibility)
+        if (removeZapFast && compatibility is not null)
         {
-            actions.Add(new(PlanActionKind.UninstallZapFast, "Remove the WhatBar-compatible ZapFast program files; account, session, archive and settings are preserved", true, InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)));
+            actions.Add(Next(actions, PlanActionKind.UninstallZapFast,
+                $"Remove the WhatBar-compatible ZapFast {compatibility.Version} program files using a recoverable journal; account, session, archive and settings are preserved",
+                true,
+                compatibility.InstallFolder,
+                compatibility.Identity));
         }
-        else if (removeZapFast && state.ZapFast.Kind == ZapFastKind.OfficialMsi)
+        else if (removeZapFast && official is not null)
         {
-            actions.Add(new(PlanActionKind.Report, "The official ZapFast installation is not removed by this installer; use its own uninstaller if desired", false));
+            actions.Add(Next(actions, PlanActionKind.Report,
+                "The official ZapFast installation is not removed by this installer; use its own uninstaller if desired", false));
         }
 
-        foreach (var entry in state.RunEntries.Where(StartupInventory.IsWhatBarOwned))
+        var canonical = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
+        var ownedRuns = state.RunEntries.Where(entry => StartupInventory.IsOwned(entry, canonical)).ToList();
+        var ownedShortcuts = state.StartupShortcuts.Where(shortcut => StartupInventory.IsOwned(shortcut, canonical)).ToList();
+        foreach (var entry in ownedRuns.Where(entry => !entry.Source.Equals("HKCU Run", StringComparison.OrdinalIgnoreCase)))
         {
-            actions.Add(new(PlanActionKind.RemoveStartup, $"Remove the WhatBar-owned startup value '{entry.Name}'", true, $"run:{entry.Name}"));
+            blockers.Add($"A WhatBar startup value exists outside the current user's Run key and cannot be removed safely: {entry.Source} '{entry.Name}'");
         }
-        foreach (var shortcut in state.StartupShortcuts.Where(StartupInventory.IsWhatBarOwned))
+        foreach (var shortcut in ownedShortcuts.Where(shortcut =>
+                     !PathSafety.IsUnderOrEqual(PathSafety.Canonical(shortcut.Path), PathSafety.Canonical(environment.StartupFolder))))
         {
-            actions.Add(new(PlanActionKind.RemoveStartup, $"Remove the WhatBar-owned startup shortcut '{shortcut.Name}'", true, $"shortcut:{shortcut.Path}"));
+            blockers.Add($"A WhatBar startup shortcut exists outside the current user's Startup folder: {shortcut.Path}");
+        }
+        var retainedBackend = !removeZapFast && compatibility is not null;
+        if (retainedBackend)
+        {
+            foreach (var entry in ownedRuns)
+            {
+                actions.Add(Next(actions, PlanActionKind.RetainStartup,
+                    $"Keep the retained backend's startup value '{entry.Name}' while WhatBar alone is removed", false));
+            }
+            foreach (var shortcut in ownedShortcuts)
+            {
+                actions.Add(Next(actions, PlanActionKind.RetainStartup,
+                    $"Keep the retained backend's startup shortcut '{shortcut.Name}' while WhatBar alone is removed", false));
+            }
+        }
+        else
+        {
+            RemoveEntries(actions, ownedRuns, ownedShortcuts, "Remove the WhatBar-owned");
         }
 
-        actions.Add(new(
-            PlanActionKind.PreserveData,
+        actions.Add(Next(actions, PlanActionKind.PreserveData,
             "Preserve every WhatsApp account, session, archive and settings directory: "
                 + string.Join(", ", InstallerPaths.PreservedDirectories(environment.RoamingAppData, environment.LocalAppData)),
             false));
 
-        return new InstallPlan(blockers.Count == 0, actions, blockers);
+        var operation = removeWhatBar && removeZapFast
+            ? "uninstall-all"
+            : removeWhatBar ? "uninstall-whatbar" : "uninstall-zapfast";
+        return new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation);
     }
+
+    private static PlanAction Next(List<PlanAction> actions, PlanActionKind kind, string description, bool mutates, string? target = null, string? identity = null) =>
+        new($"a{actions.Count + 1}", kind, description, mutates, target, identity);
 }

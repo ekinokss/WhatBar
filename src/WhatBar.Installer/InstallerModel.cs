@@ -1,12 +1,13 @@
 namespace WhatBar.Installer;
 
-/// <summary>How the compatibility build is installed, if at all.</summary>
+/// <summary>How a discovered backend is installed.</summary>
 public enum ZapFastKind
 {
     None,
     OfficialMsi,
     Portable,
     Compatibility,
+    UnverifiedMsi,
 }
 
 public sealed record PackageInfo(
@@ -23,7 +24,22 @@ public sealed record UninstallEntry(
     string DisplayVersion,
     string? InstallLocation,
     string? ProductCode,
-    string? UninstallString);
+    string? UninstallString,
+    string? Publisher,
+    bool WindowsInstaller,
+    string Source);
+
+public sealed record MsiProductInfo(
+    string ProductName,
+    string Publisher,
+    string Version,
+    string InstallLocation);
+
+public sealed record MsixIdentity(
+    string Name,
+    string Publisher,
+    string Version,
+    string Architecture);
 
 public sealed record StartupEntry(
     string Source,
@@ -44,16 +60,43 @@ public sealed record ZapFastInstallation(
     string? ExecutablePath,
     string? InstallFolder,
     string? ProductCode,
+    string? Publisher,
     bool Running,
-    string? PortableExecutablePath = null);
+    string? PortableExecutablePath = null,
+    string? PayloadTreeHash = null,
+    string? Identity = null);
+
+public sealed record ZapFastInventory(
+    IReadOnlyList<ZapFastInstallation> Official,
+    IReadOnlyList<ZapFastInstallation> Compatibility,
+    IReadOnlyList<ZapFastInstallation> Portable,
+    IReadOnlyList<ZapFastInstallation> Unverified,
+    IReadOnlyList<ProcessInfo> RunningProcesses)
+{
+    public int InstalledCount => Official.Count + Compatibility.Count + Portable.Count + Unverified.Count;
+    public bool Running => RunningProcesses.Count > 0;
+}
 
 public sealed record WidBarState(bool Installed, Version? Version, string? PackageName);
 
-public sealed record WhatBarState(bool Installed, Version? Version, string? PackageFullName, string? Publisher);
+public sealed record WhatBarState(
+    bool Installed,
+    Version? Version,
+    string? PackageFullName,
+    string? Publisher);
 
-public sealed record JournalState(string Status, string StartedUtc, IReadOnlyList<string> CompletedActions)
+public sealed record JournalState(
+    int Schema,
+    string Status,
+    string StartedUtc,
+    string OperationId,
+    string Operation,
+    IReadOnlyList<string> CompletedActions,
+    bool Unsupported,
+    bool Corrupt,
+    bool CanResume)
 {
-    public bool Interrupted => Status is "in_progress" or "failed";
+    public bool Interrupted => Status is "in_progress" or "failed" or "recovery_required";
 }
 
 public enum PlanActionKind
@@ -63,10 +106,12 @@ public enum PlanActionKind
     InstallWhatBar,
     UpdateWhatBar,
     InstallZapFast,
+    UpdateZapFast,
     ReplaceOfficialZapFast,
     RemoveOfficialStartup,
     WriteStartup,
     RemoveStartup,
+    RetainStartup,
     PreserveData,
     UninstallWhatBar,
     UninstallZapFast,
@@ -77,20 +122,27 @@ public enum PlanActionKind
 }
 
 public sealed record PlanAction(
+    string Id,
     PlanActionKind Kind,
     string Description,
     bool Mutates,
-    string? Target = null);
+    string? Target = null,
+    string? Identity = null);
 
 public sealed record InstallPlan(
     bool CanApply,
     IReadOnlyList<PlanAction> Actions,
-    IReadOnlyList<string> Blockers);
+    IReadOnlyList<string> Blockers,
+    string StateFingerprint,
+    string Operation);
 
 public sealed record InstallRequest
 {
     public string? WhatBarMsixPath { get; init; }
     public string? ZapFastSourceDirectory { get; init; }
+    public string? ExpectedZapFastVersion { get; init; }
+    public string? ExpectedMsixPublisher { get; init; } = "CN=WhatBar-Dev";
+    public string? RecoveryPlanPath { get; init; }
     public bool Apply { get; init; }
     public bool ReplaceOfficial { get; init; }
     public bool NoStartup { get; init; }
@@ -105,7 +157,9 @@ public sealed record InstallRequest
 public sealed record DetectedState(
     WidBarState WidBar,
     WhatBarState WhatBar,
-    ZapFastInstallation ZapFast,
+    ZapFastInventory ZapFast,
     IReadOnlyList<StartupEntry> RunEntries,
     IReadOnlyList<StartupShortcut> StartupShortcuts,
-    JournalState? Journal);
+    JournalState? Journal,
+    IReadOnlyList<string> ProfileDirectories,
+    string Fingerprint);

@@ -6,76 +6,170 @@ release, certificate purchase or live-account test.
 ## Entry point
 
 `src/WhatBar.Installer` is a per-user console installer foundation. It is a
-single entry point but installs independently managed components:
+dry-run-first single entry point with independently managed components:
 
-- **WidBar** — detected through the `com.widbar.widget` AppExtension host; the
+- **WidBar** - detected through the `com.widbar.widget` AppExtension host; the
   official Microsoft Store page is opened when it is missing.
-- **WhatBar MSIX** — installed or updated with `Add-AppxPackage`.
-- **Compatible ZapFast** — copied into a WhatBar-owned program folder; the
-  installer never launches it and never creates a second data profile.
+- **WhatBar MSIX** - installed or updated with `Add-AppxPackage` only after its
+  package identity and publisher match the expected values.
+- **Compatible ZapFast** - installed or replaced from a manifest-verified
+  payload; the installer never launches it and never creates a second profile.
 
-The default is a **dry run**. `--apply` is required to execute a plan, and a
-plan with blockers is never executed.
+`--apply` is required to execute a plan. A plan with blockers is never
+executed. `status` and `plan` are read-only.
 
-## Detection and safety
+## Installation detection
 
-- Official ZapFast: Windows Installer product entries, by product code. The
-  official UpgradeCode is **not** reused and the official client is never
-  uninstalled without `--replace-official`.
-- Portable ZapFast: marker/running copy outside the official folder. It blocks
-  installation because it shares the same account profile and single-instance
-  slot.
-- Compatibility ZapFast: `whatbar-compat.txt` plus `zapfast.exe` in the
-  WhatBar-owned folder.
-- Running `zapfast.exe`/`fastsapp.exe`: install, upgrade and uninstall refuse;
-  the installer never force-closes a session.
-- Startup: exactly one WhatBar-owned entry with
-  `--whatbar-bridge --start-hidden`; duplicate/stale WhatBar entries are
-  normalised. Official entries are removed only during explicit replacement.
-- Uninstall: removes WhatBar/compatibility program files and owned startup
-  entries; account, session, archive, settings and the official client remain.
-- Interrupted installation: an atomic journal records every completed action.
-  A later run refuses to start until `recover --resume` or `recover --clear` is
-  chosen.
-- Dry run lists every proposed mutating and informational action, plus blockers.
+The detector inventories every discovered backend instead of returning the
+first matching kind:
+
+- **Official MSI** - a registry uninstall entry with `WindowsInstaller=1` and a
+  product code whose `MsiGetProductInfo` name, version, publisher and install
+  location agree. A display-name substring or an arbitrary product code is not
+  enough.
+- **Compatibility** - `whatbar-payload.json`, `whatbar-compat.txt` and
+  `zapfast.exe` in the WhatBar-owned program folder.
+- **Portable** - a running copy, a startup target, or a known portable
+  location outside the official and WhatBar-owned folders.
+- **Unverified** - a ZapFast-looking uninstall entry whose MSI identity cannot
+  be proven. It blocks replacement and uninstall.
+
+Multiple official entries, multiple compatibility entries, official plus
+compatibility, multiple portable copies, or a portable copy alongside a
+registered backend are ambiguous and block. A dormant portable executable that
+is not running, referenced by startup, or in a known location cannot be
+discovered; this limit is intentional and documented.
+
+## Payload and package identity
+
+The compatible backend directory must contain `whatbar-payload.json`:
+
+```json
+{
+  "schema": 1,
+  "component": "zapfast",
+  "version": "0.21.3",
+  "files": [
+    { "path": "zapfast.exe", "size": 1234, "sha256": "..." }
+  ]
+}
+```
+
+The installer requires `--zapfast-version`, validates every listed path, size
+and SHA-256, rejects unlisted or duplicate files, and computes a tree identity
+recorded in the journal. A caller-supplied checksum alone is **not** publisher
+trust.
+
+The MSIX `AppxManifest.xml` identity name, version and publisher are checked
+against `WhatBar.Widget` and `--expected-publisher` (default `CN=WhatBar-Dev`).
+Signature verification is **not implemented**; it becomes mandatory when the
+production signing provider is selected. Downgrades are refused.
+
+## Execution safety
+
+- A per-user file lock serializes mutations. A concurrent installer invocation
+  is refused.
+- The reviewed plan carries a machine-state fingerprint. Execution re-detects
+  state after acquiring the lock and refuses a stale plan.
+- Immediately before each destructive action the installer rechecks the running
+  client, package/payload identity and startup entry; the client is never
+  terminated.
+- Compatibility update uses **staged replacement**: copy to
+  `<target>.staging-<id>`, validate, move the previous directory to
+  `<target>.previous-<id>`, activate the new directory, write the marker, then
+  remove the previous directory. A failure restores the previous directory; the
+  journal records each transition phase.
+- Uninstall moves the program directory to `<target>.removed-<id>` before
+  deleting it, so an interrupted uninstall is recoverable.
+- Source/destination overlap, unowned destinations, filesystem roots and
+  reparse-point components are refused.
+
+## Journal and recovery
+
+The journal schema is versioned (currently 2) and records the operation id,
+operation, plan fingerprint, authorized actions, component identities and the
+current directory transition. It is written atomically after every transition.
+
+`recover --resume` resumes only the same recorded operation and payload
+identity. It refuses if the payload, MSIX, MSI identity or recovery plan
+changed, or if the operation string and authorized actions disagree. A
+transition interrupted after the previous directory was moved is either
+completed from the staged directory or rolled back to the preserved previous
+directory.
+
+`recover --clear` only discards the journal. It does **not** restore or roll
+back an installation, and the command prints that distinction. Unsupported or
+corrupt journal schemas cannot be resumed; only explicit clear is available.
+
+## Existing-profile recovery gate
+
+If any WhatsApp profile directory contains files, installing, replacing or
+upgrading the backend requires `--recovery-plan PATH`. The plan is verified as
+actual data, not a checkbox:
+
+```json
+{
+  "schema": 1,
+  "operator_verified": true,
+  "created_utc": "2026-12-02T00:00:00Z",
+  "profile_paths": ["C:\\Users\\name\\AppData\\Roaming\\zapfast"],
+  "archive_backup_path": "D:\\Backups\\recovery\\archive.db",
+  "archive_backup_sha256": "...",
+  "credential_key_backup_path": "D:\\Backups\\recovery\\credential-key.bin",
+  "credential_key_backup_sha256": "..."
+}
+```
+
+Every detected profile must be covered, both backups must exist outside the
+profile and program folder, and the declared hashes must match. The installer
+does not export credentials, does not write secrets, and does not restore or
+copy account data. A backup can only be verified as a file and checksum here;
+restore usability remains an operator responsibility.
+
+## Startup ownership
+
+Startup inventory covers HKCU Run, HKLM Run (read-only), the current user's
+Startup folder and the common Startup folder. An entry is WhatBar-owned only
+when its name matches `WhatBar ZapFast` **and** its canonical target is exactly
+the WhatBar compatibility executable. Arguments are parsed and compared as
+`--whatbar-bridge --start-hidden`; substring presence is not accepted.
+
+An entry with a WhatBar-looking name but a different target belongs to another
+installation and is never deleted. Official startup entries are removed only
+during an explicit `--replace-official` and only when their target exactly
+matches the verified official executable.
+
+## Component independence
+
+- `uninstall --whatbar` removes the MSIX and keeps a retained backend's startup
+  configuration.
+- `uninstall --zapfast` removes the compatibility program files and their
+  startup configuration, and keeps the WhatBar MSIX.
+- Plain `uninstall` removes both components and their owned startup entry.
+
+Account, session, archive and settings directories are always preserved.
 
 ## Tests
 
-`tests/WhatBar.InstallerProbe` is a synthetic contract probe. It covers clean
-install, missing WidBar, explicit official replacement, running process,
-portable conflict, duplicate startup normalisation, uninstall data preservation,
-interrupted journal, journaled apply and dry-run immutability. It uses an
-in-memory environment; it never touches the real registry, Store, package
-registration or WhatsApp data.
+`tests/WhatBar.InstallerProbe` has 36 contract cases. It covers concurrent
+invocation, stale plans, complete-installation ambiguity, unverified MSI
+identity, official plus compatible installations, wrong startup targets,
+payload/MSIX identity failures, the recovery gate, interrupted upgrade and
+uninstall, changed operation/payload on resume, independent uninstalls and
+corrupt/unsupported journals.
 
-Hosted CI (`.github/workflows/whatbar-package.yml`) builds the installer and
-probe, runs the probe, builds BridgeProbe, builds an unsigned MSIX, inspects the
-package and uploads reports only.
-
-## Upgrade and rollback
-
-The installer plans upgrades, not automatic rollbacks. WhatBar MSIX updates
-preserve package data for a stable package family. ZapFast program replacement
-does not touch `%APPDATA%`/`%LOCALAPPDATA%` data, but a v0.21.3 profile is not
-assumed safe to open with v0.21.1 after forward migration. A pre-upgrade backup
-or export is required; the installer never restores, overwrites or deletes an
-account database.
-
-## Publisher parameterization
-
-`scripts/stage-whatbar-package.ps1` stages tracked source into a fresh directory
-and optionally rewrites the staged `Package.appxmanifest` Publisher. The source
-manifest and the existing development package identity are unchanged. The
-signing pipeline supplies the approved certificate subject only after owner
-approval; the MSIX publisher must match that subject exactly. No publisher is
-finalized here.
+Replacement and recovery cases additionally run against the production
+filesystem implementation in isolated temporary directories with injected
+failure at each move/delete transition. Hosted CI
+(`.github/workflows/whatbar-package.yml`) runs the same probe and uploads
+reports only.
 
 ## Remaining gates
 
-- Public publisher/certificate, MSIX package-family migration and signing
-  service selection.
+- Trusted publisher/certificate, MSIX package-family migration and signature
+  verification.
 - Interactive VM validation of fresh install, upgrade, rollback, startup,
-  uninstall and actual WidBar host discovery.
+  uninstall, trimmed-package runtime loading and actual WidBar host discovery.
 - Microsoft/MPL/font/WhatsApp legal review and binary-distribution approval.
 - The upstream compatibility backend must never self-update; the installer
   owns compatible-backend updates.
