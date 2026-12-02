@@ -170,6 +170,11 @@ public static class RecoveryPlanReader
             error = "The recovery plan is not valid JSON.";
             return false;
         }
+        catch (InvalidOperationException)
+        {
+            error = "The recovery plan has an unexpected JSON shape.";
+            return false;
+        }
     }
 
     private static string? GetString(JsonElement root, string name) =>

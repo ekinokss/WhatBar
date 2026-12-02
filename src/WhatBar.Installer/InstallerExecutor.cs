@@ -83,7 +83,10 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                     Revalidate(action);
                 }
                 ExecuteAction(action, journal, request, isResume: false);
-                MarkCompleted(journal, action.Id);
+                if (action.Mutates)
+                {
+                    MarkCompleted(journal, action.Id);
+                }
             }
             journal.Status = "completed";
             journal.Transition = null;
