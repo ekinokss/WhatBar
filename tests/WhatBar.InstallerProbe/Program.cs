@@ -56,6 +56,8 @@ internal static class Program
         Run("completed replacement is not executed again", RecoveryCompletedNotRepeated);
         Run("interrupted uninstall refuses an unexpected backup", RecoveryUninstallUnexpected);
         Run("repeated recovery is idempotent", RecoveryIdempotent);
+        Run("cleanup failure after activation preserves the active replacement", CleanupFailureKeepsActive);
+        Run("journal persistence failure after commit preserves the active replacement", JournalFailureKeepsActive);
 
         Console.WriteLine(failures == 0 ? "PASS: installer contract probe" : $"FAIL: {failures} case(s)");
         return failures == 0 ? 0 : 1;
@@ -628,6 +630,60 @@ internal static class Program
 
     private static string TempRoot(string name) =>
         Path.Combine(Path.GetTempPath(), $"whatbar-recovery-{name}-{Guid.NewGuid():N}");
+
+    private static void CleanupFailureKeepsActive()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("cleanup-failure"));
+        using var environment = scenario.Environment;
+        environment.Packages.Add(new PackageInfo("WhatBar.Widget", "0.1.0.0", "CN=WhatBar-Dev", @"C:\layout", false));
+        var request = new InstallRequest
+        {
+            ZapFastSourceDirectory = scenario.Source,
+            ExpectedZapFastVersion = "0.21.4",
+            Apply = true,
+        };
+        var plan = new InstallerPlanner(environment).Plan(request);
+        environment.PartialDeleteDirectory = true;
+        Check(new InstallerExecutor(environment).Execute(plan, request), "cleanup failure does not fail the verified replacement");
+        Check(environment.ReadAllText(Path.Combine(scenario.Target, "zapfast.exe")) == "synthetic backend 0.21.4", "active replacement preserved");
+        var actualBackup = ActualBackup(environment, scenario.Target);
+        Check(environment.DirectoryExists(actualBackup), "partially deleted previous directory retained");
+        environment.PartialDeleteDirectory = false;
+        var moves = environment.MoveCount;
+        var resumed = new InstallerPlanner(environment).Plan(new InstallRequest { Apply = true, RecoverResume = true });
+        Check(new InstallerExecutor(environment).Execute(resumed, new InstallRequest { Apply = true, RecoverResume = true }), "completed journal is a no-op");
+        Check(environment.MoveCount == moves, "cleanup failure did not trigger a second replacement");
+    }
+
+    private static void JournalFailureKeepsActive()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("journal-failure"));
+        using var environment = scenario.Environment;
+        environment.Packages.Add(new PackageInfo("WhatBar.Widget", "0.1.0.0", "CN=WhatBar-Dev", @"C:\layout", false));
+        var request = new InstallRequest
+        {
+            ZapFastSourceDirectory = scenario.Source,
+            ExpectedZapFastVersion = "0.21.4",
+            Apply = true,
+        };
+        var plan = new InstallerPlanner(environment).Plan(request);
+        environment.FailJournalOnceContaining = "\"phase\": \"committed\"";
+        Check(!new InstallerExecutor(environment).Execute(plan, request), "journal persistence failure stops the operation");
+        Check(environment.ReadAllText(Path.Combine(scenario.Target, "zapfast.exe")) == "synthetic backend 0.21.4", "active replacement preserved after journal failure");
+        var actualBackup = ActualBackup(environment, scenario.Target);
+        Check(environment.DirectoryExists(actualBackup), "verified previous backup retained");
+        Check(RecoveryFixtures.Resume(environment), "recovery completes the committed replacement");
+        Check(!environment.DirectoryExists(actualBackup), "previous removed only after verified recovery");
+        Check(environment.ReadAllText(Path.Combine(scenario.Target, "zapfast.exe")) == "synthetic backend 0.21.4", "active payload remains");
+    }
+
+    private static string ActualBackup(RealFileEnvironment environment, string target) =>
+        environment.Moved
+            .Select(move => move.Split(" -> ", 2))
+            .Where(parts => parts.Length == 2 && parts[0].Equals(target, StringComparison.OrdinalIgnoreCase))
+            .Select(parts => parts[1])
+            .LastOrDefault()
+        ?? throw new InvalidOperationException("No target-to-backup move was recorded.");
 
     private static void InvalidPayloadVersion()
     {
