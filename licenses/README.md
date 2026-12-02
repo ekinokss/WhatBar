@@ -3,6 +3,15 @@
 This directory contains the license and notice material for the public WhatBar
 snapshot.
 
+## Release SBOMs
+
+- `release-sbom/zapfast-v0.21.3-windows-x64.cdx.json` — 555-component Rust
+  release graph.
+- `release-sbom/whatbar-0.1.0-windows-x64.cdx.json` — 21-component WhatBar MSIX
+  graph.
+
+See `release-sbom/README.md` for the exact source, hashes and limitations.
+
 ## WhatBar, ZapFast and the patch kit
 
 - `MIT.txt` - canonical MIT text used by WhatBar-owned source and the patch kit.
@@ -17,15 +26,21 @@ License. Their generator and provenance are in
 
 ## Microsoft and .NET
 
-- `Microsoft-WindowsAppSDK-license.txt`
-- `Microsoft-WindowsAppSDK-NOTICE.txt`
-- `dotnet-runtime-LICENSE.txt`
-- `dotnet-runtime-ThirdPartyNotices.txt`
+Exact texts from the packages used by the current WhatBar build:
+
+- `Microsoft-WindowsAppSDK-license.txt` — Windows App SDK 2.6.4
+- `Microsoft-WindowsAppSDK-NOTICE.txt` — Windows App SDK 2.6.4
+- `Microsoft-WebView2-1.0.3719.77-LICENSE.txt`
+- `Microsoft-WebView2-1.0.3719.77-NOTICE.txt`
+- `Microsoft-WindowsML-2.4.89-license.txt`
+- `Microsoft-WindowsML-2.4.89-ThirdPartyNotices.txt`
+- `dotnet-runtime-LICENSE.txt` — .NET 8.0.33 host
+- `dotnet-runtime-ThirdPartyNotices.txt` — .NET 8.0.33 host
 
 These are **not** MIT. Microsoft Windows App SDK, Windows App Runtime, VCLibs,
-WebView2, DirectML and other Microsoft redistributables retain their own terms.
-A public release must include the applicable material and satisfy Microsoft's
-distribution conditions.
+WebView2, Windows ML/ONNX Runtime, DirectML and other Microsoft redistributables
+retain their own terms. The package texts are included so an installer/release
+can carry them with the exact binary; this is not a legal clearance.
 
 ## Rust dependencies
 
