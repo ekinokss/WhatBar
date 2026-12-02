@@ -151,7 +151,7 @@ Account, session, archive and settings directories are always preserved.
 
 ## Tests
 
-`tests/WhatBar.InstallerProbe` has 36 contract cases. It covers concurrent
+`tests/WhatBar.InstallerProbe` has 37 contract cases. It covers concurrent
 invocation, stale plans, complete-installation ambiguity, unverified MSI
 identity, official plus compatible installations, wrong startup targets,
 payload/MSIX identity failures, the recovery gate, interrupted upgrade and
