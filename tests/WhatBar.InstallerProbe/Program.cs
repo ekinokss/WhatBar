@@ -36,6 +36,7 @@ internal static class Program
         Run("failed directory replacement preserves the previous installation", FailedDirectoryReplacement);
         Run("failed copy replacement preserves the previous installation", FailedCopyReplacement);
         Run("interrupted uninstall completes on resume", InterruptedUninstall);
+        Run("failed uninstall move retries on resume", FailedUninstallMove);
         Run("invalid payload version is rejected", InvalidPayloadVersion);
         Run("wrong MSIX publisher is rejected", WrongMsixPublisher);
         Run("missing recovery precondition is rejected", MissingRecoveryPrecondition);
@@ -428,6 +429,22 @@ internal static class Program
         Check(executor.Execute(resumed, Request(apply: true, recoverResume: true)), "interrupted uninstall resumes");
         Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "program folder removed");
         Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "uninstall journal completes");
+    }
+
+    private static void FailedUninstallMove()
+    {
+        var environment = Base();
+        TestFixtures.CreateCompatibility(environment);
+        environment.FailOnMoveNumber = 1;
+        var request = Request(apply: true, uninstall: true, uninstallZapFast: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        var executor = new InstallerExecutor(environment);
+        Check(!executor.Execute(plan, request), "move failure stops uninstall");
+        Check(environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "unmoved install remains");
+        environment.FailOnMoveNumber = -1;
+        var resumed = new InstallerPlanner(environment).Plan(request with { RecoverResume = true });
+        Check(executor.Execute(resumed, request with { RecoverResume = true }), "uninstall move retry resumes");
+        Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "program folder removed after retry");
     }
 
     private static void InvalidPayloadVersion()

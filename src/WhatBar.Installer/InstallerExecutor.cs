@@ -80,7 +80,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             {
                 if (action.Mutates)
                 {
-                    Revalidate(action);
+                    Revalidate(action, request);
                 }
                 ExecuteAction(action, journal, request, isResume: false);
                 if (action.Mutates)
@@ -146,7 +146,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                 }
                 var action = new PlanAction(record.Id, kind, record.Description, true, record.Target, record.Identity);
                 ValidateActionIdentities([action], request);
-                Revalidate(action);
+                Revalidate(action, request);
                 ExecuteAction(action, journal, request, isResume: true);
                 MarkCompleted(journal, action.Id);
             }
@@ -180,7 +180,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             case PlanActionKind.InstallWhatBar:
             case PlanActionKind.UpdateWhatBar:
                 if (action.Target is null) throw new InvalidOperationException("WhatBar MSIX path is missing");
-                ValidateMsixIdentity(action.Target, action.Identity);
+                ValidateMsixIdentity(action.Target, action.Identity, request.ExpectedMsixPublisher);
                 environment.InstallMsix(action.Target);
                 break;
             case PlanActionKind.ReplaceOfficialZapFast:
@@ -358,11 +358,15 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             if (environment.DirectoryExists(backup))
             {
                 environment.DeleteDirectory(backup);
+                journal.Transition = null;
+                journal.CompletedActions.Add(action.Id);
+                InstallJournal.Write(environment, journal);
+                environment.Log("Completed the authorized interrupted uninstall transition.");
+                return;
             }
             journal.Transition = null;
-            journal.CompletedActions.Add(action.Id);
             InstallJournal.Write(environment, journal);
-            environment.Log("Completed the authorized interrupted uninstall transition.");
+            environment.Log("The uninstall had not moved the program directory yet; it will be retried.");
             return;
         }
         if (transition.Kind != "replace")
@@ -443,7 +447,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         }
     }
 
-    private void Revalidate(PlanAction action)
+    private void Revalidate(PlanAction action, InstallRequest request)
     {
         var state = detector.Detect();
         if (state.ZapFast.Running)
@@ -454,7 +458,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         {
             case PlanActionKind.InstallWhatBar:
             case PlanActionKind.UpdateWhatBar:
-                ValidateMsixIdentity(action.Target!, action.Identity);
+                ValidateMsixIdentity(action.Target!, action.Identity, request.ExpectedMsixPublisher);
                 break;
             case PlanActionKind.ReplaceOfficialZapFast:
                 ValidateOfficial(action.Target!, action.Identity);
@@ -605,7 +609,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             {
                 case PlanActionKind.InstallWhatBar:
                 case PlanActionKind.UpdateWhatBar:
-                    ValidateMsixIdentity(action.Target!, action.Identity);
+                    ValidateMsixIdentity(action.Target!, action.Identity, request.ExpectedMsixPublisher);
                     break;
                 case PlanActionKind.InstallZapFast:
                 case PlanActionKind.UpdateZapFast:
@@ -616,10 +620,9 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                     break;
             }
         }
-        _ = request;
     }
 
-    private void ValidateMsixIdentity(string path, string? identity)
+    private void ValidateMsixIdentity(string path, string? identity, string? expectedPublisher)
     {
         if (!environment.FileExists(path))
         {
@@ -630,6 +633,15 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         if (actual is null || string.IsNullOrWhiteSpace(sha))
         {
             throw new InvalidOperationException("The MSIX identity is no longer readable.");
+        }
+        if (!actual.Name.Equals(InstallerPaths.WhatBarPackageName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"The MSIX identity is {actual.Name}, expected {InstallerPaths.WhatBarPackageName}.");
+        }
+        if (string.IsNullOrWhiteSpace(expectedPublisher)
+            || !actual.Publisher.Equals(expectedPublisher, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"The MSIX publisher '{actual.Publisher}' does not match the expected publisher '{expectedPublisher}'.");
         }
         var expected = $"msix:{actual.Name}|{actual.Publisher}|{actual.Version}|{sha}";
         if (!string.Equals(expected, identity, StringComparison.Ordinal))
@@ -763,6 +775,10 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         if (!string.Equals(plan!.ArchiveBackupSha256, journal.Components.RecoveryPlanArchiveSha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The recovery-plan archive backup changed after the journal was written.");
+        }
+        if (!string.Equals(plan.CredentialKeyBackupSha256, journal.Components.RecoveryPlanKeySha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The recovery-plan credential-key backup changed after the journal was written.");
         }
     }
 
