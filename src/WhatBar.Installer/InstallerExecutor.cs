@@ -241,9 +241,9 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         var operation = journal.OperationId[..Math.Min(8, journal.OperationId.Length)];
         var staging = destination + ".staging-" + operation;
         var backup = destination + ".previous-" + operation;
-        PathSafety.EnsureProgramDirectory(environment, destination, environment.LocalAppData);
-        PathSafety.EnsureProgramDirectory(environment, staging, environment.LocalAppData);
-        PathSafety.EnsureProgramDirectory(environment, backup, environment.LocalAppData);
+        PathSafety.EnsureProgramDirectory(environment, destination, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
+        PathSafety.EnsureProgramDirectory(environment, staging, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
+        PathSafety.EnsureProgramDirectory(environment, backup, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
         PathSafety.EnsureNoReparsePoints(environment, source);
         if (PathSafety.Overlaps(source, destination)
             || PathSafety.Overlaps(source, staging)
@@ -307,7 +307,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
     private void UninstallBackend(PlanAction action, InstallJournal.Record journal)
     {
         var directory = PathSafety.Canonical(action.Target!);
-        PathSafety.EnsureProgramDirectory(environment, directory, environment.LocalAppData);
+        PathSafety.EnsureProgramDirectory(environment, directory, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
         if (!environment.DirectoryExists(directory))
         {
             return;
@@ -354,11 +354,11 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         var destination = transition.Destination ?? throw new InvalidOperationException("Transition destination is missing.");
         var staging = transition.Source is null ? null : destination + ".staging-" + journal.OperationId[..Math.Min(8, journal.OperationId.Length)];
         var backup = transition.Backup ?? throw new InvalidOperationException("Transition backup is missing.");
-        PathSafety.EnsureProgramDirectory(environment, destination, environment.LocalAppData);
-        PathSafety.EnsureProgramDirectory(environment, backup, environment.LocalAppData);
+        PathSafety.EnsureProgramDirectory(environment, destination, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
+        PathSafety.EnsureProgramDirectory(environment, backup, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
         if (staging is not null)
         {
-            PathSafety.EnsureProgramDirectory(environment, staging, environment.LocalAppData);
+            PathSafety.EnsureProgramDirectory(environment, staging, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
         }
 
         if (transition.Kind == "uninstall")

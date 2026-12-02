@@ -70,6 +70,9 @@ public static class InstallerPaths
     public static string ZapFastTargetDirectory(string localAppData) =>
         Path.Combine(localAppData, "Programs", "WhatBar", "ZapFast");
 
+    public static string ZapFastProgramRoot(string localAppData) =>
+        Path.Combine(localAppData, "Programs", "WhatBar");
+
     public static string ZapFastExecutable(string localAppData) =>
         Path.Combine(ZapFastTargetDirectory(localAppData), "zapfast.exe");
 
