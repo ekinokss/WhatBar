@@ -123,7 +123,7 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
                 Identity: $"msi:{entry.ProductCode}:{NormalizeVersion(version)}"));
         }
         official = official
-            .GroupBy(item => item.ProductCode, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(item => $"{item.ProductCode}|{item.InstallFolder}", StringComparer.OrdinalIgnoreCase)
             .Select(group => group.First())
             .ToList();
 

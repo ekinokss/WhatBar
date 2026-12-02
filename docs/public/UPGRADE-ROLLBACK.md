@@ -78,6 +78,11 @@ and before resume; it never exports credentials into plaintext files and never
 restores account data automatically. The plan proves the operator's independent
 backup exists, not that the backup can be decrypted on every future build.
 
+The compatibility backend is installed before the official MSI is removed, but
+Windows Installer removal of the official program files is **not** reversible by
+this installer. `--replace-official` explicitly accepts that removal; account
+data remains untouched.
+
 ## Remaining test
 
 A disposable interactive Windows VM should create a synthetic v0.21.1 profile

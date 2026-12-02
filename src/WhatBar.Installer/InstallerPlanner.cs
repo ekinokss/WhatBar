@@ -284,16 +284,16 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                 blockers.Add($"The compatibility destination already exists without a verified compatibility installation: {target}");
                 return;
             }
+            actions.Add(Next(actions, PlanActionKind.InstallZapFast,
+                $"Stage and install the WhatBar-compatible ZapFast {identity!.Version} in a WhatBar-owned folder before removing the official program files",
+                true,
+                source,
+                $"payload:{identity.TreeSha256}"));
             actions.Add(Next(actions, PlanActionKind.ReplaceOfficialZapFast,
                 $"Remove the verified official ZapFast program files for product {official.ProductCode}; account, session, archive and settings are preserved",
                 true,
                 official.ProductCode,
                 official.Identity));
-            actions.Add(Next(actions, PlanActionKind.InstallZapFast,
-                $"Stage and install the WhatBar-compatible ZapFast {identity!.Version} in a WhatBar-owned folder",
-                true,
-                source,
-                $"payload:{identity.TreeSha256}"));
             return;
         }
 
