@@ -291,6 +291,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         journal.Transition = Transition(journal, action, "replace", "staging", source, destination, backup);
         journal.Transition.PreviousIdentity = previousIdentity is null ? null : $"payload:{previousIdentity}";
         InstallJournal.Write(environment, journal);
+        var activeVerified = false;
         try
         {
             environment.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -313,6 +314,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             {
                 throw new InvalidOperationException("The previous-installation backup does not match the verified old payload; refusing to remove it.");
             }
+            activeVerified = true;
             WriteMarker();
             journal.Transition.Phase = "committed";
             InstallJournal.Write(environment, journal);
@@ -326,9 +328,16 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         }
         catch
         {
-            RollBackBackend(staging, destination, backup, update);
-            journal.Transition ??= Transition(journal, action, "replace", "failed", source, destination, backup);
-            journal.Transition.Phase = "failed";
+            if (!activeVerified)
+            {
+                RollBackBackend(staging, destination, backup, update);
+                journal.Transition ??= Transition(journal, action, "replace", "failed", source, destination, backup);
+                journal.Transition.Phase = "failed";
+            }
+            else
+            {
+                environment.Log("The activated replacement is verified and will be preserved; only cleanup or journal persistence failed.");
+            }
             throw;
         }
     }

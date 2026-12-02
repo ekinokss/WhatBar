@@ -48,9 +48,13 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
     public List<string> UninstalledMsix { get; } = [];
     public List<string> UninstalledMsi { get; } = [];
     public List<string> Logged { get; } = [];
+    public List<string> Moved { get; } = [];
     public bool FailCopyDirectory { get; set; }
     public bool FailDeleteDirectory { get; set; }
+    public bool PartialDeleteDirectory { get; set; }
+    public string? FailJournalOnceContaining { get; set; }
     public int FailOnMoveNumber { get; set; } = -1;
+    private bool journalFailureConsumed;
     public int MoveCount { get; private set; }
     public string? Journal { get; set; }
 
@@ -77,11 +81,21 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
     {
         MoveCount++;
         if (FailOnMoveNumber == MoveCount) throw new IOException("synthetic directory move failure");
+        Moved.Add($"{source} -> {destination}");
         fileSystem.MoveDirectory(source, destination);
     }
     public void DeleteDirectory(string path)
     {
         if (FailDeleteDirectory) throw new IOException("synthetic directory delete failure");
+        if (PartialDeleteDirectory && Directory.Exists(path))
+        {
+            var first = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).FirstOrDefault();
+            if (first is not null)
+            {
+                File.Delete(first);
+            }
+            throw new IOException("synthetic partial directory delete failure");
+        }
         fileSystem.DeleteDirectory(path);
     }
     public bool IsReparsePoint(string path) => fileSystem.IsReparsePoint(path);
@@ -101,7 +115,17 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
     public void DeleteStartupShortcut(string path) => Shortcuts.RemoveAll(shortcut => shortcut.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
     public void OpenStore(string productId) => Logged.Add("store:" + productId);
     public string? ReadJournal() => Journal;
-    public void WriteJournal(string json) => Journal = json;
+    public void WriteJournal(string json)
+    {
+        if (!journalFailureConsumed
+            && FailJournalOnceContaining is { Length: > 0 } marker
+            && json.Contains(marker, StringComparison.Ordinal))
+        {
+            journalFailureConsumed = true;
+            throw new IOException("synthetic journal persistence failure");
+        }
+        Journal = json;
+    }
     public void ClearJournal() => Journal = null;
     public void Log(string message) => Logged.Add(message);
     public IDisposable AcquireInstallerLock()
