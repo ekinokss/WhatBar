@@ -46,6 +46,16 @@ internal static class Program
         Run("tampered payload checksum is rejected", TamperedPayloadChecksum);
         Run("changed recovery operation is refused", ChangedRecoveryOperation);
         Run("real filesystem interrupted uninstall resumes", RealFilesystemInterruptedUninstall);
+        Run("recovery refuses while ZapFast is running", RecoveryRefusesRunning);
+        Run("recovery missing backup refuses activation", RecoveryMissingBackup);
+        Run("recovery changed backup refuses activation", RecoveryChangedBackup);
+        Run("recovery tampered staging refuses activation", RecoveryTamperedStaging);
+        Run("completed staging is reconciled before journal update", RecoveryStagingComplete);
+        Run("completed backup move is reconciled before journal update", RecoveryBackupMove);
+        Run("activation completed before journal update is reconciled", RecoveryActivationBeforeJournal);
+        Run("completed replacement is not executed again", RecoveryCompletedNotRepeated);
+        Run("interrupted uninstall refuses an unexpected backup", RecoveryUninstallUnexpected);
+        Run("repeated recovery is idempotent", RecoveryIdempotent);
 
         Console.WriteLine(failures == 0 ? "PASS: installer contract probe" : $"FAIL: {failures} case(s)");
         return failures == 0 ? 0 : 1;
@@ -479,6 +489,145 @@ internal static class Program
         Check(executor.Execute(resumed, request with { RecoverResume = true }), "uninstall move retry resumes");
         Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "program folder removed after retry");
     }
+
+    private static void RecoveryRefusesRunning()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("running"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "backup_moved");
+        environment.Processes.Add(new ProcessInfo("zapfast", Path.Combine(environment.Root, "running.exe")));
+        Check(!RecoveryFixtures.Resume(environment), "running client refuses recovery");
+        Check(environment.DirectoryExists(scenario.Backup), "previous backup preserved");
+        Check(!environment.DirectoryExists(scenario.Target), "activation did not happen");
+    }
+
+    private static void RecoveryMissingBackup()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("missing-backup"));
+        using var environment = scenario.Environment;
+        TestFixtures.AddProfile(environment);
+        var plan = TestFixtures.CreateRecoveryPlan(environment);
+        File.Delete(Path.Combine(environment.LocalAppData, "Backups", "recovery", "archive.db"));
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "backup_moved", recoveryPlanPath: plan);
+        Check(!RecoveryFixtures.Resume(environment), "missing archive backup refuses recovery");
+        Check(environment.DirectoryExists(scenario.Backup), "previous backup remains");
+        Check(!environment.DirectoryExists(scenario.Target), "staged payload not activated");
+    }
+
+    private static void RecoveryChangedBackup()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("changed-backup"));
+        using var environment = scenario.Environment;
+        TestFixtures.AddProfile(environment);
+        var plan = TestFixtures.CreateRecoveryPlan(environment);
+        File.WriteAllText(Path.Combine(environment.LocalAppData, "Backups", "recovery", "archive.db"), "changed archive");
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "backup_moved", recoveryPlanPath: plan);
+        Check(!RecoveryFixtures.Resume(environment), "changed archive backup refuses recovery");
+        Check(environment.DirectoryExists(scenario.Backup), "previous backup remains");
+        Check(!environment.DirectoryExists(scenario.Target), "staged payload not activated");
+    }
+
+    private static void RecoveryTamperedStaging()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("tampered-staging"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        environment.WriteAllText(Path.Combine(scenario.Staging, "zapfast.exe"), "tampered");
+        RecoveryFixtures.WriteUpdateJournal(scenario, "backup_moved");
+        Check(!RecoveryFixtures.Resume(environment), "tampered staging refuses activation");
+        Check(environment.DirectoryExists(scenario.Backup), "previous backup preserved");
+        Check(!environment.DirectoryExists(scenario.Target), "tampered payload not activated");
+    }
+
+    private static void RecoveryStagingComplete()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("staging-complete"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "staging");
+        Check(RecoveryFixtures.Resume(environment), "durable staging is reconciled");
+        Check(environment.DirectoryExists(scenario.Target), "replacement activated");
+        Check(!environment.DirectoryExists(scenario.Backup), "previous removed after verification");
+        Check(environment.ReadAllText(Path.Combine(scenario.Target, "zapfast.exe")) == "synthetic backend 0.21.4", "new payload active");
+    }
+
+    private static void RecoveryBackupMove()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("backup-move"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "staged");
+        Check(RecoveryFixtures.Resume(environment), "completed backup move is reconciled");
+        Check(environment.DirectoryExists(scenario.Target), "replacement activated");
+        Check(environment.ReadAllText(Path.Combine(scenario.Target, "zapfast.exe")) == "synthetic backend 0.21.4", "new payload active");
+    }
+
+    private static void RecoveryActivationBeforeJournal()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("activation-before-journal"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.Activate(scenario);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "backup_moved");
+        Check(RecoveryFixtures.Resume(environment), "activation before journal update is reconciled");
+        Check(!environment.DirectoryExists(scenario.Backup), "previous removed after verification");
+        Check(environment.FileExists(InstallerPaths.CompatibilityMarker(environment.LocalAppData)), "marker written");
+        Check(environment.ReadAllText(Path.Combine(scenario.Target, "zapfast.exe")) == "synthetic backend 0.21.4", "new payload active");
+    }
+
+    private static void RecoveryCompletedNotRepeated()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("completed-not-repeated"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.Activate(scenario);
+        environment.WriteAllText(InstallerPaths.CompatibilityMarker(environment.LocalAppData), "WhatBar-compatible ZapFast. Updates are managed by WhatBar.\n");
+        environment.DeleteDirectory(scenario.Backup);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "committed", transition: false);
+        var moves = environment.MoveCount;
+        Check(RecoveryFixtures.Resume(environment), "completed replacement reconciled");
+        Check(environment.MoveCount == moves, "completed replacement not executed again");
+        Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "journal completed");
+    }
+
+    private static void RecoveryUninstallUnexpected()
+    {
+        var scenario = RecoveryFixtures.CreateUninstall(TempRoot("uninstall-unexpected"));
+        using var environment = scenario.Environment;
+        TestFixtures.CreatePayload(environment, scenario.Backup, "9.9.9");
+        environment.DeleteDirectory(scenario.Target);
+        RecoveryFixtures.WriteUninstallJournal(scenario, "backup_moved", $"compat:{scenario.OldTree}");
+        Check(!RecoveryFixtures.Resume(environment), "unexpected uninstall backup refused");
+        Check(environment.DirectoryExists(scenario.Backup), "unexpected backup preserved");
+    }
+
+    private static void RecoveryIdempotent()
+    {
+        var scenario = RecoveryFixtures.CreateUpdate(TempRoot("idempotent"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.Activate(scenario);
+        RecoveryFixtures.WriteUpdateJournal(scenario, "backup_moved");
+        Check(RecoveryFixtures.Resume(environment), "first recovery succeeds");
+        var moves = environment.MoveCount;
+        Check(RecoveryFixtures.Resume(environment), "second recovery is a no-op");
+        Check(environment.MoveCount == moves, "second recovery did not move files");
+        Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "journal remains completed");
+    }
+
+    private static string TempRoot(string name) =>
+        Path.Combine(Path.GetTempPath(), $"whatbar-recovery-{name}-{Guid.NewGuid():N}");
 
     private static void InvalidPayloadVersion()
     {

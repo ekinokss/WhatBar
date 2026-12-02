@@ -20,21 +20,33 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                     "Discard the interrupted installation journal; this does not restore or roll back any installation", true));
                 return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover");
             }
-            if (!request.RecoverResume)
+            if (!journal.Interrupted)
             {
-                blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal.");
-                return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                if (request.RecoverResume)
+                {
+                    actions.Add(new("a1", PlanActionKind.ResumeJournal,
+                        $"Confirm completed operation {journal.Operation} ({journal.OperationId}); no action is required", false));
+                    return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
+                }
             }
-            if (!journal.CanResume)
+            else
             {
-                blockers.Add(journal.Unsupported
-                    ? "The interrupted journal uses an unsupported schema and cannot be resumed safely. Only 'recover --clear' is available."
-                    : "The interrupted journal is corrupt and cannot be resumed safely. Only 'recover --clear' is available.");
-                return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                if (!request.RecoverResume)
+                {
+                    blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal.");
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
+                if (!journal.CanResume)
+                {
+                    blockers.Add(journal.Unsupported
+                        ? "The interrupted journal uses an unsupported schema and cannot be resumed safely. Only 'recover --clear' is available."
+                        : "The interrupted journal is corrupt and cannot be resumed safely. Only 'recover --clear' is available.");
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
+                actions.Add(new("a1", PlanActionKind.ResumeJournal,
+                    $"Resume operation {journal.Operation} ({journal.OperationId}) using only its authorized actions and payload identities", false));
+                return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
             }
-            actions.Add(new("a1", PlanActionKind.ResumeJournal,
-                $"Resume operation {journal.Operation} ({journal.OperationId}) using only its authorized actions and payload identities", false));
-            return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
         }
 
         if (request.Recover)

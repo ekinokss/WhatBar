@@ -126,6 +126,28 @@ does not export credentials, does not write secrets, and does not restore or
 copy account data. A backup can only be verified as a file and checksum here;
 restore usability remains an operator responsibility.
 
+## Recovery ordering and crash reconciliation
+
+Recovery takes the same per-user lock as installation and, before touching the
+filesystem, validates the journal operation, the authorized action, the
+transition kind/path/identity, the running-client state and the recovery-plan
+requirements. It validates any staged or activated payload before retaining it,
+and it never removes the previous installation until the replacement payload
+has been verified.
+
+Recovery reconciles the journal phase with the actual directories rather than
+replaying blindly. It distinguishes a transition that has not happened from one
+that happened immediately before the journal update, covering staging
+completion, moving the previous directory to backup, activating the staged
+directory, writing the ownership marker, committing the replacement, removing
+the previous directory and recording action completion. A missing or tampered
+staged payload, an unexpected backup, an unrelated uninstall directory, or a
+destination matching neither side is refused conservatively. Action completion
+and transition removal are persisted together; a completed replacement or
+uninstall is not repeated. Interrupted recovery is idempotent, and a restore is
+reported only after the verified previous directory has actually been moved
+back.
+
 ## Startup ownership
 
 Startup inventory covers HKCU Run, HKLM Run (read-only), the current user's
@@ -151,12 +173,14 @@ Account, session, archive and settings directories are always preserved.
 
 ## Tests
 
-`tests/WhatBar.InstallerProbe` has 38 contract cases. It covers concurrent
+`tests/WhatBar.InstallerProbe` has 48 contract cases. It covers concurrent
 invocation, stale plans, complete-installation ambiguity, unverified MSI
 identity, official plus compatible installations, wrong startup targets,
 payload/MSIX identity failures, the recovery gate, interrupted upgrade and
-uninstall, changed operation/payload on resume, independent uninstalls and
-corrupt/unsupported journals.
+uninstall, changed operation/payload on resume, independent uninstalls,
+corrupt/unsupported journals, and real-filesystem crash states around staging,
+backup movement, activation, marker/commit completion, repeated recovery and
+unexpected uninstall backups.
 
 Replacement and recovery cases additionally run against the production
 filesystem implementation in isolated temporary directories with injected

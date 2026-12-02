@@ -127,6 +127,15 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         try
         {
             ValidateJournalOperation(journal);
+            if (journal.Transition is { } transition)
+            {
+                ValidateTransitionAgainstAction(journal, transition);
+            }
+            if (detector.Detect().ZapFast.Running)
+            {
+                throw new InvalidOperationException("ZapFast is running; refusing to recover an installation.");
+            }
+            ValidateRecoveryPrecondition(journal);
             RecoverTransition(journal);
         }
         catch (Exception error)
@@ -141,7 +150,6 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         InstallJournal.Write(environment, journal);
         try
         {
-            ValidateRecoveryPrecondition(journal);
             foreach (var record in journal.AuthorizedActions)
             {
                 if (journal.CompletedActions.Contains(record.Id, StringComparer.Ordinal))
@@ -153,6 +161,12 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                     throw new InvalidOperationException($"The journal contains an unknown action: {record.Kind}");
                 }
                 var action = new PlanAction(record.Id, kind, record.Description, true, record.Target, record.Identity);
+                if (IsActionAlreadySatisfied(journal, action))
+                {
+                    MarkCompleted(journal, action.Id);
+                    environment.Log($"The recorded action '{action.Kind}' is already complete; not executing it again.");
+                    continue;
+                }
                 ValidateActionIdentities([action], request);
                 Revalidate(action, request);
                 ExecuteAction(action, journal, request, isResume: true);
@@ -269,7 +283,13 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             throw new InvalidOperationException($"The compatibility destination already exists and is not a verified installation: {destination}");
         }
 
+        var previousIdentity = update ? PayloadTree(destination) : null;
+        if (update && previousIdentity is null)
+        {
+            throw new InvalidOperationException("The installed compatibility payload has no verified identity; refusing a replacement it cannot validate.");
+        }
         journal.Transition = Transition(journal, action, "replace", "staging", source, destination, backup);
+        journal.Transition.PreviousIdentity = previousIdentity is null ? null : $"payload:{previousIdentity}";
         InstallJournal.Write(environment, journal);
         try
         {
@@ -288,10 +308,19 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             environment.MoveDirectory(staging, destination);
             journal.Transition.Phase = "activated";
             InstallJournal.Write(environment, journal);
+            ValidateBackendIdentity(destination, action.Identity);
+            if (update && !MatchesPrevious(backup, journal.Transition))
+            {
+                throw new InvalidOperationException("The previous-installation backup does not match the verified old payload; refusing to remove it.");
+            }
             WriteMarker();
             journal.Transition.Phase = "committed";
             InstallJournal.Write(environment, journal);
             TryDelete(backup);
+            if (!journal.CompletedActions.Contains(action.Id, StringComparer.Ordinal))
+            {
+                journal.CompletedActions.Add(action.Id);
+            }
             journal.Transition = null;
             InstallJournal.Write(environment, journal);
         }
@@ -330,11 +359,20 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             throw new InvalidOperationException("A previous uninstall backup is still present; recover the journal before uninstalling again.");
         }
         journal.Transition = Transition(journal, action, "uninstall", "staging", directory, directory, backup);
+        journal.Transition.PreviousIdentity = action.Identity;
         InstallJournal.Write(environment, journal);
         environment.MoveDirectory(directory, backup);
         journal.Transition.Phase = "backup_moved";
         InstallJournal.Write(environment, journal);
+        if (!MatchesIdentity(backup, action.Identity))
+        {
+            throw new InvalidOperationException("The uninstall backup identity does not match the authorized installation; refusing deletion.");
+        }
         environment.DeleteDirectory(backup);
+        if (!journal.CompletedActions.Contains(action.Id, StringComparer.Ordinal))
+        {
+            journal.CompletedActions.Add(action.Id);
+        }
         journal.Transition = null;
         InstallJournal.Write(environment, journal);
     }
@@ -346,35 +384,22 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         {
             return;
         }
-        var action = journal.AuthorizedActions.FirstOrDefault(record => record.Id == transition.ActionId);
-        if (action is null)
+        ValidateTransitionAgainstAction(journal, transition);
+        if (detector.Detect().ZapFast.Running)
         {
-            throw new InvalidOperationException("The transition does not reference an authorized action.");
+            throw new InvalidOperationException("ZapFast is running; refusing to recover a directory transition.");
         }
-        var destination = transition.Destination ?? throw new InvalidOperationException("Transition destination is missing.");
-        var staging = transition.Source is null ? null : destination + ".staging-" + journal.OperationId[..Math.Min(8, journal.OperationId.Length)];
+        var action = journal.AuthorizedActions.First(record => record.Id == transition.ActionId);
+        var destination = PathSafety.Canonical(transition.Destination!);
+        var staging = destination + ".staging-" + Suffix(journal);
         var backup = transition.Backup ?? throw new InvalidOperationException("Transition backup is missing.");
         PathSafety.EnsureProgramDirectory(environment, destination, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
         PathSafety.EnsureProgramDirectory(environment, backup, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
-        if (staging is not null)
-        {
-            PathSafety.EnsureProgramDirectory(environment, staging, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
-        }
+        PathSafety.EnsureProgramDirectory(environment, staging, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
 
         if (transition.Kind == "uninstall")
         {
-            if (environment.DirectoryExists(backup))
-            {
-                environment.DeleteDirectory(backup);
-                journal.Transition = null;
-                journal.CompletedActions.Add(action.Id);
-                InstallJournal.Write(environment, journal);
-                environment.Log("Completed the authorized interrupted uninstall transition.");
-                return;
-            }
-            journal.Transition = null;
-            InstallJournal.Write(environment, journal);
-            environment.Log("The uninstall had not moved the program directory yet; it will be retried.");
+            RecoverUninstall(journal, transition, action, destination, backup);
             return;
         }
         if (transition.Kind != "replace")
@@ -382,77 +407,352 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             throw new InvalidOperationException($"Unknown transition kind: {transition.Kind}");
         }
 
-        switch (transition.Phase)
+        var destinationExists = environment.DirectoryExists(destination);
+        var stagingExists = environment.DirectoryExists(staging);
+        var backupExists = environment.DirectoryExists(backup);
+        var destinationIsNew = destinationExists && MatchesIdentity(destination, action.Identity);
+        var destinationIsPrevious = destinationExists && MatchesPrevious(destination, transition);
+        var stagingIsNew = stagingExists && MatchesIdentity(staging, action.Identity);
+        var backupIsPrevious = backupExists && MatchesPrevious(backup, transition);
+
+        if (stagingExists && !stagingIsNew)
         {
-            case "failed":
-                if (environment.DirectoryExists(backup) && !environment.DirectoryExists(destination))
-                {
-                    environment.MoveDirectory(backup, destination);
-                }
-                if (staging is not null)
-                {
-                    TryDelete(staging);
-                }
+            if (transition.Phase == "staging")
+            {
+                TryDelete(staging);
                 journal.Transition = null;
                 InstallJournal.Write(environment, journal);
-                environment.Log("Cleared a failed replacement transition; the previous program directory is preserved.");
+                environment.Log("Discarded an incomplete staging directory; the previous installation was not changed.");
                 return;
-            case "staging":
-            case "staged":
-                if (environment.DirectoryExists(backup) && !environment.DirectoryExists(destination))
-                {
-                    environment.MoveDirectory(backup, destination);
-                }
-                if (staging is not null)
-                {
-                    TryDelete(staging);
-                }
-                journal.Transition = null;
-                InstallJournal.Write(environment, journal);
-                environment.Log("Discarded an incomplete staging directory; the previous program directory is preserved.");
-                return;
-            case "backup_moved":
-                if (staging is null || !environment.DirectoryExists(staging))
-                {
-                    if (!environment.DirectoryExists(destination) && environment.DirectoryExists(backup))
-                    {
-                        environment.MoveDirectory(backup, destination);
-                    }
-                    journal.Transition = null;
-                    InstallJournal.Write(environment, journal);
-                    throw new InvalidOperationException("The staged replacement is missing; the previous installation was restored.");
-                }
-                environment.MoveDirectory(staging, destination);
-                WriteMarker();
-                transition.Phase = "committed";
-                InstallJournal.Write(environment, journal);
-                TryDelete(backup);
-                journal.Transition = null;
-                journal.CompletedActions.Add(action.Id);
-                InstallJournal.Write(environment, journal);
-                environment.Log("Completed the authorized interrupted replacement transition.");
-                return;
-            case "activated":
-                WriteMarker();
-                transition.Phase = "committed";
-                InstallJournal.Write(environment, journal);
-                TryDelete(backup);
-                journal.Transition = null;
-                journal.CompletedActions.Add(action.Id);
-                InstallJournal.Write(environment, journal);
-                environment.Log("Committed the activated replacement and removed the preserved previous directory.");
-                return;
-            case "committed":
-            case "cleanup_pending":
-                TryDelete(backup);
-                journal.Transition = null;
-                journal.CompletedActions.Add(action.Id);
-                InstallJournal.Write(environment, journal);
-                environment.Log("Removed the preserved previous directory from the committed replacement.");
-                return;
-            default:
-                throw new InvalidOperationException($"Unknown replacement transition phase: {transition.Phase}");
+            }
+            throw new InvalidOperationException("The staged payload identity does not match the authorized action; refusing activation.");
         }
+        if (backupExists && !backupIsPrevious)
+        {
+            throw new InvalidOperationException("The previous-installation backup identity does not match the journal; refusing to delete it.");
+        }
+        if (destinationExists && !destinationIsNew && !destinationIsPrevious)
+        {
+            throw new InvalidOperationException("The destination matches neither the previous nor the staged payload; refusing recovery.");
+        }
+
+        // Activation completed before the journal phase update: the new
+        // directory is present and the verified previous directory is still in
+        // backup. Verify the new payload, then remove the old one.
+        if (destinationIsNew)
+        {
+            if (stagingExists)
+            {
+                throw new InvalidOperationException("Both the activated destination and a staging directory exist; refusing an ambiguous recovery.");
+            }
+            if (backupExists && !backupIsPrevious)
+            {
+                throw new InvalidOperationException("The backup does not match the previous installation; refusing deletion.");
+            }
+            if (!backupExists && transition.PreviousIdentity is not null
+                && transition.Phase is not ("activated" or "committed" or "cleanup_pending"))
+            {
+                throw new InvalidOperationException("The previous installation is missing before the replacement was committed; refusing to claim success.");
+            }
+            CompleteReplacement(journal, transition, action, destination, backup);
+            return;
+        }
+
+        // The previous installation is still active. A durable staged payload
+        // means the operation can continue; otherwise it is only a retry.
+        if (destinationIsPrevious)
+        {
+            if (backupExists)
+            {
+                throw new InvalidOperationException("The destination and its backup both contain the previous installation; refusing an ambiguous recovery.");
+            }
+            if (!stagingExists)
+            {
+                journal.Transition = null;
+                InstallJournal.Write(environment, journal);
+                environment.Log("No staged replacement was present; the previous installation is intact and the action will be retried.");
+                return;
+            }
+            environment.MoveDirectory(destination, backup);
+            transition.Phase = "backup_moved";
+            InstallJournal.Write(environment, journal);
+            environment.MoveDirectory(staging, destination);
+            transition.Phase = "activated";
+            InstallJournal.Write(environment, journal);
+            CompleteReplacement(journal, transition, action, destination, backup);
+            return;
+        }
+
+        if (stagingExists)
+        {
+            if (!backupExists && transition.PreviousIdentity is not null)
+            {
+                throw new InvalidOperationException("The previous installation is missing and no verified backup exists; refusing activation.");
+            }
+            environment.MoveDirectory(staging, destination);
+            transition.Phase = "activated";
+            InstallJournal.Write(environment, journal);
+            CompleteReplacement(journal, transition, action, destination, backup);
+            return;
+        }
+
+        if (backupExists)
+        {
+            environment.MoveDirectory(backup, destination);
+            journal.Transition = null;
+            InstallJournal.Write(environment, journal);
+            environment.Log("Restored the verified previous installation from its backup; the replacement did not complete.");
+            return;
+        }
+
+        if (transition.PreviousIdentity is null)
+        {
+            journal.Transition = null;
+            InstallJournal.Write(environment, journal);
+            environment.Log("No replacement files were present; the action will be retried.");
+            return;
+        }
+        throw new InvalidOperationException("The previous installation, backup and staged payload are all missing; refusing to claim restoration.");
+    }
+
+    private void RecoverUninstall(
+        InstallJournal.Record journal,
+        InstallJournal.TransitionRecord transition,
+        InstallJournal.ActionRecord action,
+        string destination,
+        string backup)
+    {
+        var destinationExists = environment.DirectoryExists(destination);
+        var backupExists = environment.DirectoryExists(backup);
+        if (destinationExists && backupExists)
+        {
+            throw new InvalidOperationException("Both the uninstall destination and its backup exist; refusing an ambiguous recovery.");
+        }
+        if (backupExists)
+        {
+            if (!MatchesIdentity(backup, action.Identity))
+            {
+                throw new InvalidOperationException("The uninstall backup does not match the authorized installation; refusing to delete it.");
+            }
+            environment.DeleteDirectory(backup);
+            CompleteTransition(journal, action.Id, "Completed the authorized interrupted uninstall transition.");
+            return;
+        }
+        if (destinationExists)
+        {
+            if (!MatchesIdentity(destination, action.Identity))
+            {
+                throw new InvalidOperationException("The installation does not match the authorized uninstall; refusing to delete it.");
+            }
+            transition.Phase = "staging";
+            journal.Transition = null;
+            InstallJournal.Write(environment, journal);
+            environment.Log("The uninstall had not moved the program directory yet; it will be retried.");
+            return;
+        }
+        CompleteTransition(journal, action.Id, "The authorized installation was already absent; marked the uninstall complete.");
+    }
+
+    private void CompleteReplacement(
+        InstallJournal.Record journal,
+        InstallJournal.TransitionRecord transition,
+        InstallJournal.ActionRecord action,
+        string destination,
+        string backup)
+    {
+        if (!MatchesIdentity(destination, action.Identity))
+        {
+            throw new InvalidOperationException("The activated payload identity does not match the authorized action; refusing to remove the previous installation.");
+        }
+        var backupExists = environment.DirectoryExists(backup);
+        if (backupExists && !MatchesPrevious(backup, transition))
+        {
+            throw new InvalidOperationException("The previous-installation backup does not match the journal; refusing deletion.");
+        }
+        WriteMarker();
+        transition.Phase = "committed";
+        InstallJournal.Write(environment, journal);
+        if (backupExists)
+        {
+            environment.DeleteDirectory(backup);
+        }
+        CompleteTransition(journal, action.Id, "Verified the replacement and removed the preserved previous installation.");
+    }
+
+    private void CompleteTransition(InstallJournal.Record journal, string actionId, string message)
+    {
+        if (!journal.CompletedActions.Contains(actionId, StringComparer.Ordinal))
+        {
+            journal.CompletedActions.Add(actionId);
+        }
+        journal.Transition = null;
+        InstallJournal.Write(environment, journal);
+        environment.Log(message);
+    }
+
+    private void ValidateTransitionAgainstAction(
+        InstallJournal.Record journal,
+        InstallJournal.TransitionRecord transition)
+    {
+        var action = journal.AuthorizedActions.FirstOrDefault(record => record.Id == transition.ActionId);
+        if (action is null)
+        {
+            throw new InvalidOperationException("The transition does not reference an authorized action.");
+        }
+        if (journal.CompletedActions.Contains(action.Id, StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException("The transition references an action that is already marked complete.");
+        }
+        if (!Enum.TryParse<PlanActionKind>(action.Kind, out var kind))
+        {
+            throw new InvalidOperationException($"The transition action is unknown: {action.Kind}");
+        }
+        var valid = transition.Kind switch
+        {
+            "replace" => kind is PlanActionKind.InstallZapFast or PlanActionKind.UpdateZapFast,
+            "uninstall" => kind == PlanActionKind.UninstallZapFast,
+            _ => false,
+        };
+        if (!valid)
+        {
+            throw new InvalidOperationException("The transition kind does not match its authorized action.");
+        }
+        if (!string.Equals(transition.Identity, action.Identity, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The transition identity does not match its authorized action.");
+        }
+        var destination = PathSafety.Canonical(transition.Destination ?? string.Empty);
+        var expectedDestination = PathSafety.Canonical(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData));
+        if (!StartupInventory.SamePath(destination, expectedDestination))
+        {
+            throw new InvalidOperationException("The transition destination is not the WhatBar program directory.");
+        }
+        var source = PathSafety.Canonical(transition.Source ?? string.Empty);
+        var target = PathSafety.Canonical(action.Target ?? string.Empty);
+        if (!StartupInventory.SamePath(source, target))
+        {
+            throw new InvalidOperationException("The transition source does not match its authorized action target.");
+        }
+        var expectedBackup = destination + (transition.Kind == "replace" ? ".previous-" : ".removed-") + Suffix(journal);
+        if (!StartupInventory.SamePath(transition.Backup ?? string.Empty, expectedBackup))
+        {
+            throw new InvalidOperationException("The transition backup path is not the authorized path.");
+        }
+        var allowedPhases = new[] { "staging", "staged", "backup_moved", "activated", "committed", "cleanup_pending", "failed" };
+        if (!allowedPhases.Contains(transition.Phase, StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException($"The transition phase is not recognized: {transition.Phase}");
+        }
+    }
+
+    private bool MatchesPrevious(string directory, InstallJournal.TransitionRecord transition)
+    {
+        if (!string.IsNullOrWhiteSpace(transition.PreviousIdentity))
+        {
+            return MatchesIdentity(directory, transition.PreviousIdentity);
+        }
+        return LooksLikeCompatibility(directory);
+    }
+
+    private bool MatchesIdentity(string directory, string? identity)
+    {
+        if (string.IsNullOrWhiteSpace(identity))
+        {
+            return false;
+        }
+        var separator = identity.IndexOf(':');
+        var expectedTree = separator >= 0 ? identity[(separator + 1)..] : identity;
+        if (expectedTree.Equals("unverified", StringComparison.OrdinalIgnoreCase))
+        {
+            return LooksLikeCompatibility(directory);
+        }
+        var actual = PayloadTree(directory);
+        return actual is not null && actual.Equals(expectedTree, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? PayloadTree(string directory)
+    {
+        if (!environment.DirectoryExists(directory))
+        {
+            return null;
+        }
+        var payload = PayloadIdentityValidator.TryRead(environment, directory, out _);
+        return payload?.TreeSha256;
+    }
+
+    private bool LooksLikeCompatibility(string directory) =>
+        environment.FileExists(Path.Combine(directory, "zapfast.exe"))
+        && environment.FileExists(Path.Combine(directory, InstallerPaths.CompatibilityMarkerName));
+
+    private static string Suffix(InstallJournal.Record journal) =>
+        journal.OperationId[..Math.Min(8, journal.OperationId.Length)];
+
+    private bool IsActionAlreadySatisfied(InstallJournal.Record journal, PlanAction action)
+    {
+        switch (action.Kind)
+        {
+            case PlanActionKind.InstallZapFast:
+            case PlanActionKind.UpdateZapFast:
+            {
+                var destination = PathSafety.Canonical(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData));
+                if (!environment.DirectoryExists(destination)
+                    || !environment.FileExists(InstallerPaths.CompatibilityMarker(environment.LocalAppData))
+                    || !MatchesIdentity(destination, action.Identity))
+                {
+                    return false;
+                }
+                var suffix = Suffix(journal);
+                if (environment.DirectoryExists(destination + ".staging-" + suffix)
+                    || environment.DirectoryExists(destination + ".previous-" + suffix))
+                {
+                    throw new InvalidOperationException("An authorized replacement directory remains without a journal transition; refusing to continue.");
+                }
+                return true;
+            }
+            case PlanActionKind.UninstallZapFast:
+            {
+                var destination = PathSafety.Canonical(action.Target ?? string.Empty);
+                var backup = destination + ".removed-" + Suffix(journal);
+                if (environment.DirectoryExists(destination))
+                {
+                    return false;
+                }
+                if (environment.DirectoryExists(backup))
+                {
+                    throw new InvalidOperationException("An uninstall backup remains without a journal transition; refusing to continue.");
+                }
+                return true;
+            }
+            case PlanActionKind.UninstallWhatBar:
+                return !detector.Detect().WhatBar.Installed;
+            case PlanActionKind.ReplaceOfficialZapFast:
+                return InstallerPaths.IsProductCode(action.Target)
+                    && environment.GetMsiProductInfo(action.Target!) is null;
+            case PlanActionKind.RemoveStartup:
+            case PlanActionKind.RemoveOfficialStartup:
+                return !StartupTargetExists(action);
+            default:
+                return false;
+        }
+    }
+
+    private bool StartupTargetExists(PlanAction action)
+    {
+        if (action.Target is null)
+        {
+            return false;
+        }
+        if (action.Target.StartsWith("run:", StringComparison.Ordinal))
+        {
+            var name = action.Target[4..];
+            return detector.Detect().RunEntries.Any(entry => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+        if (action.Target.StartsWith("shortcut:", StringComparison.Ordinal))
+        {
+            var path = action.Target[9..];
+            return detector.Detect().StartupShortcuts.Any(shortcut => shortcut.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        }
+        throw new InvalidOperationException($"Unknown startup target: {action.Target}");
     }
 
     private void Revalidate(PlanAction action, InstallRequest request)
