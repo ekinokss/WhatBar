@@ -100,9 +100,9 @@ public static class RecoveryPlanReader
                 error = "The recovery plan must name the credential-key backup.";
                 return false;
             }
-            if (keyHash is not null && !PayloadIdentityValidator.IsSha256(keyHash))
+            if (!PayloadIdentityValidator.IsSha256(keyHash))
             {
-                error = "The recovery plan has an invalid credential-key SHA-256.";
+                error = "The recovery plan must include the credential-key backup SHA-256.";
                 return false;
             }
 
