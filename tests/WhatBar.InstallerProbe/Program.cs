@@ -232,6 +232,10 @@ internal static class Program
         Check(!Has(plan, PlanActionKind.UninstallZapFast), "backend retained");
         Check(!Has(plan, PlanActionKind.RemoveStartup), "backend startup retained");
         Check(Has(plan, PlanActionKind.RetainStartup), "retention is explicit");
+        var executor = new InstallerExecutor(environment);
+        Check(executor.Execute(plan, Request(uninstall: true, uninstallWhatBar: true, apply: true)), "WhatBar-only uninstall applies");
+        Check(environment.UninstalledMsix.Contains(InstallerPaths.WhatBarPackageName), "WhatBar removed");
+        Check(environment.RunEntries.Any(entry => entry.Name == InstallerPaths.StartupValueName), "backend startup remains");
     }
 
     private static void BackendOnlyUninstall()
@@ -247,6 +251,10 @@ internal static class Program
         Check(!Has(plan, PlanActionKind.UninstallWhatBar), "WhatBar retained");
         Check(Has(plan, PlanActionKind.UninstallZapFast), "backend removed");
         Check(Has(plan, PlanActionKind.RemoveStartup), "backend startup removed");
+        var executor = new InstallerExecutor(environment);
+        Check(executor.Execute(plan, Request(uninstall: true, uninstallZapFast: true, apply: true)), "backend-only uninstall applies");
+        Check(environment.UninstalledMsix.Count == 0, "WhatBar MSIX retained");
+        Check(!environment.RunEntries.Any(entry => entry.Name == InstallerPaths.StartupValueName), "backend startup removed");
     }
 
     private static void InterruptedRequiresRecovery()
