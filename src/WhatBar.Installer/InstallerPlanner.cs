@@ -211,8 +211,8 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
     private void PlanZapFast(InstallRequest request, DetectedState state, List<PlanAction> actions, List<string> blockers)
     {
         var source = request.ZapFastSourceDirectory;
-        var compatibility = state.ZapFast.Compatibility.SingleOrDefault();
-        var official = state.ZapFast.Official.SingleOrDefault();
+        var compatibility = state.ZapFast.Compatibility.FirstOrDefault();
+        var official = state.ZapFast.Official.FirstOrDefault();
         var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
         var targetExists = environment.DirectoryExists(target) || environment.FileExists(target);
 
@@ -377,7 +377,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         var otherZapFastShortcuts = state.StartupShortcuts
             .Where(shortcut => StartupInventory.TargetsZapFast(shortcut) && !StartupInventory.IsOwned(shortcut, canonical))
             .ToList();
-        var official = state.ZapFast.Official.SingleOrDefault();
+        var official = state.ZapFast.Official.FirstOrDefault();
 
         if (request.NoStartup)
         {
@@ -495,8 +495,8 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             blockers.Add("The ZapFast installation is ambiguous or unverified; refusing an uninstall it cannot identify safely.");
         }
 
-        var compatibility = state.ZapFast.Compatibility.SingleOrDefault();
-        var official = state.ZapFast.Official.SingleOrDefault();
+        var compatibility = state.ZapFast.Compatibility.FirstOrDefault();
+        var official = state.ZapFast.Official.FirstOrDefault();
 
         if (removeWhatBar && state.WhatBar.Installed)
         {

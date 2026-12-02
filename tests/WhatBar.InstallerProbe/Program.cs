@@ -19,6 +19,7 @@ internal static class Program
         Run("wrong startup executable with correct flags blocks", WrongStartupExecutable);
         Run("a stale official startup entry blocks a second entry", StaleOfficialStartup);
         Run("official and compatible installations together are ambiguous", OfficialAndCompatible);
+        Run("multiple official installations are ambiguous", MultipleOfficial);
         Run("uninstall removes programs but preserves account data", UninstallPreservesData);
         Run("WhatBar-only uninstall retains backend startup", WhatBarOnlyUninstallRetainsBackend);
         Run("backend-only uninstall keeps WhatBar and removes backend startup", BackendOnlyUninstall);
@@ -195,6 +196,30 @@ internal static class Program
         var plan = new InstallerPlanner(environment).Plan(Request(replaceOfficial: true));
         Check(!plan.CanApply, "simultaneous installations block");
         Check(plan.Blockers.Any(blocker => blocker.Contains("both", StringComparison.OrdinalIgnoreCase)), "blocker explains ambiguity");
+    }
+
+    private static void MultipleOfficial()
+    {
+        var environment = Base();
+        TestFixtures.AddOfficialMsi(environment);
+        const string productCode = "{33333333-3333-3333-3333-333333333333}";
+        const string folder = @"C:\Users\Test\AppData\Local\Programs\ZapFastSecond";
+        var exe = Path.Combine(folder, "zapfast.exe");
+        environment.WriteAllText(exe, "synthetic second official");
+        environment.Versions[exe] = "0.21.2";
+        environment.UninstallEntries.Add(new UninstallEntry(
+            "ZapFast",
+            "0.21.2",
+            folder,
+            productCode,
+            $"msiexec.exe /x {productCode}",
+            "ZapFast",
+            WindowsInstaller: true,
+            Source: "HKLM\\Uninstall\\" + productCode));
+        environment.MsiProducts[productCode] = new MsiProductInfo("ZapFast", "ZapFast", "0.21.2", folder);
+        var plan = new InstallerPlanner(environment).Plan(Request(replaceOfficial: true));
+        Check(!plan.CanApply, "multiple official installations block");
+        Check(plan.Blockers.Any(blocker => blocker.Contains("Multiple official", StringComparison.OrdinalIgnoreCase)), "blocker names multiple official");
     }
 
     private static void UninstallPreservesData()
