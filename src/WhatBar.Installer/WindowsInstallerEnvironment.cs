@@ -1,13 +1,16 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using Microsoft.Win32;
 
 namespace WhatBar.Installer;
 
 /// <summary>
-/// The real Windows implementation. It is only used by the command-line
-/// entry point; contract tests use an in-memory environment.
+/// The real Windows implementation. It reads machine inventory but every
+/// program-file mutation goes through <see cref="InstallerFileSystem"/>.
 /// </summary>
 public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
 {
@@ -16,9 +19,25 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
         PropertyNameCaseInsensitive = true,
     };
 
+    private readonly InstallerFileSystem fileSystem = new();
+
     public string LocalAppData { get; } = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     public string RoamingAppData { get; } = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
     public string StartupFolder { get; } = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+    public string CommonStartupFolder { get; } = Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup);
+
+    public bool FileExists(string path) => fileSystem.FileExists(path);
+    public bool DirectoryExists(string path) => fileSystem.DirectoryExists(path);
+    public string? ReadAllText(string path) => fileSystem.ReadAllText(path);
+    public void WriteAllText(string path, string text) => fileSystem.WriteAllText(path, text);
+    public IReadOnlyList<string> EnumerateFiles(string path, bool recursive) => fileSystem.EnumerateFiles(path, recursive);
+    public string? GetFileSha256(string path) => fileSystem.GetFileSha256(path);
+    public long? GetFileSize(string path) => fileSystem.GetFileSize(path);
+    public void CreateDirectory(string path) => fileSystem.CreateDirectory(path);
+    public void CopyDirectory(string source, string destination) => fileSystem.CopyDirectory(source, destination);
+    public void MoveDirectory(string source, string destination) => fileSystem.MoveDirectory(source, destination);
+    public void DeleteDirectory(string path) => fileSystem.DeleteDirectory(path);
+    public bool IsReparsePoint(string path) => fileSystem.IsReparsePoint(path);
 
     public IReadOnlyList<PackageInfo> GetPackages()
     {
@@ -42,7 +61,7 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
             }
             @($items) | ConvertTo-Json -Compress -Depth 3
             """;
-        var output = Run("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote(script), out _);
+        var output = Run("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote(script));
         if (string.IsNullOrWhiteSpace(output))
         {
             return [];
@@ -98,13 +117,17 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
     public IReadOnlyList<UninstallEntry> GetUninstallEntries()
     {
         var result = new List<UninstallEntry>();
-        foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        foreach (var (root, rootName) in new[]
+                 {
+                     (Registry.CurrentUser, "HKCU"),
+                     (Registry.LocalMachine, "HKLM"),
+                 })
         {
             foreach (var path in new[]
-            {
-                @"Software\Microsoft\Windows\CurrentVersion\Uninstall",
-                @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-            })
+                     {
+                         @"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+                         @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+                     })
             {
                 using var key = root.OpenSubKey(path);
                 if (key is null) continue;
@@ -113,12 +136,20 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
                     using var entry = key.OpenSubKey(name);
                     var display = entry?.GetValue("DisplayName") as string;
                     if (string.IsNullOrWhiteSpace(display)) continue;
+                    var productCode = entry?.GetValue("ProductCode") as string
+                        ?? (name.StartsWith('{') ? name : null);
+                    var windowsInstallerValue = entry?.GetValue("WindowsInstaller");
+                    var windowsInstaller = windowsInstallerValue is int value && value == 1
+                        || windowsInstallerValue is string text && text == "1";
                     result.Add(new UninstallEntry(
                         display,
                         entry?.GetValue("DisplayVersion") as string ?? string.Empty,
                         entry?.GetValue("InstallLocation") as string,
-                        entry?.GetValue("ProductCode") as string ?? (name.StartsWith('{') ? name : null),
-                        entry?.GetValue("UninstallString") as string));
+                        productCode,
+                        entry?.GetValue("UninstallString") as string,
+                        entry?.GetValue("Publisher") as string,
+                        windowsInstaller,
+                        $"{rootName}\\{path}\\{name}"));
                 }
             }
         }
@@ -128,14 +159,33 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
     public IReadOnlyList<StartupEntry> GetRunEntries()
     {
         var result = new List<StartupEntry>();
-        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-        if (key is null) return result;
-        foreach (var name in key.GetValueNames())
+        foreach (var (root, rootName) in new[]
+                 {
+                     (Registry.CurrentUser, "HKCU Run"),
+                     (Registry.LocalMachine, "HKLM Run"),
+                     (Registry.LocalMachine, "HKLM Run (WOW)"),
+                 })
         {
-            var command = key.GetValue(name) as string;
-            if (string.IsNullOrWhiteSpace(command)) continue;
-            var (target, arguments) = CommandLine.Split(command);
-            result.Add(new StartupEntry("Run", name, command, target, arguments));
+            var path = rootName == "HKLM Run (WOW)"
+                ? @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"
+                : @"Software\Microsoft\Windows\CurrentVersion\Run";
+            try
+            {
+                using var key = root.OpenSubKey(path);
+                if (key is null) continue;
+                foreach (var name in key.GetValueNames())
+                {
+                    var command = key.GetValue(name) as string;
+                    if (string.IsNullOrWhiteSpace(command)) continue;
+                    var (target, arguments) = CommandLine.Split(command);
+                    result.Add(new StartupEntry(rootName, name, command, target, arguments));
+                }
+            }
+            catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException)
+            {
+                // An unreadable hive cannot be treated as empty for deletion
+                // decisions, but it does not prevent listing the readable ones.
+            }
         }
         return result;
     }
@@ -143,91 +193,102 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
     public IReadOnlyList<StartupShortcut> GetStartupShortcuts()
     {
         var result = new List<StartupShortcut>();
-        if (!Directory.Exists(StartupFolder)) return result;
-        var shellType = Type.GetTypeFromProgID("WScript.Shell");
-        object? shell = shellType is null ? null : Activator.CreateInstance(shellType);
-        foreach (var path in Directory.EnumerateFiles(StartupFolder, "*.lnk"))
+        foreach (var folder in new[] { StartupFolder, CommonStartupFolder }
+                     .Where(folder => !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)))
         {
-            string? target = null;
-            string? arguments = null;
-            try
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            object? shell = shellType is null ? null : Activator.CreateInstance(shellType);
+            foreach (var path in Directory.EnumerateFiles(folder, "*.lnk"))
             {
-                var shortcut = shell?.GetType().InvokeMember(
-                    "CreateShortcut",
-                    System.Reflection.BindingFlags.InvokeMethod,
-                    binder: null,
-                    target: shell,
-                    args: [path]);
-                target = shortcut?.GetType().InvokeMember(
-                    "TargetPath",
-                    System.Reflection.BindingFlags.GetProperty,
-                    binder: null,
-                    target: shortcut,
-                    args: null) as string;
-                arguments = shortcut?.GetType().InvokeMember(
-                    "Arguments",
-                    System.Reflection.BindingFlags.GetProperty,
-                    binder: null,
-                    target: shortcut,
-                    args: null) as string;
+                string? target = null;
+                string? arguments = null;
+                try
+                {
+                    var shortcut = shell?.GetType().InvokeMember(
+                        "CreateShortcut",
+                        System.Reflection.BindingFlags.InvokeMethod,
+                        binder: null,
+                        target: shell,
+                        args: [path]);
+                    target = shortcut?.GetType().InvokeMember(
+                        "TargetPath",
+                        System.Reflection.BindingFlags.GetProperty,
+                        binder: null,
+                        target: shortcut,
+                        args: null) as string;
+                    arguments = shortcut?.GetType().InvokeMember(
+                        "Arguments",
+                        System.Reflection.BindingFlags.GetProperty,
+                        binder: null,
+                        target: shortcut,
+                        args: null) as string;
+                }
+                catch
+                {
+                    // An unreadable shortcut is still listed; its name can block
+                    // a duplicate rather than being silently ignored.
+                }
+                result.Add(new StartupShortcut(Path.GetFileNameWithoutExtension(path), path, target, arguments));
             }
-            catch
-            {
-                // An unreadable shortcut is still listed; its name can block a
-                // duplicate rather than being silently ignored.
-            }
-            result.Add(new StartupShortcut(Path.GetFileNameWithoutExtension(path), path, target, arguments));
         }
         return result;
     }
 
-    public bool FileExists(string path) => File.Exists(path);
-
-    public string? ReadAllText(string path)
+    public MsiProductInfo? GetMsiProductInfo(string productCode)
     {
-        try { return File.Exists(path) ? File.ReadAllText(path) : null; }
-        catch { return null; }
+        if (string.IsNullOrWhiteSpace(productCode) || !productCode.StartsWith('{'))
+        {
+            return null;
+        }
+        var name = GetMsiProperty(productCode, "ProductName");
+        var publisher = GetMsiProperty(productCode, "Publisher");
+        var version = GetMsiProperty(productCode, "VersionString");
+        var location = GetMsiProperty(productCode, "InstallLocation");
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(version))
+        {
+            return null;
+        }
+        return new MsiProductInfo(name, publisher ?? string.Empty, version, location ?? string.Empty);
     }
 
-    public void WriteAllText(string path, string text)
+    public MsixIdentity? GetMsixIdentity(string path)
     {
-        var parent = Path.GetDirectoryName(path);
-        if (!string.IsNullOrWhiteSpace(parent)) Directory.CreateDirectory(parent);
-        File.WriteAllText(path, text, new UTF8Encoding(false));
-    }
-
-    public void CopyDirectory(string source, string destination)
-    {
-        if (!Directory.Exists(source)) throw new DirectoryNotFoundException(source);
-        var staging = destination + ".new-" + Guid.NewGuid().ToString("N");
         try
         {
-            CopyTree(source, staging);
-            if (Directory.Exists(destination)) Directory.Delete(destination, recursive: true);
-            Directory.Move(staging, destination);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+            using var archive = ZipFile.OpenRead(path);
+            var entry = archive.GetEntry("AppxManifest.xml");
+            if (entry is null)
+            {
+                return null;
+            }
+            using var stream = entry.Open();
+            var document = XDocument.Load(stream);
+            var identity = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Identity");
+            if (identity is null)
+            {
+                return null;
+            }
+            return new MsixIdentity(
+                identity.Attribute("Name")?.Value ?? string.Empty,
+                identity.Attribute("Publisher")?.Value ?? string.Empty,
+                identity.Attribute("Version")?.Value ?? string.Empty,
+                identity.Attribute("ProcessorArchitecture")?.Value ?? string.Empty);
         }
-        finally
+        catch (Exception error) when (error is IOException or InvalidDataException or System.Xml.XmlException)
         {
-            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            return null;
         }
-    }
-
-    public void DeleteDirectory(string path)
-    {
-        if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
-    }
-
-    public string? GetFileVersion(string path)
-    {
-        try { return FileVersionInfo.GetVersionInfo(path).FileVersion; }
-        catch { return null; }
     }
 
     public void InstallMsix(string path) =>
         RunChecked("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote($"Add-AppxPackage -Path '{Escape(path)}' -ErrorAction Stop"));
 
     public void UninstallMsix(string packageName) =>
-        RunChecked("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote($"Get-AppxPackage -Name '{Escape(packageName)}' | Remove-AppxPackage -ErrorAction Stop"));
+        RunChecked("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote($"$pkg = Get-AppxPackage -Name '{Escape(packageName)}'; if ($pkg) {{ $pkg | Remove-AppxPackage -ErrorAction Stop }}"));
 
     public void UninstallMsi(string productCode)
     {
@@ -253,11 +314,11 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
 
     public void DeleteStartupShortcut(string path)
     {
-        var full = Path.GetFullPath(path);
-        var startup = Path.GetFullPath(StartupFolder);
-        if (!full.StartsWith(startup, StringComparison.OrdinalIgnoreCase))
+        var full = PathSafety.Canonical(path);
+        var startup = PathSafety.Canonical(StartupFolder);
+        if (!PathSafety.IsUnderOrEqual(full, startup))
         {
-            throw new InvalidOperationException("Refusing to delete a shortcut outside the Startup folder");
+            throw new InvalidOperationException("Refusing to delete a shortcut outside the current user's Startup folder");
         }
         if (File.Exists(full)) File.Delete(full);
     }
@@ -288,6 +349,21 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
         if (File.Exists(path)) File.Delete(path);
     }
 
+    public IDisposable AcquireInstallerLock()
+    {
+        var path = InstallerPaths.LockPath(LocalAppData);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try
+        {
+            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException error)
+        {
+            throw new InstallerLockUnavailableException(
+                $"Another installer instance holds the per-user lock: {error.Message}");
+        }
+    }
+
     public void Log(string message)
     {
         Console.WriteLine(message);
@@ -303,29 +379,42 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
         }
     }
 
-    private static void CopyTree(string source, string destination)
+    public string? GetFileVersion(string path)
     {
-        Directory.CreateDirectory(destination);
-        foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+        try { return FileVersionInfo.GetVersionInfo(path).FileVersion; }
+        catch (Exception error) when (error is IOException or ArgumentException)
         {
-            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
-        }
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target, overwrite: true);
+            return null;
         }
     }
+
+    private static string? GetMsiProperty(string productCode, string property)
+    {
+        var size = 1024;
+        var buffer = new StringBuilder(size);
+        var result = MsiGetProductInfo(productCode, property, buffer, ref size);
+        if (result == 234 && size > 0)
+        {
+            buffer = new StringBuilder(size);
+            result = MsiGetProductInfo(productCode, property, buffer, ref size);
+        }
+        return result == 0 ? buffer.ToString() : null;
+    }
+
+    [DllImport("msi.dll", EntryPoint = "MsiGetProductInfoW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint MsiGetProductInfo(
+        string productCode,
+        string property,
+        StringBuilder value,
+        ref int length);
 
     private static string Escape(string text) => text.Replace("'", "''");
 
     private static string Quote(string text) => "\"" + text.Replace("\"", "\\\"") + "\"";
 
-    private static string Run(string fileName, string arguments, out int exit)
+    private static string Run(string fileName, string arguments)
     {
-        var (code, output) = RunProcess(fileName, arguments);
-        exit = code;
+        var (_, output) = RunProcess(fileName, arguments);
         return output;
     }
 

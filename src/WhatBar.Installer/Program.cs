@@ -18,6 +18,9 @@ var request = new InstallRequest
 {
     WhatBarMsixPath = options.WhatBarMsix,
     ZapFastSourceDirectory = options.ZapFastDirectory,
+    ExpectedZapFastVersion = options.ZapFastVersion,
+    ExpectedMsixPublisher = options.ExpectedMsixPublisher,
+    RecoveryPlanPath = options.RecoveryPlan,
     Apply = options.Apply,
     ReplaceOfficial = options.ReplaceOfficial,
     NoStartup = options.NoStartup,
@@ -62,27 +65,38 @@ static void PrintStatus(IInstallerEnvironment environment)
     var state = new InstallationDetector(environment).Detect();
     Console.WriteLine($"WidBar: {(state.WidBar.Installed ? state.WidBar.Version?.ToString() ?? "installed" : "not installed")}{(state.WidBar.PackageName is null ? string.Empty : $" ({state.WidBar.PackageName})")}");
     Console.WriteLine($"WhatBar: {(state.WhatBar.Installed ? state.WhatBar.Version?.ToString() ?? "installed" : "not installed")}");
-    Console.WriteLine($"ZapFast: {state.ZapFast.Kind} {state.ZapFast.Version?.ToString()}");
-    if (!string.IsNullOrWhiteSpace(state.ZapFast.ExecutablePath))
+    Console.WriteLine($"ZapFast installations: {state.ZapFast.InstalledCount}");
+    foreach (var installation in state.ZapFast.Official
+                 .Concat(state.ZapFast.Compatibility)
+                 .Concat(state.ZapFast.Portable)
+                 .Concat(state.ZapFast.Unverified))
     {
-        Console.WriteLine($"  executable: {state.ZapFast.ExecutablePath}");
-    }
-    if (!string.IsNullOrWhiteSpace(state.ZapFast.PortableExecutablePath))
-    {
-        Console.WriteLine($"  separate portable copy: {state.ZapFast.PortableExecutablePath}");
+        Console.WriteLine($"  [{installation.Kind}] {installation.Version?.ToString() ?? "unknown"} {installation.ExecutablePath}");
+        if (!string.IsNullOrWhiteSpace(installation.ProductCode))
+        {
+            Console.WriteLine($"    product code: {installation.ProductCode}");
+        }
+        if (!string.IsNullOrWhiteSpace(installation.PayloadTreeHash))
+        {
+            Console.WriteLine($"    payload tree: {installation.PayloadTreeHash}");
+        }
     }
     Console.WriteLine($"ZapFast running: {state.ZapFast.Running}");
-    foreach (var entry in state.RunEntries.Where(StartupInventory.IsZapFastCommand))
+    foreach (var profile in state.ProfileDirectories)
+    {
+        Console.WriteLine($"Existing profile: {profile}");
+    }
+    foreach (var entry in state.RunEntries.Where(StartupInventory.TargetsZapFast))
     {
         Console.WriteLine($"Startup [{entry.Source}] {entry.Name} = {entry.Command}");
     }
-    foreach (var shortcut in state.StartupShortcuts.Where(StartupInventory.IsZapFastShortcut))
+    foreach (var shortcut in state.StartupShortcuts.Where(StartupInventory.TargetsZapFast))
     {
         Console.WriteLine($"Startup [shortcut] {shortcut.Name} -> {shortcut.TargetPath} {shortcut.Arguments}");
     }
     if (state.Journal is not null)
     {
-        Console.WriteLine($"Installer journal: {state.Journal.Status} ({state.Journal.StartedUtc})");
+        Console.WriteLine($"Installer journal: schema {state.Journal.Schema}, {state.Journal.Status}, operation {state.Journal.Operation} ({state.Journal.OperationId}), resumable {state.Journal.CanResume}");
     }
 }
 
@@ -99,15 +113,23 @@ static void PrintHelp()
           WhatBar.Installer recover --resume|--clear [--apply]
 
         Options:
-          --whatbar-msix PATH   Signed WhatBar MSIX to install or update
-          --zapfast-dir PATH    Compatible ZapFast program directory
-          --replace-official    Explicitly replace an existing official ZapFast
-          --no-startup          Do not create a WhatBar startup entry
-          --apply               Execute the plan; without it only prints actions
-          --help                This help
+          --whatbar-msix PATH          WhatBar MSIX to install or update; its
+                                       identity and publisher are validated
+          --expected-publisher TEXT    Expected MSIX publisher
+                                       (default: CN=WhatBar-Dev)
+          --zapfast-dir PATH           Compatible ZapFast program directory
+          --zapfast-version VERSION    Expected compatible backend version
+          --recovery-plan PATH         Verified archive/key backup plan required
+                                       before changing an existing profile
+          --replace-official           Explicitly replace an existing official
+                                       ZapFast with the compatible backend
+          --no-startup                 Do not create a WhatBar startup entry
+          --apply                      Execute the plan; without it only prints
+          --help                       This help
 
-        The installer never starts ZapFast and never deletes, moves or restores
-        an account, session, archive or settings database.
+        The installer never starts ZapFast, never force-closes a running client,
+        never exports credentials and never deletes, moves or restores an
+        account, session, archive or settings database.
         """);
 }
 
@@ -124,6 +146,9 @@ internal sealed record CommandOptions
     public bool RecoverClear { get; private init; }
     public string? WhatBarMsix { get; private init; }
     public string? ZapFastDirectory { get; private init; }
+    public string? ZapFastVersion { get; private init; }
+    public string? ExpectedMsixPublisher { get; private init; } = "CN=WhatBar-Dev";
+    public string? RecoveryPlan { get; private init; }
 
     public static CommandOptions Parse(string[] args)
     {
@@ -163,6 +188,15 @@ internal sealed record CommandOptions
                     break;
                 case "--zapfast-dir":
                     options = options with { ZapFastDirectory = Next(args, ref index, argument) };
+                    break;
+                case "--zapfast-version":
+                    options = options with { ZapFastVersion = Next(args, ref index, argument) };
+                    break;
+                case "--expected-publisher":
+                    options = options with { ExpectedMsixPublisher = Next(args, ref index, argument) };
+                    break;
+                case "--recovery-plan":
+                    options = options with { RecoveryPlan = Next(args, ref index, argument) };
                     break;
                 default:
                     if (argument.StartsWith('-')) throw new ArgumentException($"Unknown option: {argument}");

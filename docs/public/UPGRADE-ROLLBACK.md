@@ -68,6 +68,16 @@ The installer exposes `PreserveData` and uninstall actions that leave account,
 session, archive and settings directories untouched. It does not copy or
 restore them automatically.
 
+The installer enforces this plan as an execution precondition whenever an
+existing profile is detected and the backend is being installed, replaced or
+upgraded. `--recovery-plan` points to a schema-1 JSON plan that names every
+detected profile, the archive backup and the credential-key backup. Both backup
+files must exist outside the profile and program folder, and their declared
+SHA-256 values must match. The installer revalidates the plan before execution
+and before resume; it never exports credentials into plaintext files and never
+restores account data automatically. The plan proves the operator's independent
+backup exists, not that the backup can be decrypted on every future build.
+
 ## Remaining test
 
 A disposable interactive Windows VM should create a synthetic v0.21.1 profile

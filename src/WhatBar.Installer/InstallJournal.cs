@@ -4,12 +4,15 @@ using System.Text.Json.Serialization;
 namespace WhatBar.Installer;
 
 /// <summary>
-/// A small, atomic installation journal. It is written before the first
-/// mutation and updated after every completed action, so an interrupted run is
-/// detectable on the next start.
+/// Versioned installation journal. Schema 2 records the operation identity,
+/// authorized actions, component identities and the exact directory
+/// transition in progress. A journal is written before the first mutation and
+/// updated after every completed transition.
 /// </summary>
 public static class InstallJournal
 {
+    public const int CurrentSchema = 2;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -17,13 +20,67 @@ public static class InstallJournal
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    public sealed class ActionRecord
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Kind { get; set; } = string.Empty;
+        public string? Target { get; set; }
+        public string? Identity { get; set; }
+        public string Description { get; set; } = string.Empty;
+    }
+
+    public sealed class TransitionRecord
+    {
+        public string Kind { get; set; } = string.Empty;
+        public string Phase { get; set; } = string.Empty;
+        public string ActionId { get; set; } = string.Empty;
+        public string? Source { get; set; }
+        public string? Destination { get; set; }
+        public string? Backup { get; set; }
+        public string? Identity { get; set; }
+    }
+
+    public sealed class ComponentRecord
+    {
+        public string? MsixName { get; set; }
+        public string? MsixPublisher { get; set; }
+        public string? MsixVersion { get; set; }
+        public string? MsixSha256 { get; set; }
+        public string? PayloadVersion { get; set; }
+        public string? PayloadTreeSha256 { get; set; }
+        public string? PayloadManifestSha256 { get; set; }
+        public string? OfficialProductCode { get; set; }
+        public string? StartupCommand { get; set; }
+        public string? RecoveryPlanPath { get; set; }
+        public string? RecoveryPlanArchiveSha256 { get; set; }
+        public string? RecoveryPlanKeySha256 { get; set; }
+    }
+
     public sealed class Record
     {
-        public int Schema { get; set; } = 1;
+        public int Schema { get; set; } = CurrentSchema;
+        public string OperationId { get; set; } = Guid.NewGuid().ToString("N");
+        public string Operation { get; set; } = "unknown";
         public string Status { get; set; } = "in_progress";
         public string StartedUtc { get; set; } = DateTimeOffset.UtcNow.ToString("O");
+        public string UpdatedUtc { get; set; } = DateTimeOffset.UtcNow.ToString("O");
+        public string PlanFingerprint { get; set; } = string.Empty;
+        public List<ActionRecord> AuthorizedActions { get; set; } = [];
         public List<string> CompletedActions { get; set; } = [];
-        public List<string> RemainingActions { get; set; } = [];
+        public TransitionRecord? Transition { get; set; }
+        public ComponentRecord Components { get; set; } = new();
+
+        [JsonIgnore]
+        public bool Unsupported { get; set; }
+
+        [JsonIgnore]
+        public bool Corrupt { get; set; }
+
+        [JsonIgnore]
+        public bool CanResume => !Unsupported && !Corrupt && Schema == CurrentSchema
+            && !string.IsNullOrWhiteSpace(OperationId)
+            && !string.IsNullOrWhiteSpace(Operation)
+            && Operation != "unknown";
     }
 
     public static Record? Read(IInstallerEnvironment environment)
@@ -35,13 +92,32 @@ public static class InstallJournal
         }
         try
         {
-            return JsonSerializer.Deserialize<Record>(text, JsonOptions);
+            using var document = JsonDocument.Parse(text);
+            var root = document.RootElement;
+            var schema = root.TryGetProperty("schema", out var schemaElement) && schemaElement.TryGetInt32(out var value)
+                ? value
+                : 0;
+            if (schema != CurrentSchema)
+            {
+                return new Record
+                {
+                    Schema = schema,
+                    Status = "failed",
+                    Operation = "unknown",
+                    Unsupported = true,
+                };
+            }
+            var record = JsonSerializer.Deserialize<Record>(text, JsonOptions);
+            if (record is null)
+            {
+                return CorruptRecord();
+            }
+            record.Schema = schema;
+            return record;
         }
         catch (JsonException)
         {
-            // A corrupt journal is still an interrupted installation; the
-            // caller must recover explicitly rather than assume a clean state.
-            return new Record { Status = "failed", RemainingActions = ["journal is unreadable"] };
+            return CorruptRecord();
         }
     }
 
@@ -50,12 +126,31 @@ public static class InstallJournal
         var record = Read(environment);
         return record is null
             ? null
-            : new JournalState(record.Status, record.StartedUtc, record.CompletedActions);
+            : new JournalState(
+                record.Schema,
+                record.Status,
+                record.StartedUtc,
+                record.OperationId,
+                record.Operation,
+                record.CompletedActions,
+                record.Unsupported,
+                record.Corrupt,
+                record.CanResume);
     }
 
     public static void Write(IInstallerEnvironment environment, Record record)
     {
-        var json = JsonSerializer.Serialize(record, JsonOptions);
-        environment.WriteJournal(json);
+        record.UpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
+        environment.WriteJournal(JsonSerializer.Serialize(record, JsonOptions));
     }
+
+    private static Record CorruptRecord() => new()
+    {
+        Schema = CurrentSchema,
+        Status = "failed",
+        Operation = "corrupt",
+        Corrupt = true,
+        AuthorizedActions = [],
+        CompletedActions = [],
+    };
 }
