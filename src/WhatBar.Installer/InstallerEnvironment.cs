@@ -88,6 +88,12 @@ public static class InstallerPaths
     public static string LogPath(string localAppData) =>
         Path.Combine(InstallerStateDirectory(localAppData), "logs", "installer.log");
 
+    public static bool IsProductCode(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && value.StartsWith('{')
+        && value.EndsWith('}')
+        && Guid.TryParse(value, out _);
+
     /// <summary>
     /// Account and session locations that no installer action may delete.
     /// The exact ZapFast ProjectDirs paths are resolved from the profile; the

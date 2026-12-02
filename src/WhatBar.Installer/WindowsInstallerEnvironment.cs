@@ -292,7 +292,7 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
 
     public void UninstallMsi(string productCode)
     {
-        if (!productCode.StartsWith('{')) throw new ArgumentException("A Windows Installer product code is required", nameof(productCode));
+        if (!InstallerPaths.IsProductCode(productCode)) throw new ArgumentException("A Windows Installer product code is required", nameof(productCode));
         var (exit, output) = RunProcess("msiexec.exe", $"/x {productCode} /qn /norestart");
         if (exit is not (0 or 1605 or 3010))
         {

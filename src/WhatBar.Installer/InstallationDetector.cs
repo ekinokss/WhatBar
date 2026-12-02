@@ -74,8 +74,7 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
         foreach (var entry in environment.GetUninstallEntries()
                      .Where(entry => LooksLikeZapFast(entry.DisplayName)))
         {
-            if (!entry.WindowsInstaller || string.IsNullOrWhiteSpace(entry.ProductCode)
-                || !entry.ProductCode.StartsWith('{'))
+            if (!entry.WindowsInstaller || !InstallerPaths.IsProductCode(entry.ProductCode))
             {
                 unverified.Add(new ZapFastInstallation(
                     ZapFastKind.UnverifiedMsi,
@@ -88,7 +87,7 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
                     Identity: $"unverified:{entry.Source}:{entry.DisplayName}"));
                 continue;
             }
-            var info = environment.GetMsiProductInfo(entry.ProductCode);
+            var info = environment.GetMsiProductInfo(entry.ProductCode!);
             var folder = TryCanonical(entry.InstallLocation)
                 ?? TryCanonical(info?.InstallLocation)
                 ?? TryInstallFolderFromRunning(runningPaths);
@@ -254,6 +253,10 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
     private static string? TryCanonical(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+        if (!Path.IsPathRooted(path))
         {
             return null;
         }

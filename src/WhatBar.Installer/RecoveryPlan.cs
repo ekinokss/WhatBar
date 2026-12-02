@@ -175,6 +175,11 @@ public static class RecoveryPlanReader
             error = "The recovery plan has an unexpected JSON shape.";
             return false;
         }
+        catch (Exception failure) when (failure is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = "The recovery plan contains an invalid path.";
+            return false;
+        }
     }
 
     private static string? GetString(JsonElement root, string name) =>

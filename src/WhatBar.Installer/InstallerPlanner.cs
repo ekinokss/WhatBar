@@ -214,7 +214,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         var compatibility = state.ZapFast.Compatibility.SingleOrDefault();
         var official = state.ZapFast.Official.SingleOrDefault();
         var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
-        var targetExists = environment.DirectoryExists(target);
+        var targetExists = environment.DirectoryExists(target) || environment.FileExists(target);
 
         if (state.ZapFast.Portable.Count > 0 || state.ZapFast.Unverified.Count > 0)
         {
@@ -264,7 +264,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                 blockers.Add("An official ZapFast installation was found. Review the explicit replacement plan and pass --replace-official only after accepting that the official program files will be removed (account data is preserved).");
                 return;
             }
-            if (string.IsNullOrWhiteSpace(ProductCodeOf(official)))
+            if (!InstallerPaths.IsProductCode(ProductCodeOf(official)))
             {
                 blockers.Add("The official ZapFast product code could not be proven; refusing an uninstall it cannot identify.");
                 return;
