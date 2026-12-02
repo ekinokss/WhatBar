@@ -49,7 +49,15 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             {
                 return Resume(plan, request);
             }
-            return Apply(plan, request);
+            try
+            {
+                return Apply(plan, request);
+            }
+            catch (Exception error)
+            {
+                environment.Log("Installer failed before the journaled operation could start: " + error.Message);
+                return false;
+            }
         }
     }
 
@@ -681,6 +689,10 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
 
     private void ValidateOfficial(string productCode, string? identity)
     {
+        if (!InstallerPaths.IsProductCode(productCode))
+        {
+            throw new InvalidOperationException("The official MSI product code is not a valid product identifier.");
+        }
         var info = environment.GetMsiProductInfo(productCode);
         if (info is null)
         {
