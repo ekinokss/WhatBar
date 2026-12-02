@@ -38,6 +38,7 @@ public static class InstallJournal
         public string? Destination { get; set; }
         public string? Backup { get; set; }
         public string? Identity { get; set; }
+        public string? PreviousIdentity { get; set; }
     }
 
     public sealed class ComponentRecord
