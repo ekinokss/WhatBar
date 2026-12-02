@@ -1,0 +1,636 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:871f1cd6-c9ec-50dd-ad9f-e311ba4b5a19",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T20:43:29.989817Z",
+    "tools": [
+      {
+        "vendor": "Microsoft",
+        "name": ".NET SDK",
+        "version": "9.0.320"
+      },
+      {
+        "vendor": "Microsoft",
+        "name": "MSBuild",
+        "version": "17.14.60"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:generic/WhatBar.Widget@0.1.0",
+      "name": "WhatBar.Widget",
+      "version": "0.1.0",
+      "purl": "pkg:generic/WhatBar.Widget@0.1.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ekinokss/WhatBar"
+        }
+      ],
+      "properties": [
+        {
+          "name": "whatbar:msix-sha256",
+          "value": "6C4ACE44C41D8ABECEE992EAE78F86C240EF19C08EF7E0653ED31CC3AE6F6353"
+        },
+        {
+          "name": "whatbar:msix-size",
+          "value": "62911549"
+        },
+        {
+          "name": "whatbar:unpacked-size",
+          "value": "158268112"
+        },
+        {
+          "name": "whatbar:file-count",
+          "value": "289"
+        },
+        {
+          "name": "whatbar:package-identity",
+          "value": "WhatBar.Widget"
+        },
+        {
+          "name": "whatbar:publisher",
+          "value": "CN=WhatBar-Dev (development identity)"
+        },
+        {
+          "name": "whatbar:target",
+          "value": "x64; net8.0-windows10.0.19041; self-contained .NET 8.0.33"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.Web.WebView2@1.0.3719.77",
+      "name": "Microsoft.Web.WebView2",
+      "version": "1.0.3719.77",
+      "purl": "pkg:nuget/Microsoft.Web.WebView2@1.0.3719.77",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "B7EB9CC8AC39353C0C8EC52B0C5E91F4B938D25A5C2900F5FC7832185C65E3DB5D03887D74A96C8FA15818498346914D7E74E910DB93CA931C75BAE592A05D0C"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.web.webview2/1.0.3719.77"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.Windows.AI.MachineLearning@2.4.89",
+      "name": "Microsoft.Windows.AI.MachineLearning",
+      "version": "2.4.89",
+      "purl": "pkg:nuget/Microsoft.Windows.AI.MachineLearning@2.4.89",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "B9CF8B7A3D2F999269AEF1C4B8D26CEF131E8283DAAD138CF696766BBB8C79742210BBDAE36575C005286070ACC3FBB9868FE7C2461AB22485599F79001A2DDC"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windows.ai.machinelearning/2.4.89"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.AI@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.AI",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.AI@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "EAEEE40CFEB29139CB5A6A6C4AC46F910AFD46F4EA9756C48DDA811165CA00FABDE5BF1506052306D9CC5DD25A367DEE3FAE79916CB65A8EFC622E4BE516A229"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.ai/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.Base",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "87D37DF917D660C62D7F4381EF3008328FDB2614AFDC46B86213BECBB8FA5774C3565771F6148D8FF2E4ADB7CC4FD33DA371688D7228C1149BF00AD894D78ABC"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.base/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.DWrite@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.DWrite",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.DWrite@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8F65D6FC31E61B6ED1A79B08EF167534E1EEA5A0BB401A84E97FBA69AF975A9CCF0FE1D79A4AD6CF548FDC42BF716E02221027A32FC2E49273852BABB7106808"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.dwrite/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.Foundation",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5878A8C5AC221EB205D10216B1222AE96A6067BA51E3AA5E242F2BBBDF4D4ABB6AC77A6E86CCFC507EF5B1174BC90E8330DEC3D6DDFC2E71C9EA0D5FEDA2807F"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.foundation/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.InteractiveExperiences@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.InteractiveExperiences",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.InteractiveExperiences@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "A4A4F01E422D18193A098D509C1CAA52810668A1B2640A738C6CF09E067BA1ED2B74B4EAFEF887F6F77C8343D7247D6234F0DD770B13C9557DD4F137D7D2C0EC"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.interactiveexperiences/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.ML@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.ML",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.ML@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "D99E9216E6B57673CD9581D111120306317C63F4E83133DE440F2965834B41367C0472BD3A4F7E98F9D1EDB483A9BA4021CE3A5DB9B11D3CBE66198B1C5394BA"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.ml/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.Runtime@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.Runtime",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.Runtime@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "400AEDCF350BEEBD90A60CAF0C258305C5F2BFF449C4BFA3411E36A498AC7AA9EB2DB1E8ABA8B3BD3CEAAA64E43EB757643FC5951EF1E2E2B32DE35E2F10FB0D"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.runtime/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.Search@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.Search",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.Search@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1DE6E2641ADAC2DA195A9749F7F90CD40BEA13EC65CB2D67E5EA4B8C18E0A44965E93B21D76CC19E1EF0F4F59BB14C1A4FD7570710C26CD8BC6B31E96FB6F5B5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.search/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.Widgets@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.Widgets",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.Widgets@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "F368FDD91434A5F53301FC573E2B94EADDEAEA7EB2C11C7A9BC4C2846CDF9A6D82D696A5F8D8B53BD98B40FC7C39F734053FFB442C4827C7C9E14551A4015396"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.widgets/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK.WinUI@2.6.4",
+      "name": "Microsoft.WindowsAppSDK.WinUI",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK.WinUI@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "03240DFA2F46121C08B7D61903F7D05C664E2E5B8A05FAAD7F018253CB7D99B5ADC80062BDA56C299EE864BC66D5C1B185D94E8675216517C13BFD41578F8C50"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk.winui/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/Microsoft.WindowsAppSDK@2.6.4",
+      "name": "Microsoft.WindowsAppSDK",
+      "version": "2.6.4",
+      "purl": "pkg:nuget/Microsoft.WindowsAppSDK@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "43C0ED0DC144BDC3AC957065CB8907E3810149B894B0D0338E44DA562A1EACFDED4E3324B4C6340C2E59D1AEFF2B3C035CA63327C6A8D112C5D3B29B2A28148B"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "microsoft.windowsappsdk/2.6.4"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/System.Numerics.Tensors@9.0.0",
+      "name": "System.Numerics.Tensors",
+      "version": "9.0.0",
+      "purl": "pkg:nuget/System.Numerics.Tensors@9.0.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "872241E14969022D7D5EBF405F3BB636E6A0282E253DF1CE6CD304000D079AA173DAB5FBC0A833798CCEFE333F7811C386750614512393970EA096B1AA0E49E0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "system.numerics.tensors/9.0.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/WidBar.SDK@2.3.0",
+      "name": "WidBar.SDK",
+      "version": "2.3.0",
+      "purl": "pkg:nuget/WidBar.SDK@2.3.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ECBE546BDD4AF53927D847093BAC006DD2A0D3EF532415197AED7D461A2161C825378ECBAB668A494FE332DBFFC2B2E6C2BF33D4CF301E05E9C1F3D6CF016901"
+        }
+      ],
+      "properties": [
+        {
+          "name": "nuget:package-path",
+          "value": "widbar.sdk/2.3.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/WhatBar.Core@1.0.0",
+      "name": "WhatBar.Core",
+      "version": "1.0.0",
+      "purl": "pkg:generic/WhatBar.Core@1.0.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "bom-ref": "pkg:generic/Microsoft.WindowsAppRuntime.2@2.6.4",
+      "name": "Microsoft.WindowsAppRuntime.2",
+      "version": "2.6.4",
+      "purl": "pkg:generic/Microsoft.WindowsAppRuntime.2@2.6.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "bom-ref": "pkg:generic/Microsoft.VCLibs.140.00@14.0.33519.0",
+      "name": "Microsoft.VCLibs.140.00",
+      "version": "14.0.33519.0",
+      "purl": "pkg:generic/Microsoft.VCLibs.140.00@14.0.33519.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "bom-ref": "pkg:generic/Microsoft.VCLibs.140.00.UWPDesktop@14.0.33728.0",
+      "name": "Microsoft.VCLibs.140.00.UWPDesktop",
+      "version": "14.0.33728.0",
+      "purl": "pkg:generic/Microsoft.VCLibs.140.00.UWPDesktop@14.0.33728.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms"
+          }
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "bom-ref": "pkg:generic/Microsoft.NETCore.App@8.0.33",
+      "name": "Microsoft.NETCore.App",
+      "version": "8.0.33",
+      "purl": "pkg:generic/Microsoft.NETCore.App@8.0.33",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "bom-ref": "pkg:generic/Microsoft.Windows.SDK.NET@10.0.19041.57",
+      "name": "Microsoft.Windows.SDK.NET",
+      "version": "10.0.19041.57",
+      "purl": "pkg:generic/Microsoft.Windows.SDK.NET@10.0.19041.57",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:generic/WhatBar.Widget@0.1.0",
+      "dependsOn": [
+        "pkg:generic/WhatBar.Core@1.0.0",
+        "pkg:nuget/Microsoft.WindowsAppSDK@2.6.4",
+        "pkg:nuget/WidBar.SDK@2.3.0"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.Windows.AI.MachineLearning@2.4.89",
+      "dependsOn": [
+        "pkg:nuget/System.Numerics.Tensors@9.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.AI@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.DWrite@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.InteractiveExperiences@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.InteractiveExperiences@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.ML@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.Windows.AI.MachineLearning@2.4.89",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.Runtime@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.Search@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.AI@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.Widgets@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK.WinUI@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.Web.WebView2@1.0.3719.77",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.InteractiveExperiences@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/Microsoft.WindowsAppSDK@2.6.4",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK.AI@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Base@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.DWrite@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Foundation@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.InteractiveExperiences@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.ML@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Runtime@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Search@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.Widgets@2.6.4",
+        "pkg:nuget/Microsoft.WindowsAppSDK.WinUI@2.6.4"
+      ]
+    },
+    {
+      "ref": "pkg:nuget/WidBar.SDK@2.3.0",
+      "dependsOn": [
+        "pkg:nuget/Microsoft.WindowsAppSDK@2.6.4"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+diff --git a/src/archive.rs b/src/archive.rs
+index 767ed1f..5b712b0 100644
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -4099,6 +4099,37 @@ pub(crate) mod tests {
+         assert_eq!(hits[0].id, "m3", "newest first");
+     }
+ 
++    /// Synthetic offline fixture: an encrypted archive with the pre-0.21.3
++    /// chat columns and a row, opened by the current binary. This proves the
++    /// forward schema migration keeps data; it is not a v0.21.1 executable
++    /// compatibility test.
++    #[test]
++    fn an_older_encrypted_archive_fixture_migrates_and_keeps_rows() {
++        let directory = tempfile::tempdir().expect("temp");
++        let path = directory.path().join("archive.db");
++        let key = [9_u8; 32];
++        {
++            let connection =
++                super::encryption::open(&path, &key).expect("create encrypted old-schema archive");
++            connection
++                .execute_batch(
++                    "CREATE TABLE chats (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
++                        last_activity INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 0,
++                        archived INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, muted_until INTEGER);
++                     INSERT INTO chats (id, name, kind, last_activity)
++                        VALUES ('1@s.whatsapp.net', 'Ada', 'direct', 100);",
++                )
++                .expect("old schema");
++        }
++
++        let archive = Archive::open_encrypted_for_test(&path, &key).expect("migrates");
++        let chats = archive.chats().expect("chats");
++        assert_eq!(chats.len(), 1);
++        assert_eq!(chats[0].name, "Ada");
++        assert!(!chats[0].marked_unread);
++        assert!(!chats[0].locked);
++    }
++
+     #[test]
+     fn migrations_add_columns_to_an_older_archive() {
+         let connection = Connection::open_in_memory().expect("opens");

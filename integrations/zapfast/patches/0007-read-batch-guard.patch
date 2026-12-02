@@ -1,0 +1,78 @@
+diff --git a/src/archive.rs b/src/archive.rs
+index 5b712b0..43f30d9 100644
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -563,16 +563,16 @@ impl Archive {
+         Ok(())
+     }
+ 
+-    /// True while an outer batch owns the connection. Debug builds use this
+-    /// to enforce that a global read never runs inside a runtime-event batch.
+-    #[cfg(debug_assertions)]
++    /// True while an outer batch owns the connection. A global read refuses
++    /// to execute while this is set, so a success response can never precede
++    /// the outer runtime-event commit.
+     pub(crate) fn in_batch(&self) -> bool {
+         !self.connection.is_autocommit()
+     }
+ 
+     #[cfg(test)]
+     pub(crate) fn in_batch_for_test(&self) -> bool {
+-        !self.connection.is_autocommit()
++        self.in_batch()
+     }
+ 
+     #[cfg(test)]
+diff --git a/src/backend/worker.rs b/src/backend/worker.rs
+index f5c43cf..ec5cbee 100644
+--- a/src/backend/worker.rs
++++ b/src/backend/worker.rs
+@@ -10153,17 +10153,18 @@ impl Worker {
+         receipts: bool,
+         mut after_chat: impl FnMut(),
+     ) -> ReadAllResult {
++        let request_id = request.request_id.clone();
+         // Global reads must run in the command arm, never inside the
+         // runtime-event batch: there a nested Batch would defer the commit
+-        // while the response could already report success. Release builds rely
+-        // on the loop structure; debug builds and tests enforce it here.
+-        #[cfg(debug_assertions)]
+-        debug_assert!(
+-            !self.archive.in_batch(),
+-            "global read must not run inside an outer runtime-event batch"
+-        );
++        // while the response could already report success. Refuse rather than
++        // rely on the caller's loop structure.
++        if self.archive.in_batch() {
++            return ReadAllResult::rejected(
++                request_id,
++                "Global read cannot run inside a runtime-event batch",
++            );
++        }
+         const MAX_CHATS: usize = 20_000;
+-        let request_id = request.request_id.clone();
+         if request.account_id != self.dirs.id.0 {
+             return ReadAllResult::rejected(request_id, "Account changed");
+         }
+@@ -19256,12 +19257,19 @@ mod receipt_tests {
+     }
+ 
+     #[test]
+-    #[should_panic(expected = "global read must not run inside an outer runtime-event batch")]
+     fn mark_all_read_refuses_an_open_outer_batch() {
+         let (mut worker, _events, _inbox, _wa) = worker();
+         worker.archive.begin_batch().expect("outer batch");
+         let request = read_all_request(&worker, "readall-worker-batch", 1, Duration::from_secs(30));
+-        let _ = worker.mark_all_read(&request, false);
++        let result = worker.mark_all_read(&request, false);
++        assert_eq!(result.state, "rejected");
++        assert!(
++            result
++                .error
++                .as_deref()
++                .is_some_and(|error| error.contains("runtime-event batch")),
++            "the refusal must name the open runtime-event batch"
++        );
+     }
+ 
+     #[tokio::test]
