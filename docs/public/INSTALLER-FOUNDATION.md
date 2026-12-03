@@ -42,23 +42,37 @@ discovered; this limit is intentional and documented.
 
 ## Payload and package identity
 
-The compatible backend directory must contain `whatbar-payload.json`:
+The compatible backend directory must contain `whatbar-payload.json`. New
+payloads use schema 2:
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "component": "zapfast",
   "version": "0.21.3",
+  "build_provenance": "whatbar-build.json",
   "files": [
-    { "path": "zapfast.exe", "size": 1234, "sha256": "..." }
+    { "path": "zapfast.exe", "size": 1234, "sha256": "..." },
+    { "path": "whatbar-build.json", "size": 456, "sha256": "..." }
   ]
 }
 ```
 
-The installer requires `--zapfast-version`, validates every listed path, size
-and SHA-256, rejects unlisted or duplicate files, and computes a tree identity
-recorded in the journal. A caller-supplied checksum alone is **not** publisher
-trust.
+`whatbar-build.json` is a listed, hashed build-provenance file containing the
+source tag and 40-character commit, build toolchain/profile and the
+`zapfast.exe` SHA-256. Schema 2 requires the manifest version, the executable's
+PE file version and the provenance version to agree, and requires the
+provenance binary hash to match the listed `zapfast.exe` hash. Schema 1
+manifests remain readable for existing installations but are still checked
+against the executable's file version. The installer requires
+`--zapfast-version`, validates every listed path, size and SHA-256, rejects
+unlisted or duplicate files, and computes a tree identity recorded in the
+journal.
+
+These are version and integrity checks only. Unsigned metadata, a
+caller-supplied checksum or a matching file hash does **not** authenticate a
+publisher; publisher authentication still requires the selected signing
+provider.
 
 The MSIX `AppxManifest.xml` identity name, version and publisher are checked
 against `WhatBar.Widget` and `--expected-publisher` (default `CN=WhatBar-Dev`).
@@ -173,15 +187,16 @@ Account, session, archive and settings directories are always preserved.
 
 ## Tests
 
-`tests/WhatBar.InstallerProbe` has 50 contract cases. It covers concurrent
+`tests/WhatBar.InstallerProbe` has 53 contract cases. It covers concurrent
 invocation, stale plans, complete-installation ambiguity, unverified MSI
 identity, official plus compatible installations, wrong startup targets,
-payload/MSIX identity failures, the recovery gate, interrupted upgrade and
-uninstall, changed operation/payload on resume, independent uninstalls,
-corrupt/unsupported journals, and real-filesystem crash states around staging,
-backup movement, activation, marker/commit completion, repeated recovery,
-unexpected uninstall backups, cleanup failure after activation and
-journal-persistence failure after commit.
+payload/MSIX identity failures, mismatched executable/manifest versions,
+schema-2 build provenance and provenance mismatch, the recovery gate,
+interrupted upgrade and uninstall, changed operation/payload on resume,
+independent uninstalls, corrupt/unsupported journals, and real-filesystem
+crash states around staging, backup movement, activation, marker/commit
+completion, repeated recovery, unexpected uninstall backups, cleanup failure
+after activation and journal-persistence failure after commit.
 
 Replacement and recovery cases additionally run against the production
 filesystem implementation in isolated temporary directories with injected

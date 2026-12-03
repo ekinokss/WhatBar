@@ -50,6 +50,7 @@ internal static class TestFixtures
             var path = Path.Combine(directory, relative.Replace('/', '\\'));
             environment.CreateDirectory(Path.GetDirectoryName(path)!);
             environment.WriteAllText(path, content);
+            SetVersion(environment, path, version);
             declared.Add(new
             {
                 path = relative,
@@ -68,6 +69,88 @@ internal static class TestFixtures
         var identity = PayloadIdentityValidator.TryRead(environment, directory, out var error);
         if (identity is null) throw new InvalidOperationException("fixture payload invalid: " + error);
         return identity;
+    }
+
+    public static PayloadIdentity? CreatePayloadV2(
+        IInstallerEnvironment environment,
+        string directory,
+        string version,
+        string sourceTag = "v0.21.3",
+        string sourceCommit = "a6f0f624a4a82dbdc5b0b08e721794fbe943348a",
+        string toolchain = "1.98.0",
+        string? binaryHashOverride = null)
+    {
+        environment.CreateDirectory(directory);
+        var files = new Dictionary<string, string>
+        {
+            ["zapfast.exe"] = "synthetic backend " + version,
+            ["resources.dat"] = "synthetic resource " + version,
+        };
+        var declared = new List<object>();
+        foreach (var (relative, content) in files)
+        {
+            var path = Path.Combine(directory, relative.Replace('/', '\\'));
+            environment.WriteAllText(path, content);
+            SetVersion(environment, path, version);
+            declared.Add(new
+            {
+                path = relative,
+                size = environment.GetFileSize(path),
+                sha256 = environment.GetFileSha256(path),
+            });
+        }
+
+        var executable = Path.Combine(directory, "zapfast.exe");
+        var buildPath = Path.Combine(directory, PayloadIdentityValidator.BuildProvenanceName);
+        environment.WriteAllText(buildPath, JsonSerializer.Serialize(new
+        {
+            schema = 1,
+            component = "zapfast",
+            version,
+            source_tag = sourceTag,
+            source_commit = sourceCommit,
+            toolchain,
+            build_profile = "release",
+            binary_sha256 = binaryHashOverride ?? environment.GetFileSha256(executable),
+            source_manifest_sha256 = new string('B', 64),
+            patch_set_sha256 = new string('C', 64),
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        declared.Add(new
+        {
+            path = PayloadIdentityValidator.BuildProvenanceName,
+            size = environment.GetFileSize(buildPath),
+            sha256 = environment.GetFileSha256(buildPath),
+        });
+
+        var manifest = JsonSerializer.Serialize(new
+        {
+            schema = 2,
+            component = "zapfast",
+            version,
+            build_provenance = PayloadIdentityValidator.BuildProvenanceName,
+            files = declared,
+        }, new JsonSerializerOptions { WriteIndented = true });
+        environment.WriteAllText(Path.Combine(directory, InstallerPaths.PayloadManifestName), manifest);
+        if (binaryHashOverride is not null)
+        {
+            return null;
+        }
+        var identity = PayloadIdentityValidator.TryRead(environment, directory, out var error);
+        if (identity is null) throw new InvalidOperationException("fixture v2 payload invalid: " + error);
+        return identity;
+    }
+
+    private static void SetVersion(IInstallerEnvironment environment, string path, string version)
+    {
+        switch (environment)
+        {
+            case FakeEnvironment fake:
+                fake.Versions[path] = version;
+                break;
+            case RealFileEnvironment real:
+                real.Versions[path] = version;
+                break;
+        }
     }
 
     public static void CreateCompatibility(FakeEnvironment environment, string version = "0.21.3")

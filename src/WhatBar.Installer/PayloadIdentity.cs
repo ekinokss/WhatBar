@@ -19,15 +19,17 @@ public sealed record PayloadIdentity(
 /// </summary>
 public static class PayloadIdentityValidator
 {
-    public const int CurrentSchema = 1;
+    public const int CurrentSchema = 2;
     public const string Component = "zapfast";
+    public const string BuildProvenanceName = "whatbar-build.json";
 
     public static PayloadIdentity? Validate(
-        IInstallerFileSystem fileSystem,
+        IInstallerEnvironment environment,
         string directory,
         Version expectedVersion,
         out string error)
     {
+        IInstallerFileSystem fileSystem = environment;
         error = string.Empty;
         if (!fileSystem.DirectoryExists(directory))
         {
@@ -52,9 +54,9 @@ public static class PayloadIdentityValidator
             using var document = JsonDocument.Parse(text);
             var root = document.RootElement;
             if (!root.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var schemaValue)
-                || schemaValue != CurrentSchema)
+                || (schemaValue != 1 && schemaValue != CurrentSchema))
             {
-                error = $"Unsupported payload manifest schema; expected {CurrentSchema}";
+                error = $"Unsupported payload manifest schema; expected 1 or {CurrentSchema}";
                 return null;
             }
             if (!root.TryGetProperty("component", out var component)
@@ -151,6 +153,24 @@ public static class PayloadIdentityValidator
                 }
             }
 
+            var executable = files.First(file => file.Path.Equals("zapfast.exe", StringComparison.OrdinalIgnoreCase));
+            var executableVersionText = environment.GetFileVersion(Path.Combine(directory, executable.Path));
+            if (!Version.TryParse(executableVersionText, out var executableVersion))
+            {
+                error = "The payload executable has no verifiable file version; refusing an unverifiable version";
+                return null;
+            }
+            if (!SameVersion(executableVersion, manifestVersion))
+            {
+                error = $"The payload executable version {executableVersion} does not match the manifest version {manifestVersion}";
+                return null;
+            }
+            if (schemaValue == 2
+                && !ValidateBuildProvenance(environment, directory, root, manifestVersion, files, out error))
+            {
+                return null;
+            }
+
             return new PayloadIdentity(
                 manifestVersion.ToString(),
                 Sha256(Encoding.UTF8.GetBytes(text)),
@@ -170,10 +190,11 @@ public static class PayloadIdentityValidator
     }
 
     public static PayloadIdentity? TryRead(
-        IInstallerFileSystem fileSystem,
+        IInstallerEnvironment environment,
         string directory,
         out string error)
     {
+        IInstallerFileSystem fileSystem = environment;
         error = string.Empty;
         if (!fileSystem.DirectoryExists(directory))
         {
@@ -201,7 +222,7 @@ public static class PayloadIdentityValidator
                 error = "manifest version missing";
                 return null;
             }
-            return Validate(fileSystem, directory, version, out error);
+            return Validate(environment, directory, version, out error);
         }
         catch (JsonException)
         {
@@ -209,6 +230,132 @@ public static class PayloadIdentityValidator
             return null;
         }
     }
+
+    private static bool SameVersion(Version left, Version right) =>
+        left.Major == right.Major
+        && left.Minor == right.Minor
+        && Math.Max(left.Build, 0) == Math.Max(right.Build, 0);
+
+    private static bool ValidateBuildProvenance(
+        IInstallerEnvironment environment,
+        string directory,
+        JsonElement manifest,
+        Version manifestVersion,
+        IReadOnlyList<PayloadFile> files,
+        out string error)
+    {
+        error = string.Empty;
+        if (!manifest.TryGetProperty("build_provenance", out var provenanceElement)
+            || provenanceElement.ValueKind != JsonValueKind.String)
+        {
+            error = "Payload schema 2 requires a build_provenance file";
+            return false;
+        }
+        var relative = provenanceElement.GetString();
+        if (!IsSafeRelativePath(relative)
+            || !relative!.Equals(BuildProvenanceName, StringComparison.OrdinalIgnoreCase))
+        {
+            error = "The payload build_provenance path is not the expected whatbar-build.json";
+            return false;
+        }
+        if (!files.Any(file => file.Path.Equals(relative, StringComparison.OrdinalIgnoreCase)))
+        {
+            error = "The payload build_provenance file is not listed in the payload file list";
+            return false;
+        }
+
+        var path = Path.Combine(directory, relative.Replace('/', '\\'));
+        var text = environment.ReadAllText(path);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            error = "The payload build-provenance file is empty or unreadable";
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var schemaValue)
+                || schemaValue != 1)
+            {
+                error = "Unsupported build-provenance schema";
+                return false;
+            }
+            if (!root.TryGetProperty("component", out var component)
+                || !string.Equals(component.GetString(), Component, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "The build-provenance file is not for the ZapFast component";
+                return false;
+            }
+            if (!root.TryGetProperty("version", out var versionElement)
+                || !Version.TryParse(versionElement.GetString(), out var buildVersion)
+                || !SameVersion(buildVersion, manifestVersion))
+            {
+                error = "The build-provenance version does not match the payload manifest version";
+                return false;
+            }
+            if (!root.TryGetProperty("source_tag", out var tagElement)
+                || string.IsNullOrWhiteSpace(tagElement.GetString()))
+            {
+                error = "The build-provenance file has no source tag";
+                return false;
+            }
+            if (!root.TryGetProperty("source_commit", out var commitElement)
+                || !IsGitCommit(commitElement.GetString()))
+            {
+                error = "The build-provenance file has no 40-character source commit";
+                return false;
+            }
+            if (!root.TryGetProperty("toolchain", out var toolchainElement)
+                || string.IsNullOrWhiteSpace(toolchainElement.GetString()))
+            {
+                error = "The build-provenance file has no build toolchain";
+                return false;
+            }
+            if (!root.TryGetProperty("build_profile", out var profileElement)
+                || string.IsNullOrWhiteSpace(profileElement.GetString()))
+            {
+                error = "The build-provenance file has no build profile";
+                return false;
+            }
+            if (!root.TryGetProperty("binary_sha256", out var binaryHashElement)
+                || !IsSha256(binaryHashElement.GetString()))
+            {
+                error = "The build-provenance file has no valid binary SHA-256";
+                return false;
+            }
+            var executable = files.First(file => file.Path.Equals("zapfast.exe", StringComparison.OrdinalIgnoreCase));
+            if (!string.Equals(binaryHashElement.GetString(), executable.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "The build-provenance binary SHA-256 does not match zapfast.exe";
+                return false;
+            }
+            foreach (var optionalHash in new[] { "source_manifest_sha256", "patch_set_sha256" })
+            {
+                if (root.TryGetProperty(optionalHash, out var hashElement)
+                    && !IsSha256(hashElement.GetString()))
+                {
+                    error = $"The build-provenance field {optionalHash} is not a SHA-256";
+                    return false;
+                }
+            }
+            return true;
+        }
+        catch (JsonException)
+        {
+            error = "The build-provenance file is not valid JSON";
+            return false;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            error = "The build-provenance file could not be read: " + failure.Message;
+            return false;
+        }
+    }
+
+    private static bool IsGitCommit(string? value) =>
+        value is { Length: 40 } && value.All(character => Uri.IsHexDigit(character));
 
     public static string TreeHash(IEnumerable<PayloadFile> files) =>
         Sha256(Encoding.UTF8.GetBytes(string.Join(

@@ -39,6 +39,9 @@ internal static class Program
         Run("interrupted uninstall completes on resume", InterruptedUninstall);
         Run("failed uninstall move retries on resume", FailedUninstallMove);
         Run("invalid payload version is rejected", InvalidPayloadVersion);
+        Run("mismatched executable and manifest are refused before mutation", MismatchedExecutableAndManifest);
+        Run("valid schema-2 build provenance is accepted", ValidBuildProvenance);
+        Run("mismatched build provenance is refused", MismatchedBuildProvenance);
         Run("wrong MSIX publisher is rejected", WrongMsixPublisher);
         Run("missing recovery precondition is rejected", MissingRecoveryPrecondition);
         Run("verified recovery plan permits an upgrade", VerifiedRecoveryPlan);
@@ -692,6 +695,57 @@ internal static class Program
         var plan = new InstallerPlanner(environment).Plan(Request());
         Check(!plan.CanApply, "wrong payload version blocks");
         Check(plan.Blockers.Any(blocker => blocker.Contains("does not match", StringComparison.OrdinalIgnoreCase)), "blocker names version");
+    }
+
+    private static void MismatchedExecutableAndManifest()
+    {
+        var environment = Base();
+        TestFixtures.CreateCompatibility(environment, "0.21.1");
+        TestFixtures.AddProfile(environment);
+        var recoveryPlan = TestFixtures.CreateRecoveryPlan(environment);
+        TestFixtures.CreatePayload(environment, TestFixtures.Source, "0.21.2");
+        var sourceExecutable = Path.Combine(TestFixtures.Source, "zapfast.exe");
+        environment.Versions[sourceExecutable] = "0.21.1";
+        var request = Request(apply: true, version: "0.21.2", recoveryPlan: recoveryPlan);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(!plan.CanApply, "mismatched executable blocks");
+        Check(plan.Blockers.Any(blocker => blocker.Contains("executable version", StringComparison.OrdinalIgnoreCase)), "blocker names executable version");
+        Check(!Has(plan, PlanActionKind.UpdateZapFast) && !Has(plan, PlanActionKind.InstallZapFast), "no backend mutation is planned");
+        Check(!new InstallerExecutor(environment).Execute(plan, request), "mismatch is not executed");
+        var targetExecutable = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
+        Check(environment.Versions[targetExecutable] == "0.21.1", "existing executable version is unchanged");
+        Check(environment.Moved.Count == 0, "existing installation is not moved");
+        Check(environment.Copied.Count == 0, "no staging copy occurs");
+        Check(environment.Journal is null, "no new journal is written");
+    }
+
+    private static void ValidBuildProvenance()
+    {
+        var environment = Base();
+        TestFixtures.CreateCompatibility(environment, "0.21.1");
+        TestFixtures.AddProfile(environment);
+        var recoveryPlan = TestFixtures.CreateRecoveryPlan(environment);
+        TestFixtures.CreatePayloadV2(environment, TestFixtures.Source, "0.21.3");
+        var plan = new InstallerPlanner(environment).Plan(Request(version: "0.21.3", recoveryPlan: recoveryPlan));
+        Check(plan.CanApply, "valid schema-2 provenance plans an update");
+        Check(Has(plan, PlanActionKind.UpdateZapFast), "compatibility update planned");
+    }
+
+    private static void MismatchedBuildProvenance()
+    {
+        var environment = Base();
+        TestFixtures.CreateCompatibility(environment, "0.21.1");
+        TestFixtures.AddProfile(environment);
+        var recoveryPlan = TestFixtures.CreateRecoveryPlan(environment);
+        TestFixtures.CreatePayloadV2(environment, TestFixtures.Source, "0.21.3", binaryHashOverride: new string('A', 64));
+        var request = Request(apply: true, version: "0.21.3", recoveryPlan: recoveryPlan);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(!plan.CanApply, "mismatched build provenance blocks");
+        Check(plan.Blockers.Any(blocker => blocker.Contains("provenance", StringComparison.OrdinalIgnoreCase)
+            || blocker.Contains("binary", StringComparison.OrdinalIgnoreCase)), "blocker names build provenance");
+        Check(!Has(plan, PlanActionKind.UpdateZapFast) && !Has(plan, PlanActionKind.InstallZapFast), "no backend mutation is planned");
+        Check(!new InstallerExecutor(environment).Execute(plan, request), "mismatched provenance is not executed");
+        Check(environment.Versions[InstallerPaths.ZapFastExecutable(environment.LocalAppData)] == "0.21.1", "existing installation is unchanged");
     }
 
     private static void WrongMsixPublisher()
