@@ -76,6 +76,7 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
     {
         if (FailCopyDirectory) throw new IOException("synthetic directory copy failure");
         fileSystem.CopyDirectory(source, destination);
+        CopyVersions(source, destination);
     }
     public void MoveDirectory(string source, string destination)
     {
@@ -83,6 +84,7 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
         if (FailOnMoveNumber == MoveCount) throw new IOException("synthetic directory move failure");
         Moved.Add($"{source} -> {destination}");
         fileSystem.MoveDirectory(source, destination);
+        MoveVersions(source, destination);
     }
     public void DeleteDirectory(string path)
     {
@@ -97,6 +99,36 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
             throw new IOException("synthetic partial directory delete failure");
         }
         fileSystem.DeleteDirectory(path);
+        RemoveVersions(path);
+    }
+
+    private void CopyVersions(string source, string destination)
+    {
+        var prefix = source.TrimEnd('\\') + "\\";
+        foreach (var pair in Versions.Where(pair => pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            Versions[destination.TrimEnd('\\') + pair.Key[source.TrimEnd('\\').Length..]] = pair.Value;
+        }
+    }
+
+    private void MoveVersions(string source, string destination)
+    {
+        var prefix = source.TrimEnd('\\') + "\\";
+        var moved = Versions.Where(pair => pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var pair in moved)
+        {
+            Versions.Remove(pair.Key);
+            Versions[destination.TrimEnd('\\') + pair.Key[source.TrimEnd('\\').Length..]] = pair.Value;
+        }
+    }
+
+    private void RemoveVersions(string path)
+    {
+        var prefix = path.TrimEnd('\\') + "\\";
+        foreach (var key in Versions.Keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            Versions.Remove(key);
+        }
     }
     public bool IsReparsePoint(string path) => fileSystem.IsReparsePoint(path);
     public string? GetFileVersion(string path) => Versions.TryGetValue(path, out var version) ? version : null;
