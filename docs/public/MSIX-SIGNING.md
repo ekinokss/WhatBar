@@ -1,54 +1,55 @@
-# MSIX signing and distribution
+# MSIX distribution and signing
 
-**Status:** planning only. The current build is unsigned and is not a public
-release.
+Status: Store distribution preparation. No package has been submitted.
 
-WhatBar retains the package identity `WhatBar.Widget` and plugin identity
-`com.ekin.whatbar` to preserve WidBar integration and existing settings. No
-settings migration is introduced for public preparation.
+## Store-signed widget
 
-## Signing
+WhatBar is intended for distribution as an MSIX package through the Microsoft
+Store. The Store re-signs MSIX packages after certification, so the project does
+not need a paid code-signing certificate for the widget.
 
-A publicly distributed MSIX must be signed with a certificate whose subject
-matches the package publisher (`CN=...`). The current development publisher
-`CN=WhatBar-Dev` is suitable only for local development.
+The current development package is unsigned and uses the development publisher
+`CN=WhatBar-Dev`. That identity is for local testing only. The Store identity,
+publisher and package family name will be taken from the real Partner Center
+product after the owner reserves the name. They must not be guessed or invented
+in this repository.
 
-- Do not purchase a certificate as part of this repository's build.
-- Do not instruct users to disable certificate validation, install a
-  trusted-root workaround, weaken Windows security policy or bypass SmartScreen.
-- Use a standard code-signing certificate and timestamp the package with a
-  trusted timestamp service.
-- Keep the private key outside the repository and CI artifact cache.
-- Verify the signature and publisher before installation.
+## Package identity
 
-The public release process must document the actual certificate subject once a
-certificate is obtained. Until then, the project should not claim a signed
-release or a trusted publisher identity.
+- Keep the package name stable for the Store product.
+- Keep the WidBar plugin ID `com.ekin.whatbar` unchanged.
+- A Store identity change changes the package family name. Development installs
+  must be uninstalled/reinstalled; there are no production users.
+- WidBar settings are expected to remain because they are keyed by the plugin
+  ID, not the package family name. This must be validated on a clean VM.
 
-## Distribution
+## Dependencies and capabilities
 
-The intended distribution is a GitHub Release containing the signed MSIX, its
-symbols (optional), checksums and release notes. Windows App Runtime and VCLibs
-are declared framework dependencies; the release must either include the
-required Microsoft redistributable packages or clearly document installation of
-the supported Microsoft runtime.
+- The package declares Windows App Runtime 2.6.4 and VCLibs framework
+  dependencies. The Store supplies framework packages.
+- The package uses `runFullTrust` for the packaged WinUI 3 widget host and its
+  local named-pipe bridge. The Store submission must justify the restricted
+  capability.
+- WidBar and ZapFast are external dependencies, not MSIX package dependencies.
+  The app detects them at runtime and guides the user. The Store description
+  discloses them first.
 
-Do not bundle a ZapFast binary inside the WhatBar MSIX. ZapFast remains a
-separate artifact with its own upstream and compatibility provenance. Do not
-publish an unsigned package as a stable release.
+## Signed artifacts and verification
 
-## Versioning and rollback
+- Store package: Microsoft Store signature; users should not see a SmartScreen
+  warning for the Store installation.
+- Development/sideload package: unsigned; use only a guest-only test certificate
+  in the disposable VM and never distribute it as a stable release.
+- Backend: separate GitHub Release, unsigned. See
+  [`BACKEND-RELEASE.md`](BACKEND-RELEASE.md).
 
-- Use the MSIX version field consistently and keep the package family name
-  stable.
-- Preserve the previous signed package for rollback.
-- Rollback is package re-registration plus the existing host data; it does not
-  restore the WhatsApp account database or restart Windows.
-- Document the supported WidBar version and the compatible ZapFast source/build
-  for each release.
+Do not instruct users to disable certificate validation, install a self-signed
+root, or bypass SmartScreen or Smart App Control.
 
 ## Remaining work
 
-A certificate, publisher identity, release signing and public verification
-remain owner decisions. This repository does not create or trust any
-certificate.
+- Real Partner Center identity and package family name.
+- Store package association and `.msixupload` build.
+- Windows App Certification Kit (WACK).
+- Store privacy policy, screenshots, age rating and certification notes.
+- Trimmed package validation and x64 runtime loading.

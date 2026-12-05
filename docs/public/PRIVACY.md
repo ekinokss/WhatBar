@@ -1,0 +1,87 @@
+# Privacy policy (draft)
+
+Status: draft for Store and repository review. This is a product description,
+not legal advice.
+
+## What WhatBar is
+
+WhatBar is a Windows taskbar widget for WidBar. It displays unread WhatsApp
+conversation information from a locally installed, separately distributed
+ZapFast compatibility backend. WhatBar is not a WhatsApp client and does not
+create a WhatsApp session.
+
+## Data WhatBar displays
+
+With the backend connected, WhatBar receives a bounded local snapshot that may
+include:
+
+- conversation display names;
+- message previews and timestamps;
+- unread counts and conversation flags (muted, archived, locked, pinned);
+- the active account display name and connection state;
+- a current-call projection, when ZapFast reports one.
+
+WhatBar displays this data in the taskbar preview, flyout, widget board tile and
+optional Windows notifications. Notification privacy settings are available in
+the widget.
+
+## How data is obtained
+
+WhatBar reads a user-local discovery file and connects to a named pipe
+published by the ZapFast compatibility backend. The pipe is restricted to the
+current Windows user and authenticated with a per-session token. WhatBar does
+not read the ZapFast archive or credential store directly.
+
+Snapshot delivery is read-only. WhatBar has two explicit, user-initiated
+outbound actions:
+
+- opening the selected conversation in ZapFast;
+- marking all authorized chats read after the user activates and confirms the
+  control.
+
+ZapFast remains the authority for both actions.
+
+## Collection and transmission
+
+WhatBar does not include telemetry, analytics, advertising or a remote account.
+It does not transmit conversation data to the WhatBar project or any third
+party. The only network access associated with the product is the user's own
+ZapFast/WhatsApp connection, which is owned by ZapFast and is outside WhatBar.
+
+Optional diagnostic logging is disabled by default. When enabled, logs are
+stored locally in the package data directory and are not uploaded by WhatBar.
+
+The standalone status window also writes a minimal local lifecycle log to
+`%LOCALAPPDATA%\WhatBar\standalone.log`. It records launch phases and exception
+types only; it does not record messages, conversation names, account
+identifiers, discovery tokens, pipe tokens or notification content.
+
+## Storage
+
+Settings and pins are stored locally by the WidBar host or in the package data
+directory. WhatBar does not store message history. Uninstalling WhatBar does not
+delete the ZapFast account, session, archive or settings directories.
+
+## User choices
+
+Users can:
+
+- disable Windows message notifications and notification previews;
+- disable call alerts and caller details;
+- disable diagnostic logging;
+- uninstall WhatBar without deleting the ZapFast profile;
+- uninstall the backend separately.
+
+## Unofficial integration
+
+WhatBar is not affiliated with, endorsed by or supported by WhatsApp, Meta,
+ZapFast or WidBar. ZapFast uses an unofficial WhatsApp client. Account
+enforcement is external and opaque; WhatBar cannot guarantee that an account
+will not be limited or banned. Do not use a primary account unless you
+understand and accept that risk.
+
+## Contact
+
+Use the project's GitHub issue tracker or security advisory channel. Do not post
+WhatsApp identifiers, message content, bridge tokens, credentials or private
+paths in a public issue.

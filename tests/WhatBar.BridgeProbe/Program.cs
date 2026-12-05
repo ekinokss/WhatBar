@@ -1728,6 +1728,13 @@ internal static class SelfTest
                 return Program.Fail("diagnostics probe failed");
             }
 
+            var demoError = await DemoProbe.RunAsync(root).ConfigureAwait(false);
+            if (demoError is not null)
+            {
+                return Program.Fail(demoError);
+            }
+            Console.WriteLine("PASS: demo session is mock-only, temporary and does not touch the real discovery file");
+
             Console.WriteLine("PASS: a stale chat withdrawal preserves a newer queued candidate while older candidates stay canceled");
             Console.WriteLine("PASS: call snapshots preserve ordering, opaque identity, locks and the exact-call client wire");
             Console.WriteLine("PASS: snapshot delivery");

@@ -40,12 +40,46 @@
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
 
+  <!-- The WindowsAppSDK meta-package still reaches the project through
+       WidBar.SDK. These packages are not used by WhatBar; keep their payload
+       out of the published widget while preserving WinUI, WebView2 and the
+       Windows App Runtime dependency. -->
+  <Target Name="WhatBarAssertTrimmedPayload" AfterTargets="Publish">
+    <Error Condition="Exists('$(PublishDir)DirectML.dll')"
+           Text="Unused DirectML payload is present in the widget publish output." />
+    <Error Condition="Exists('$(PublishDir)onnxruntime.dll')"
+           Text="Unused ONNX Runtime payload is present in the widget publish output." />
+    <Error Condition="Exists('$(PublishDir)Microsoft.ML.OnnxRuntime.dll')"
+           Text="Unused ONNX managed payload is present in the widget publish output." />
+    <Error Condition="Exists('$(PublishDir)Microsoft.Windows.AI.MachineLearning.dll')"
+           Text="Unused Windows ML payload is present in the widget publish output." />
+    <Error Condition="Exists('$(PublishDir)System.Numerics.Tensors.dll')"
+           Text="Unused Tensors payload is present in the widget publish output." />
+    <Error Condition="!Exists('$(PublishDir)Microsoft.WinUI.dll')"
+           Text="Required WinUI runtime is missing from the widget publish output." />
+    <Error Condition="!Exists('$(PublishDir)Microsoft.Web.WebView2.Core.dll')"
+           Text="WebView2 runtime is missing; it is retained as a WinUI dependency." />
+  </Target>
+
   <ItemGroup>
     <ProjectReference Include="..\WhatBar.Core\WhatBar.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.6.4" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.6.4" />
+    <!-- WidBar.SDK still depends on the WindowsAppSDK meta-package. WhatBar
+         does not use Windows ML, ONNX, DirectML, Search, Windows Widgets or
+         DWrite, so those packages are kept out of the app payload. The
+         supported WinUI/runtime graph remains, including WebView2, which is a
+         WinUI dependency. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.AI" Version="2.6.4" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="2.6.4" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Search" Version="2.6.4" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" Version="2.6.4" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.6.4" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.4.89" ExcludeAssets="all" />
+    <PackageReference Include="System.Numerics.Tensors" Version="9.0.0" ExcludeAssets="all" />
     <PackageReference Include="WidBar.SDK" Version="2.3.0" />
   </ItemGroup>
 
