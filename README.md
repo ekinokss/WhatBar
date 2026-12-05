@@ -27,9 +27,9 @@ lightweight notification display, not a second WhatsApp client.
 ## Requirements
 
 - Windows 11 (the package targets Windows 10.0.22621 or newer).
-- WidBar 1.3.x; the current development host is WidBar 1.3.7.
+- WidBar 1.3.x; the current qualification used WidBar 1.3.8.0.
 - ZapFast 0.21.3 with the WhatBar compatibility patch series in this
-  repository. A stock ZapFast does not expose the read-only bridge.
+  repository. A stock ZapFast does not expose the WhatBar bridge.
 - .NET 8 SDK, Visual Studio 2022 Build Tools (or equivalent MSBuild), Rust
   1.98.0 and PowerShell 7 for building from source.
 
@@ -38,7 +38,12 @@ lightweight notification display, not a second WhatsApp client.
 The widget is a pre-release developer build. The current package is unsigned
 and is intended for local development and isolated testing only. No stable
 download, installer, release date or supported-platform promise is implied.
-Signed public releases require separate approval.
+
+The accepted distribution plan is a Microsoft Store MSIX for the widget and a
+separate, unsigned compatible ZapFast backend from GitHub Releases. The project
+does not purchase a code-signing certificate or use SignPath. No Store listing
+or public backend release exists yet. See
+[`docs/public/HYBRID-DISTRIBUTION.md`](docs/public/HYBRID-DISTRIBUTION.md).
 
 ## Build
 
@@ -80,11 +85,15 @@ WhatBar is a display layer. ZapFast remains the only WhatsApp session owner and
 the authority for messages, read state and calls. The widget connects to a
 user-local named pipe published by ZapFast, receives a bounded snapshot and
 never sends WhatsApp messages, creates a session, pairs a device or reads
-unprotected message stores. Settings and pins are stored by the WidBar host on
-the local machine. WhatBar does not include telemetry.
+unprotected message stores. The snapshot path is read-only. WhatBar has two
+explicit, authenticated, user-initiated commands: opening the selected exact
+chat in ZapFast, and marking all authorized chats read after the user activates
+and confirms that control. ZapFast remains the authority for both. Settings and
+pins are stored by the WidBar host on the local machine. WhatBar does not
+include telemetry.
 
 The bridge is optional on the ZapFast side (`--whatbar-bridge`). WhatBar does
-not open chats, mark messages read or change account state except when the user
+not open chats, mark messages read or change account state unless the user
 explicitly clicks the relevant control.
 
 ## Unofficial WhatsApp client risk
@@ -112,22 +121,35 @@ compatibility build. The embedded sounds are original procedural assets in
 
 ## Planned installation and releases
 
-There is no public download or installer yet. The intended future distribution
-is a signed MSIX published through GitHub Releases after signing, licensing and
-privacy review. Until then, the package should be treated as an unsigned
-developer artifact only. Source-publication and binary-distribution obligations
-are separated in
-[`docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md`](docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md).
+There is no public download or installer yet. The accepted distribution plan
+is:
+
+- WhatBar widget: Microsoft Store MSIX, signed by Microsoft after certification.
+- Compatible ZapFast backend: separate unsigned GitHub Releases download,
+  installed by a backend-only setup utility.
+- WidBar Showcase: a catalog entry added only after the Store product ID exists.
+
+The Store package does not contain the backend, and the backend setup utility
+does not manage the Store widget. The widget shows setup guidance when WidBar
+or the backend is absent. A standalone status window and an account-free demo
+are included in the widget application.
+
+See:
+
+- [`docs/public/HYBRID-DISTRIBUTION.md`](docs/public/HYBRID-DISTRIBUTION.md)
+- [`docs/public/STORE-SUBMISSION.md`](docs/public/STORE-SUBMISSION.md)
+- [`docs/public/BACKEND-RELEASE.md`](docs/public/BACKEND-RELEASE.md)
+- [`docs/public/WIDBAR-SHOWCASE.md`](docs/public/WIDBAR-SHOWCASE.md)
+- [`docs/public/CODE-SIGNING-POLICY.md`](docs/public/CODE-SIGNING-POLICY.md)
+- [`docs/public/PRIVACY.md`](docs/public/PRIVACY.md)
 
 The installer foundation lives in `src/WhatBar.Installer`; it is a dry-run-first
 single entry point that detects WidBar, WhatBar and official/portable/compatible
 ZapFast, preserves account data and refuses to start a second session. See
 [`docs/public/INSTALLER-FOUNDATION.md`](docs/public/INSTALLER-FOUNDATION.md),
 with the upgrade plan in
-[`docs/public/UPGRADE-ROLLBACK.md`](docs/public/UPGRADE-ROLLBACK.md), the
-signing inquiry in
-[`docs/public/SIGNING-ELIGIBILITY.md`](docs/public/SIGNING-ELIGIBILITY.md), and
-the package-footprint assessment in
+[`docs/public/UPGRADE-ROLLBACK.md`](docs/public/UPGRADE-ROLLBACK.md) and the
+package-footprint assessment in
 [`docs/public/PACKAGE-FOOTPRINT.md`](docs/public/PACKAGE-FOOTPRINT.md).
 
 ## License

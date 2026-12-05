@@ -1131,15 +1131,12 @@ public sealed class MainPlugin :
 
     private IWhatsAppSummarySource CreateSource()
     {
-        var mode = Environment.GetEnvironmentVariable("WHATBAR_SOURCE");
-        if (string.Equals(mode, "mock", StringComparison.OrdinalIgnoreCase))
-        {
-            return new MockWhatsAppSummarySource();
-        }
-
 #if WHATBAR_M3E3_PROBE
         return new ZapFastSummarySource(ProbePaths.BridgePath(_instanceId));
 #else
+        // The production widget always uses the authenticated bridge. Demo
+        // data is owned by the isolated standalone DemoWindow and never
+        // replaces this source.
         return new ZapFastSummarySource(DiscoveryOverride());
 #endif
     }

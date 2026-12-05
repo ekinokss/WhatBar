@@ -4,6 +4,7 @@ using WidBar.SDK;
 using WidBar.SDK.Hosting;
 using WhatBar.Core.Data;
 using WhatBar.Widget.Notifications;
+using WhatBar.Widget.Standalone;
 
 namespace WhatBar.Widget;
 
@@ -11,6 +12,8 @@ namespace WhatBar.Widget;
 // hosts the preview and flyout windows; WhatBar only supplies the content.
 public partial class App : WidgetHostApplication
 {
+    private StandaloneSetupWindow? _standalone;
+
     public App()
     {
         InitializeComponent();
@@ -20,6 +23,17 @@ public partial class App : WidgetHostApplication
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        StandaloneDiagnostics.Log("OnLaunched");
+        // A normal Start-menu launch is not a widget-host launch. Show the
+        // WhatBar status/setup surface and never touch the notification or
+        // bridge lifecycle in this mode.
+        if (!IsWidBarHostLaunch())
+        {
+            ShowStandalone();
+            return;
+        }
+        StandaloneDiagnostics.Log("WidBar host launch");
+
 #if WHATBAR_M3E3_PROBE
         // The M3E3 recording sink never touches the native notification
         // platform. Run the real WidBar host path only.
@@ -55,6 +69,29 @@ public partial class App : WidgetHostApplication
 
         base.OnLaunched(args);
 #endif
+    }
+
+    private void ShowStandalone()
+    {
+        try
+        {
+            StandaloneDiagnostics.Log("ShowStandalone start");
+            _standalone = new StandaloneSetupWindow();
+            StandaloneDiagnostics.Log("ShowStandalone window created");
+            _standalone.Closed += (_, _) =>
+            {
+                _standalone = null;
+                Application.Current.Exit();
+            };
+            _standalone.Activate();
+            _standalone.BeginRefresh();
+            StandaloneDiagnostics.Log("ShowStandalone activated");
+        }
+        catch (Exception error)
+        {
+            StandaloneDiagnostics.Log("ShowStandalone failed: " + error.GetType().Name);
+            Application.Current.Exit();
+        }
     }
 
     /// <summary>

@@ -62,15 +62,23 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
         PlanAmbiguity(state, blockers);
 
-        if (!state.WidBar.Installed)
+        if (!request.ZapFastOnly)
         {
-            actions.Add(Next(actions, PlanActionKind.OpenWidBarStore,
-                $"WidBar is required; open the official Microsoft Store page ({InstallerPaths.WidBarStoreProductId})", false));
-            blockers.Add("WidBar is not installed. Install WidBar from the Microsoft Store, then run the installer again.");
+            if (!state.WidBar.Installed)
+            {
+                actions.Add(Next(actions, PlanActionKind.OpenWidBarStore,
+                    $"WidBar is required; open the official Microsoft Store page ({InstallerPaths.WidBarStoreProductId})", false));
+                blockers.Add("WidBar is not installed. Install WidBar from the Microsoft Store, then run the installer again.");
+            }
+            else if (state.WidBar.Version is { } widbarVersion && widbarVersion < new Version(1, 3, 0))
+            {
+                blockers.Add($"WidBar {widbarVersion} is too old; 1.3.x or newer is required.");
+            }
         }
-        else if (state.WidBar.Version is { } widbarVersion && widbarVersion < new Version(1, 3, 0))
+        else
         {
-            blockers.Add($"WidBar {widbarVersion} is too old; 1.3.x or newer is required.");
+            actions.Add(Next(actions, PlanActionKind.Report,
+                "Backend-only mode: the WhatBar Store package and WidBar are not installed, registered, updated or removed", false));
         }
 
         if (state.ZapFast.Running)
@@ -84,12 +92,15 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
         var operation = DetermineOperation(request, state);
         ValidateRecoveryGate(request, state, blockers);
-        PlanWhatBar(request, state, actions, blockers);
+        if (!request.ZapFastOnly)
+        {
+            PlanWhatBar(request, state, actions, blockers);
+        }
         PlanZapFast(request, state, actions, blockers);
-        var backendManaged = state.ZapFast.Compatibility.Count > 0
-            || actions.Any(action => action.Kind is PlanActionKind.InstallZapFast
+        var backendManaged = actions.Any(action => action.Kind is PlanActionKind.InstallZapFast
                 or PlanActionKind.UpdateZapFast
-                or PlanActionKind.ReplaceOfficialZapFast);
+                or PlanActionKind.ReplaceOfficialZapFast)
+            || (!request.ZapFastOnly && state.ZapFast.Compatibility.Count > 0);
         if (backendManaged)
         {
             PlanStartup(request, state, actions, blockers);
@@ -134,6 +145,13 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
     private static string DetermineOperation(InstallRequest request, DetectedState state)
     {
+        if (request.ZapFastOnly)
+        {
+            return state.ZapFast.Compatibility.Count > 0
+                   && !string.IsNullOrWhiteSpace(request.ZapFastSourceDirectory)
+                ? "update-backend"
+                : "install-backend";
+        }
         if (state.ZapFast.Official.Count > 0 && request.ReplaceOfficial)
         {
             return "replace-official";

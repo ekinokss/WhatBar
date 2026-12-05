@@ -23,6 +23,9 @@ internal static class Program
         Run("uninstall removes programs but preserves account data", UninstallPreservesData);
         Run("WhatBar-only uninstall retains backend startup", WhatBarOnlyUninstallRetainsBackend);
         Run("backend-only uninstall keeps WhatBar and removes backend startup", BackendOnlyUninstall);
+        Run("backend-only install does not require WidBar or WhatBar", BackendOnlyInstallWithoutStoreWidget);
+        Run("backend-only existing profile requires the verified recovery plan", BackendOnlyRecoveryGate);
+        Run("backend-only apply never installs the WhatBar MSIX", BackendOnlyApply);
         Run("interrupted installation requires recovery", InterruptedRequiresRecovery);
         Run("unsupported journal schema is conservative", UnsupportedJournal);
         Run("corrupt journal is conservative and clear is explicit", CorruptJournal);
@@ -295,6 +298,48 @@ internal static class Program
         Check(executor.Execute(plan, Request(uninstall: true, uninstallZapFast: true, apply: true)), "backend-only uninstall applies");
         Check(environment.UninstalledMsix.Count == 0, "WhatBar MSIX retained");
         Check(!environment.RunEntries.Any(entry => entry.Name == InstallerPaths.StartupValueName), "backend startup removed");
+    }
+
+    private static void BackendOnlyInstallWithoutStoreWidget()
+    {
+        var environment = new FakeEnvironment();
+        TestFixtures.CreatePayload(environment, TestFixtures.Source, "0.21.3");
+        var plan = new InstallerPlanner(environment).Plan(Request(zapFastOnly: true));
+        Check(plan.CanApply, "backend-only plan can apply without WidBar or WhatBar");
+        Check(Has(plan, PlanActionKind.InstallZapFast), "backend install planned");
+        Check(!Has(plan, PlanActionKind.InstallWhatBar), "WhatBar not installed");
+        Check(!Has(plan, PlanActionKind.OpenWidBarStore), "WidBar not required");
+    }
+
+    private static void BackendOnlyRecoveryGate()
+    {
+        var environment = new FakeEnvironment();
+        TestFixtures.CreateCompatibility(environment);
+        TestFixtures.CreatePayload(environment, TestFixtures.Source, "0.21.3");
+        TestFixtures.AddProfile(environment);
+        var blocked = new InstallerPlanner(environment).Plan(Request(zapFastOnly: true));
+        Check(!blocked.CanApply, "backend-only update still requires the recovery plan");
+        Check(blocked.Blockers.Any(blocker => blocker.Contains("recovery plan", StringComparison.OrdinalIgnoreCase)),
+            "backend-only blocker names the recovery plan");
+
+        var planPath = TestFixtures.CreateRecoveryPlan(environment);
+        var permitted = new InstallerPlanner(environment).Plan(Request(zapFastOnly: true, recoveryPlan: planPath));
+        Check(permitted.CanApply, "verified recovery plan permits a backend-only update");
+        Check(Has(permitted, PlanActionKind.UpdateZapFast), "backend update planned");
+        Check(!Has(permitted, PlanActionKind.InstallWhatBar), "backend-only update did not plan WhatBar");
+    }
+
+    private static void BackendOnlyApply()
+    {
+        var environment = new FakeEnvironment();
+        TestFixtures.CreatePayload(environment, TestFixtures.Source, "0.21.3");
+        var request = Request(zapFastOnly: true, apply: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(new InstallerExecutor(environment).Execute(plan, request), "backend-only apply succeeds");
+        Check(environment.InstalledMsix.Count == 0, "backend-only apply did not install the Store package");
+        Check(environment.FileExists(InstallerPaths.ZapFastExecutable(environment.LocalAppData)), "backend executable installed");
+        Check(environment.RunEntries.Any(entry => entry.Name == InstallerPaths.StartupValueName), "backend startup written");
+        Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "backend-only journal completed");
     }
 
     private static void InterruptedRequiresRecovery()
@@ -858,6 +903,7 @@ internal static class Program
         bool recover = false,
         bool uninstallWhatBar = false,
         bool uninstallZapFast = false,
+        bool zapFastOnly = false,
         string version = "0.21.3",
         string? recoveryPlan = null,
         string? source = TestFixtures.Source) => new()
@@ -873,6 +919,7 @@ internal static class Program
         Uninstall = uninstall,
         UninstallWhatBar = uninstallWhatBar,
         UninstallZapFast = uninstallZapFast,
+        ZapFastOnly = zapFastOnly,
         Recover = recover,
     };
 

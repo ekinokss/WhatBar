@@ -18,6 +18,27 @@ dry-run-first single entry point with independently managed components:
 `--apply` is required to execute a plan. A plan with blockers is never
 executed. `status` and `plan` are read-only.
 
+`src/WhatBar.Installer.Gui` is a thin WinForms front end over the same planner
+and executor. It is used for the GitHub backend-only setup experience. It does
+not contain a second installation implementation and does not manage the Store
+widget.
+
+### Backend-only operation
+
+The `install-zapfast` command (also available as `--zapfast-only`) plans and
+applies only the compatible ZapFast component:
+
+- it does not require, install, register, update or uninstall the WhatBar MSIX;
+- it does not require WidBar;
+- it preserves the payload, recovery-plan, ambiguity, running-client, staging,
+  journal, startup-ownership and independent-uninstall rules;
+- it requires the same verified recovery plan when an existing profile is
+  detected;
+- it never starts ZapFast.
+
+The backend setup utility is unsigned. It states that fact and does not claim
+Authenticode or an independently verified publisher identity.
+
 ## Installation detection
 
 The detector inventories every discovered backend instead of returning the
@@ -206,10 +227,11 @@ reports only.
 
 ## Remaining gates
 
-- Trusted publisher/certificate, MSIX package-family migration and signature
-  verification.
+- Trusted Store publisher/package identity and package-family migration.
+- Signature verification for any non-Store MSIX path; the Store package is
+  verified by the Store.
 - Interactive VM validation of fresh install, upgrade, rollback, startup,
   uninstall, trimmed-package runtime loading and actual WidBar host discovery.
 - Microsoft/MPL/font/WhatsApp legal review and binary-distribution approval.
-- The upstream compatibility backend must never self-update; the installer
-  owns compatible-backend updates.
+- The upstream compatibility backend must never self-update; the backend setup
+  utility owns compatible-backend updates.
