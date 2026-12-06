@@ -29,6 +29,8 @@ Submission context:
 >    only. It does not open a WhatsApp connection, read a real bridge, navigate a
 >    real chat, send a message or mark anything read.
 > 5. Close the demo window. Temporary demo state is discarded.
+> 6. Choose **Licenses** in the footer to open the bundled MIT license and
+>    third-party notices page. It is local to the package and needs no network.
 >
 > **Live widget path (optional; requires external software and an account)**
 >
@@ -62,6 +64,8 @@ Submission context:
 - [ ] Launch from Start and confirm the standalone status window opens.
 - [ ] Confirm **Preview demo** opens and displays the SIMULATED DATA banner.
 - [ ] Confirm demo navigation and mark-all-read controls are inert.
+- [ ] Confirm **Licenses** opens the bundled notices page without a network
+      request.
 - [ ] Confirm no WhatsApp login, QR pairing or second session is requested.
 - [ ] Confirm the package identity and publisher match the Partner Center
       product.

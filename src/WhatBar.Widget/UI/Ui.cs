@@ -3,6 +3,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.UI;
 
 namespace WhatBar.Widget.UI;
@@ -10,7 +11,7 @@ namespace WhatBar.Widget.UI;
 /// <summary>Small builders shared by the taskbar preview and the flyout.</summary>
 internal static class Ui
 {
-    public static readonly Color WhatsAppGreen = Color.FromArgb(255, 37, 211, 102);
+    public static readonly Color WhatBarAccent = Color.FromArgb(255, 15, 108, 189);
     public static readonly Color BadgeRed = Color.FromArgb(255, 217, 48, 37);
     public static readonly Color CautionAmber = Color.FromArgb(255, 183, 121, 31);
     public static readonly Color CriticalRed = Color.FromArgb(255, 196, 43, 28);
@@ -49,20 +50,42 @@ internal static class Ui
         Foreground = foreground,
     };
 
-    /// <summary>The WhatsApp-style rounded green mark used in both surfaces.</summary>
-    public static Grid WhatsAppMark(double size)
+    public static LinearGradientBrush WhatBarGradient() => new()
+    {
+        StartPoint = new Point(0, 0),
+        EndPoint = new Point(1, 1),
+        GradientStops =
+        {
+            new GradientStop { Color = Color.FromArgb(255, 11, 79, 156), Offset = 0 },
+            new GradientStop { Color = Color.FromArgb(255, 24, 167, 201), Offset = 1 },
+        },
+    };
+
+    /// <summary>The original WhatBar rounded-square W mark.</summary>
+    public static Grid WhatBarMark(double size)
     {
         var mark = new Grid { Width = size, Height = size };
         mark.Children.Add(new Border
         {
             Width = size,
             Height = size,
-            CornerRadius = new CornerRadius(size / 2),
-            Background = Solid(WhatsAppGreen),
-            Child = Icon("\uE8BD", size * 0.5, Solid(Colors.White)),
+            CornerRadius = new CornerRadius(size * 0.22),
+            Background = WhatBarGradient(),
+            Child = WhatBarGlyph(size * 0.58),
         });
         return mark;
     }
+
+    public static TextBlock WhatBarGlyph(double size) => new()
+    {
+        Text = "W",
+        Foreground = Solid(Colors.White),
+        FontFamily = new FontFamily("Segoe UI"),
+        FontWeight = FontWeights.Black,
+        FontSize = size,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
 
     public static Border Avatar(string displayName)
     {
@@ -100,7 +123,7 @@ internal static class Ui
             Height = 18,
             Padding = new Thickness(4, 0, 4, 0),
             CornerRadius = new CornerRadius(9),
-            Background = Solid(WhatsAppGreen),
+            Background = Solid(WhatBarAccent),
             HorizontalAlignment = HorizontalAlignment.Right,
             Child = new TextBlock
             {

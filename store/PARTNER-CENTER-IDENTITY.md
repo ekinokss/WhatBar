@@ -29,14 +29,12 @@ seller/publisher ID is account-level and is not part of the package manifest.
 
 ## Privacy policy URL
 
-Proposed GitHub Pages URL:
+Live GitHub Pages URL:
 
 `https://ekinokss.github.io/WhatBar/privacy/`
 
-This URL is **not live yet**. The owner must merge the Store preparation branch
-to `main` and enable GitHub Pages from `main` / `/docs`; see
-[`GITHUB-PAGES.md`](GITHUB-PAGES.md). Do not paste a placeholder URL into
-Partner Center.
+The page is served from `main` / `/docs` over HTTPS and was verified public; see
+[`GITHUB-PAGES.md`](GITHUB-PAGES.md). Use this exact URL in Partner Center.
 
 ## Development identity (preserved, do not submit)
 

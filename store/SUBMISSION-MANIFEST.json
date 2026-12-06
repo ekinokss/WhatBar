@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "product": "WhatBar",
-  "milestone": "M7F-A",
+  "milestone": "M7F-C",
   "status": "FINAL_UNSIGNED_STORE_PACKAGE_PREPARED",
   "source": {
-    "accepted_main": "d248bf94893cb10f435cbc2bdc2963bac9e5545b",
-    "accepted_tree": "2bfa06e68ee44371beabebbb9183ae92e3c2f25e",
-    "store_preparation_branch": "m7e-e/store-release-prep",
-    "store_preparation_commit": "661e3c6563fdb0d29dff47630d25166aad26b7d0"
+    "accepted_main": "82e07121d3c641fc70953e272043c491f3561d97",
+    "store_preparation_branch": "m7f-c/branding-closeout",
+    "store_preparation_commit": null,
+    "note": "The Store identity was substituted only in the isolated build worktree; the tracked development manifest was restored."
   },
   "store_identity": {
     "identity_name": "ekinoks.WhatBar",
@@ -21,15 +21,22 @@
   },
   "package": {
     "file": "WhatBar-1.0.0.0-x64-store.msixupload",
-    "size": 44740346,
-    "sha256": "23035876931A5C864F618DB0160F070BEB03B758A17766C5C776C2194BDAC81F",
+    "size": 44934561,
+    "sha256": "BFB0FA36B976DFA36C6736BBA51533AE3FE70624CAA08B9B9B28E9FF97C2B4C0",
+    "bundle_sha256": "401A5605DB1E23F1DE35372F6825ABA05F46D17B0DA6FCD4D2ADCE4E05509662",
+    "app_msix_sha256": "16CC6C7C173BCE8DF7222008FA707408C91A41EA40ADAC4704860132D1D79B16",
     "version": "1.0.0.0",
     "architecture": "x64",
     "signed": false,
-    "files_total": 290,
-    "unpacked_bytes_total": 114032059,
+    "files_total": 288,
+    "bundle_files_total": 332,
+    "unpacked_bytes_total": 114070307,
+    "bundle_unpacked_bytes_total": 114507200,
     "capabilities": ["runFullTrust"],
-    "trimmed": true
+    "trimmed": true,
+    "licenses_included": true,
+    "license_file_count": 45,
+    "in_app_notices_action": true
   },
   "listing": {
     "title": "WhatBar",
@@ -38,8 +45,8 @@
     "dependency_disclosure_first": true,
     "privacy_policy_source": "PRIVACY-POLICY.md",
     "privacy_policy_html": "privacy-policy.html",
-    "proposed_privacy_url": "https://ekinokss.github.io/WhatBar/privacy/",
-    "privacy_url_live": false,
+    "privacy_url": "https://ekinokss.github.io/WhatBar/privacy/",
+    "privacy_url_live": true,
     "support_url": "https://github.com/ekinokss/WhatBar/issues"
   },
   "assets": {
@@ -48,16 +55,16 @@
       "assets/screenshots/01-status-1920x1080.png",
       "assets/screenshots/02-demo-1920x1080.png",
       "assets/screenshots/03-demo-flyout-1920x1080.png",
-      "assets/screenshots/04-widbar-layout-1920x1080.png"
+      "assets/screenshots/04-licenses-1920x1080.png"
     ],
     "checksums": "assets/SHA256SUMS.txt"
   },
   "blockers": [
-    "GitHub Pages privacy URL is not live.",
-    "Trademark/legal review of the icon and descriptive names is outstanding.",
+    "Microsoft end-user-terms and indemnity gap requires owner/legal resolution.",
+    "Trademark/legal review of the replacement mark and descriptive names is outstanding.",
     "Age-rating questionnaire and certification are not complete.",
     "Store submission has not been made.",
-    "WidBar Showcase must wait until the Store listing is public.",
+    "WidBar Showcase catalog PR must wait until the Store listing is public.",
     "Backend public release requires separate owner approval."
   ]
 }

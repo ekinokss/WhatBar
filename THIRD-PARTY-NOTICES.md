@@ -43,9 +43,10 @@ source-graph inventories, not a byte-for-byte binary analysis.
 
 The WhatBar MSIX uses Microsoft Windows App SDK 2.6.4 and declares framework
 dependencies on Windows App Runtime 2.6.4 and Microsoft.VCLibs 14.0. The
-package also contains binplaced Windows App SDK, WebView2, Windows ML/ONNX
-Runtime, DirectML, WinUI and related runtime files. These components are
-**not** MIT.
+package contains binplaced Windows App SDK, WebView2, WinUI and related runtime
+files. The untrimmed build graph can also reference Windows ML/ONNX Runtime and
+DirectML, but this Store package is trimmed and does not carry their binaries.
+These components are **not** MIT.
 
 The license and notice files below are the exact texts shipped in the
 corresponding NuGet packages (Windows App SDK 2.6.4, WebView2 1.0.3719.77 and
@@ -61,12 +62,17 @@ older Microsoft texts previously committed here.
 - .NET 8.0.33 runtime license: [`licenses/dotnet-runtime-LICENSE.txt`](licenses/dotnet-runtime-LICENSE.txt)
 - .NET 8.0.33 third-party notices: [`licenses/dotnet-runtime-ThirdPartyNotices.txt`](licenses/dotnet-runtime-ThirdPartyNotices.txt)
 
-Microsoft's terms govern distribution of binplaced Windows App SDK files,
-including notices and end-user terms. A public distributor must review those
-terms and include the required material; this notice is not a legal clearance.
-Microsoft VCLibs and Windows App Runtime are framework dependencies; they are
-not relicensed by WhatBar. No Microsoft certificate, trusted-root workaround or
-security-policy change is included.
+Microsoft's terms govern distribution of binplaced Windows App SDK files.
+The Microsoft redistributable-code terms require the distributed application to
+add significant primary functionality, to be licensed to end users under terms
+at least as protective as Microsoft's, and to carry an indemnity for Microsoft.
+WhatBar currently ships under the MIT License and has no separate end-user
+licence or indemnity flow. That gap is an unresolved distributor obligation and
+is recorded in `store/LEGAL-REVIEW.md` and
+`store/REDISTRIBUTION-CHECKLIST.md`; these notices alone do not grant
+redistribution rights. Microsoft VCLibs and Windows App Runtime are framework
+dependencies; they are not relicensed by WhatBar. No Microsoft certificate,
+trusted-root workaround or security-policy change is included.
 
 See [`docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md`](docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md)
 for the separate source-publication and binary-distribution checklists.
@@ -112,9 +118,11 @@ See [`licenses/Inter-OFL-1.1.txt`](licenses/Inter-OFL-1.1.txt),
 and [`licenses/Lucide-Feather-icons.txt`](licenses/Lucide-Feather-icons.txt).
 The demo assets are not part of the release binary.
 
-The WhatBar package tile images were added by the project owner in the initial
-project commit; their provenance was reviewed and they are retained as
-original WhatBar assets. They contain no third-party attribution metadata.
+The WhatBar package images were replaced in M7F-C with an original project mark:
+a blue-to-teal gradient rounded square, a white bold W drawn with the Segoe UI
+Black system font, and an amber unread dot. The rasters were generated from
+project code and contain no WhatsApp, Meta, WidBar or ZapFast artwork, logos or
+attribution metadata.
 
 ## Excluded private material
 

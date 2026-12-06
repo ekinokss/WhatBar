@@ -1,39 +1,54 @@
 # Store icon review
 
-Status: visual review only, not legal advice or trademark clearance.
+Status: visual review of the replacement mark; not legal advice or trademark
+clearance.
 
 ## Result
 
-**Obvious resemblance: yes, materially.**
+**WhatsApp resemblance: no material resemblance found.**
 
-The accepted Store tile is a bright-green rounded square containing a white
-speech bubble with a small tail. WhatsApp's well-known mark is also a green
-speech bubble, historically containing a white telephone handset. The WhatBar
-mark is not identical — it has no handset and a different bubble silhouette —
-but the colour, rounded-square presentation and speech-bubble motif are close
-enough that ordinary users could associate it with WhatsApp/Meta.
+The M7F-C identity replaces the earlier green speech-bubble tile. The new mark
+is an original rounded square with a blue-to-teal gradient, a white bold **W**
+and a small amber unread dot at the upper right. It contains no speech bubble,
+telephone handset, WhatsApp/Meta green or third-party logo artwork.
+
+Palette:
+
+- gradient `#0B4F9C` to `#18A7C9`;
+- white glyph;
+- amber unread dot `#FFB020`.
+
+## Size review
+
+Checked in the generated rasters at 16, 24, 32, 48, 256 and 300 pixels, plus
+the Medium, Wide, Large and Small tile compositions and the taskbar.
+
+- The W stays legible at 16 and 32 pixels; the rounded-square silhouette
+  remains recognizable at taskbar and tile sizes.
+- The unread dot is retained at small sizes without a white ring, and with the
+  ring at larger sizes, so it does not dissolve into the background.
+- The mark reads on both light and dark backgrounds because it carries its own
+  gradient plate and white glyph.
+- The tile compositions keep the mark clear of the tile text-safe area.
 
 ## Risk
 
-- Possible trademark/trade-dress confusion with WhatsApp/Meta.
-- The mark is used as the primary Store icon and in the widget header, so the
-  association is prominent.
-- Descriptive use of the word "WhatsApp" in the listing is a separate issue from
-  the icon; this review concerns the visual mark only.
-- No legal clearance is claimed.
+- The letter W is generic; this review does not claim trademark clearance.
+- No WhatsApp, Meta, WidBar or ZapFast logo, colour or motif is used.
+- Descriptive use of the word "WhatsApp" in the listing is separate from the
+  visual mark; this review concerns the mark only.
 
 ## Recommendation
 
-- Obtain trademark counsel or replace the mark with a more distinctive WhatBar
-  identity before public Store submission if advised.
-- Do not add a WhatsApp phone handset or use WhatsApp/Meta logo assets.
-- Replacing the icon requires a new Store package build and resubmission because
-  the accepted M7F-A package embeds the current images. M7F-B did not rebuild
-  the Store package under the current constraints.
+- Use the replacement identity for the Store package, Store tile and WidBar
+  Showcase icon.
+- Keep the original project-owned source art in the repository and retain the
+  generated rasters with the package.
+- Obtain trademark/legal review before public submission if advised. This
+  document does not approve the mark and does not claim clearance.
 
 ## Package impact
 
-The exact accepted package
-`WhatBar-1.0.0.0-x64-store.msixupload` still contains the reviewed icon. The
-owner should decide whether to submit as-is, obtain advice, or prepare a later
-branding package. This document does not approve the mark.
+The final M7F-C `.msixupload` embeds the replacement images. The previous
+M7F-A package with the green speech-bubble mark is superseded and must not be
+submitted.

@@ -71,8 +71,8 @@ Get-FileHash .\WhatBar-Backend-Setup.exe -Algorithm SHA256
 ```
 
 Compare with the release's `SHA256SUMS.txt` and the checksum in the release
-notes. Where GitHub attestations are available, verify the artifact against the
-repository:
+notes. If, and only if, the release publishes a GitHub attestation for that
+exact artifact hash, verify it against the repository:
 
 ```powershell
 gh attestation verify .\ZapFast-<version>-whatbar-compat.zip -R ekinokss/WhatBar

@@ -70,7 +70,7 @@ internal sealed class BackendSetupForm : Form
         {
             Text = "Backend only. This tool does not install, register, update or uninstall the Microsoft Store WhatBar widget or WidBar.\n\n" +
                    "This setup tool and the backend are unsigned. Windows may warn that the publisher is unknown, and Smart App Control may block them. " +
-                   "Verify the release SHA-256 and GitHub attestation before continuing. This tool does not claim Authenticode or an independently verified publisher identity.",
+                   "Compare the published SHA-256 checksums with the exact files you downloaded before continuing; a GitHub attestation is additional provenance only when it covers those exact hashes. This tool does not claim Authenticode or an independently verified publisher identity.",
             AutoSize = false,
             Height = 96,
             Dock = DockStyle.Fill,
