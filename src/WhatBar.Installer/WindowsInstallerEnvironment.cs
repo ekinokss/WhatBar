@@ -44,7 +44,9 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
         const string script = """
             $ErrorActionPreference = 'SilentlyContinue'
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
-            $items = Get-AppxPackage | ForEach-Object {
+            $items = Get-AppxPackage | Where-Object {
+              $_.Name -notlike 'Microsoft*' -and $_.Name -notlike 'MicrosoftCorporationII*'
+            } | ForEach-Object {
               $manifest = Join-Path $_.InstallLocation 'AppxManifest.xml'
               $isHost = $false
               if (Test-Path -LiteralPath $manifest) {
@@ -61,7 +63,7 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
             }
             @($items) | ConvertTo-Json -Compress -Depth 3
             """;
-        var output = Run("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote(script));
+        var output = Run(PowerShellPath(), "-NoLogo -NoProfile -NonInteractive -Command " + Quote(script));
         if (string.IsNullOrWhiteSpace(output))
         {
             return [];
@@ -285,10 +287,10 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
     }
 
     public void InstallMsix(string path) =>
-        RunChecked("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote($"Add-AppxPackage -Path '{Escape(path)}' -ErrorAction Stop"));
+        RunChecked(PowerShellPath(), "-NoLogo -NoProfile -NonInteractive -Command " + Quote($"Add-AppxPackage -Path '{Escape(path)}' -ErrorAction Stop"));
 
     public void UninstallMsix(string packageName) =>
-        RunChecked("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote($"$pkg = Get-AppxPackage -Name '{Escape(packageName)}'; if ($pkg) {{ $pkg | Remove-AppxPackage -ErrorAction Stop }}"));
+        RunChecked(PowerShellPath(), "-NoLogo -NoProfile -NonInteractive -Command " + Quote($"$pkg = Get-AppxPackage -Name '{Escape(packageName)}'; if ($pkg) {{ $pkg | Remove-AppxPackage -ErrorAction Stop }}"));
 
     public void UninstallMsi(string productCode)
     {
@@ -408,6 +410,22 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
         StringBuilder value,
         ref int length);
 
+    private static string PowerShellPath()
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (string.IsNullOrWhiteSpace(windows) || !Path.IsPathFullyQualified(windows))
+        {
+            throw new InvalidOperationException("The Windows directory could not be resolved.");
+        }
+        var path = Path.GetFullPath(Path.Combine(
+            windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("Windows PowerShell was not found.", path);
+        }
+        return path;
+    }
+
     private static string Escape(string text) => text.Replace("'", "''");
 
     private static string Quote(string text) => "\"" + text.Replace("\"", "\\\"") + "\"";
@@ -437,9 +455,15 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
             },
         };
         process.Start();
-        var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-        process.WaitForExit(120_000);
-        return (process.ExitCode, output.Trim());
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(120_000))
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException($"{Path.GetFileName(fileName)} did not exit within 120 seconds.");
+        }
+        Task.WaitAll(stdout, stderr);
+        return (process.ExitCode, (stdout.Result + stderr.Result).Trim());
     }
 
     private sealed class PackageRow

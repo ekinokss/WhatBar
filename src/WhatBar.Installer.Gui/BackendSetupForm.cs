@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using WhatBar.Installer;
 
 namespace WhatBar.Installer.Gui;
@@ -6,7 +5,8 @@ namespace WhatBar.Installer.Gui;
 /// <summary>
 /// Thin backend-only setup front end. All planning, validation, staging,
 /// journaling, recovery and startup ownership stay in the qualified installer
-/// engine; this form only collects paths, shows the plan and asks to apply it.
+/// engine; this form collects inputs on the UI thread, reviews one immutable
+/// plan and only applies that exact plan after confirmation.
 /// </summary>
 internal sealed class BackendSetupForm : Form
 {
@@ -17,6 +17,8 @@ internal sealed class BackendSetupForm : Form
     private readonly TextBox _recovery = new();
     private readonly CheckBox _startup = new();
     private readonly TextBox _log = new();
+    private readonly Button _payloadBrowse = new();
+    private readonly Button _recoveryBrowse = new();
     private readonly Button _review = new();
     private readonly Button _apply = new();
     private readonly Button _status = new();
@@ -24,6 +26,8 @@ internal sealed class BackendSetupForm : Form
     private readonly Button _resume = new();
     private readonly Button _clear = new();
 
+    private bool _initializing = true;
+    private bool _busy;
     private InstallPlan? _reviewedPlan;
     private InstallRequest? _reviewedRequest;
 
@@ -32,8 +36,9 @@ internal sealed class BackendSetupForm : Form
         _environment = new LoggingInstallerEnvironment(_inner, AppendLog);
         Text = "WhatBar backend setup";
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(760, 680);
-        Size = new Size(820, 760);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(720, 520);
+        Size = new Size(780, 600);
         Font = new Font("Segoe UI", 9F);
 
         var layout = new TableLayoutPanel
@@ -45,13 +50,10 @@ internal sealed class BackendSetupForm : Form
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (var row = 0; row < 7; row++)
+        {
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var title = new Label
@@ -86,10 +88,11 @@ internal sealed class BackendSetupForm : Form
         payloadRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _payload.Dock = DockStyle.Fill;
         _payload.PlaceholderText = "Extracted ZapFast-<version>-whatbar-compat folder";
-        var payloadBrowse = new Button { Text = "Browse...", AutoSize = true };
-        payloadBrowse.Click += (_, _) => BrowseFolder(_payload);
+        _payloadBrowse.Text = "Browse...";
+        _payloadBrowse.AutoSize = true;
+        _payloadBrowse.Click += (_, _) => BrowseFolder(_payload);
         payloadRow.Controls.Add(_payload, 0, 0);
-        payloadRow.Controls.Add(payloadBrowse, 1, 0);
+        payloadRow.Controls.Add(_payloadBrowse, 1, 0);
         layout.Controls.Add(payloadRow, 1, 2);
 
         layout.Controls.Add(FieldLabel("Expected version"), 0, 3);
@@ -103,10 +106,11 @@ internal sealed class BackendSetupForm : Form
         recoveryRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _recovery.Dock = DockStyle.Fill;
         _recovery.PlaceholderText = "Required when an existing WhatsApp profile is detected";
-        var recoveryBrowse = new Button { Text = "Browse...", AutoSize = true };
-        recoveryBrowse.Click += (_, _) => BrowseFile(_recovery);
+        _recoveryBrowse.Text = "Browse...";
+        _recoveryBrowse.AutoSize = true;
+        _recoveryBrowse.Click += (_, _) => BrowseFile(_recovery);
         recoveryRow.Controls.Add(_recovery, 0, 0);
-        recoveryRow.Controls.Add(recoveryBrowse, 1, 0);
+        recoveryRow.Controls.Add(_recoveryBrowse, 1, 0);
         layout.Controls.Add(recoveryRow, 1, 4);
 
         _startup.Text = "Create the WhatBar-owned ZapFast startup entry";
@@ -125,8 +129,8 @@ internal sealed class BackendSetupForm : Form
         ConfigureButton(_apply, "Install / Update", ApplyAsync);
         ConfigureButton(_status, "Status", ShowStatus);
         ConfigureButton(_uninstall, "Uninstall backend", UninstallAsync);
-        ConfigureButton(_resume, "Resume recovery", () => RecoverAsync(resume: true));
-        ConfigureButton(_clear, "Clear journal", () => RecoverAsync(resume: false));
+        ConfigureButton(_resume, "Resume recovery", ResumeAsync);
+        ConfigureButton(_clear, "Clear journal", ClearJournalAsync);
         _apply.Enabled = false;
         buttons.Controls.AddRange([_review, _apply, _status, _uninstall, _resume, _clear]);
         layout.Controls.Add(buttons, 0, 6);
@@ -142,6 +146,14 @@ internal sealed class BackendSetupForm : Form
         layout.SetColumnSpan(_log, 2);
 
         Controls.Add(layout);
+        _payload.TextChanged += InputsChanged;
+        _version.TextChanged += InputsChanged;
+        _recovery.TextChanged += InputsChanged;
+        _startup.CheckedChanged += InputsChanged;
+        FormClosing += OnFormClosing;
+
+        AutoDetectPayload();
+        _initializing = false;
         AppendLog("Ready. Review the plan before applying. The installer never starts ZapFast.");
         Shown += (_, _) => ShowStatus();
     }
@@ -160,6 +172,20 @@ internal sealed class BackendSetupForm : Form
         button.AutoSize = true;
         button.Margin = new Padding(0, 0, 8, 0);
         button.Click += (_, _) => action();
+    }
+
+    private void AutoDetectPayload()
+    {
+        var candidates = PayloadLocator.Find(AppContext.BaseDirectory);
+        if (candidates.Count == 1)
+        {
+            _payload.Text = candidates[0];
+            AppendLog("Detected backend payload beside the setup utility: " + candidates[0]);
+        }
+        else if (candidates.Count > 1)
+        {
+            AppendLog("More than one backend payload folder was found beside the setup utility. Choose the intended folder.");
+        }
     }
 
     private void BrowseFolder(TextBox target)
@@ -189,7 +215,28 @@ internal sealed class BackendSetupForm : Form
         }
     }
 
-    private InstallRequest BuildInstallRequest(bool apply) => new()
+    private void InputsChanged(object? sender, EventArgs e)
+    {
+        if (_initializing)
+        {
+            return;
+        }
+        var hadReview = _reviewedPlan is not null;
+        InvalidateReview(hadReview ? "Inputs changed. Review the exact plan again before applying." : null);
+    }
+
+    private void InvalidateReview(string? reason)
+    {
+        _reviewedPlan = null;
+        _reviewedRequest = null;
+        _apply.Enabled = false;
+        if (reason is not null)
+        {
+            AppendLog(reason);
+        }
+    }
+
+    private InstallRequest CaptureInstallRequest(bool apply) => new()
     {
         ZapFastOnly = true,
         ZapFastSourceDirectory = NullIfWhite(_payload.Text),
@@ -201,150 +248,251 @@ internal sealed class BackendSetupForm : Form
 
     private async void ReviewAsync()
     {
-        await RunAsync("Reviewing the backend plan...", () =>
+        if (_busy)
         {
-            var request = BuildInstallRequest(apply: false);
-            var plan = new InstallerPlanner(_environment).Plan(request);
-            BeginInvoke(() =>
-            {
-                _reviewedPlan = plan;
-                _reviewedRequest = request;
-                _apply.Enabled = plan.CanApply;
-                PrintPlan(plan);
-            });
-        });
+            return;
+        }
+
+        var request = CaptureInstallRequest(apply: false);
+        var plan = await RunAsync("Reviewing the backend plan...",
+            () => new InstallerPlanner(_environment).Plan(request));
+        if (plan is null)
+        {
+            return;
+        }
+
+        _reviewedPlan = plan;
+        _reviewedRequest = request;
+        PrintPlan(plan);
+        _apply.Enabled = plan.CanApply;
     }
 
     private async void ApplyAsync()
     {
-        if (_reviewedPlan is null || _reviewedRequest is null)
+        if (_busy || _reviewedPlan is null || _reviewedRequest is null)
         {
             AppendLog("Review the plan first.");
             return;
         }
 
-        var request = _reviewedRequest with { Apply = true };
-        if (MessageBox.Show(
-                this,
-                "Apply the reviewed backend plan?\n\nThe Microsoft Store widget is not touched. The backend is unsigned.",
-                "Apply backend plan",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning) != DialogResult.Yes)
+        var current = CaptureInstallRequest(apply: false);
+        if (current != _reviewedRequest)
+        {
+            InvalidateReview("Inputs changed. Review the exact plan again before applying.");
+            return;
+        }
+
+        var checkedPlan = await RunAsync("Revalidating the reviewed plan...",
+            () => new InstallerPlanner(_environment).Plan(current));
+        if (checkedPlan is null)
         {
             return;
         }
 
-        await RunAsync("Applying the backend plan...", () =>
+        if (!checkedPlan.CanApply || !SamePlan(_reviewedPlan, checkedPlan))
         {
-            var ok = new InstallerExecutor(_environment).Execute(_reviewedPlan, request);
-            AppendLog(ok ? "Backend operation completed." : "Backend operation did not complete; review the log and journal.");
-            _reviewedPlan = null;
-            _reviewedRequest = null;
-            BeginInvoke(() => _apply.Enabled = false);
-        });
+            _reviewedPlan = checkedPlan;
+            _reviewedRequest = current;
+            _apply.Enabled = checkedPlan.CanApply;
+            PrintPlan(checkedPlan);
+            AppendLog("The machine state or plan changed. Review the updated plan before applying.");
+            return;
+        }
+
+        if (!Confirm(checkedPlan, "Apply backend operation"))
+        {
+            return;
+        }
+
+        var request = current with { Apply = true };
+        var ok = await RunAsync("Applying the reviewed backend plan...",
+            () => new InstallerExecutor(_environment).Execute(checkedPlan, request));
+        AppendLog(ok == true
+            ? "Backend operation completed."
+            : "Backend operation did not complete; review the log and journal.");
+        InvalidateReview("Review again before another operation.");
     }
 
-    private void ShowStatus()
+    private async void ShowStatus()
     {
-        try
+        if (_busy)
         {
-            var state = new InstallationDetector(_environment).Detect();
-            AppendLog($"WidBar: {(state.WidBar.Installed ? state.WidBar.Version?.ToString() ?? "installed" : "not installed")}");
-            AppendLog($"WhatBar Store package: {(state.WhatBar.Installed ? state.WhatBar.Version?.ToString() ?? "installed" : "not installed")}");
-            AppendLog($"ZapFast installations: {state.ZapFast.InstalledCount}");
-            foreach (var installation in state.ZapFast.Official
-                         .Concat(state.ZapFast.Compatibility)
-                         .Concat(state.ZapFast.Portable)
-                         .Concat(state.ZapFast.Unverified))
-            {
-                AppendLog($"  [{installation.Kind}] {installation.Version?.ToString() ?? "unknown"} {installation.ExecutablePath}");
-            }
-            AppendLog($"ZapFast running: {state.ZapFast.Running}");
-            foreach (var profile in state.ProfileDirectories)
-            {
-                AppendLog($"Existing profile: {profile}");
-            }
-            if (state.Journal is not null)
-            {
-                AppendLog($"Journal: schema {state.Journal.Schema}, {state.Journal.Status}, {state.Journal.Operation}, resumable {state.Journal.CanResume}");
-            }
+            return;
         }
-        catch (Exception error)
+
+        var state = await RunAsync("Reading installer status...",
+            () => new InstallationDetector(_environment).Detect());
+        if (state is null)
         {
-            AppendLog("Status failed: " + error.Message);
+            return;
+        }
+
+        AppendLog($"WidBar: {(state.WidBar.Installed ? state.WidBar.Version?.ToString() ?? "installed" : "not installed")}");
+        AppendLog($"WhatBar Store package: {(state.WhatBar.Installed ? state.WhatBar.Version?.ToString() ?? "installed" : "not installed")}");
+        AppendLog($"ZapFast installations: {state.ZapFast.InstalledCount}");
+        foreach (var installation in state.ZapFast.Official
+                     .Concat(state.ZapFast.Compatibility)
+                     .Concat(state.ZapFast.Portable)
+                     .Concat(state.ZapFast.Unverified))
+        {
+            AppendLog($"  [{installation.Kind}] {installation.Version?.ToString() ?? "unknown"} {installation.ExecutablePath}");
+        }
+        AppendLog($"ZapFast running: {state.ZapFast.Running}");
+        foreach (var profile in state.ProfileDirectories)
+        {
+            AppendLog("Existing profile: " + profile);
+        }
+        if (state.Journal is not null)
+        {
+            AppendLog($"Journal: schema {state.Journal.Schema}, {state.Journal.Status}, {state.Journal.Operation} ({state.Journal.OperationId}), resumable {state.Journal.CanResume}");
         }
     }
 
     private async void UninstallAsync()
     {
+        if (_busy)
+        {
+            return;
+        }
+
+        var request = new InstallRequest
+        {
+            ZapFastOnly = true,
+            Uninstall = true,
+            UninstallZapFast = true,
+            Apply = false,
+        };
+        var plan = await RunAsync("Planning the backend uninstall...",
+            () => new InstallerPlanner(_environment).Plan(request));
+        if (plan is null)
+        {
+            return;
+        }
+        PrintPlan(plan);
+        if (!plan.CanApply)
+        {
+            AppendLog("Uninstall is blocked; no changes made.");
+            return;
+        }
+        if (!Confirm(plan, "Uninstall backend"))
+        {
+            return;
+        }
+
+        var ok = await RunAsync("Removing the backend...",
+            () => new InstallerExecutor(_environment).Execute(plan, request with { Apply = true }));
+        AppendLog(ok == true ? "Backend uninstall completed." : "Backend uninstall did not complete.");
+        InvalidateReview(null);
+    }
+
+    private async void ResumeAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        var request = new InstallRequest
+        {
+            ZapFastOnly = true,
+            Recover = true,
+            RecoverResume = true,
+            Apply = false,
+        };
+        var plan = await RunAsync("Planning the recorded backend recovery...",
+            () => new InstallerPlanner(_environment).Plan(request));
+        if (plan is null)
+        {
+            return;
+        }
+        PrintPlan(plan);
+        if (!plan.CanApply)
+        {
+            AppendLog("Recovery is blocked; no changes made.");
+            return;
+        }
+        if (!Confirm(plan, "Resume backend recovery"))
+        {
+            return;
+        }
+
+        var ok = await RunAsync("Resuming the recorded backend operation...",
+            () => new InstallerExecutor(_environment).Execute(plan, request with { Apply = true }));
+        AppendLog(ok == true ? "Recovery operation completed." : "Recovery operation did not complete.");
+        InvalidateReview(null);
+    }
+
+    private async void ClearJournalAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        var state = await RunAsync("Reading the recovery journal...",
+            () => new InstallationDetector(_environment).Detect());
+        if (state?.Journal is not { } journal)
+        {
+            AppendLog("There is no interrupted journal to clear.");
+            return;
+        }
         if (MessageBox.Show(
                 this,
-                "Remove only the compatible ZapFast backend and its WhatBar-owned startup entry?\n\nThe Microsoft Store widget and WhatsApp profile are preserved.",
-                "Uninstall backend",
+                $"Clear the recovery journal for operation {journal.Operation} ({journal.OperationId})?\n\n" +
+                "This only discards the recovery record. It does not restore or roll back any installation and does not undo completed actions. " +
+                "Backend and widget files are not changed.",
+                "Clear journal",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             return;
         }
 
-        await RunAsync("Planning the backend uninstall...", () =>
+        var request = new InstallRequest
         {
-            var request = new InstallRequest
-            {
-                ZapFastOnly = true,
-                Uninstall = true,
-                UninstallZapFast = true,
-                Apply = true,
-            };
-            var plan = new InstallerPlanner(_environment).Plan(request);
-            PrintPlan(plan);
-            if (!plan.CanApply)
-            {
-                AppendLog("Uninstall is blocked; no changes made.");
-                return;
-            }
-            AppendLog(new InstallerExecutor(_environment).Execute(plan, request)
-                ? "Backend uninstall completed."
-                : "Backend uninstall did not complete.");
-        });
+            ZapFastOnly = true,
+            Recover = true,
+            RecoverClear = true,
+            ConfirmJournalClear = true,
+            Apply = false,
+        };
+        var plan = await RunAsync("Planning the journal clear...",
+            () => new InstallerPlanner(_environment).Plan(request));
+        if (plan is null)
+        {
+            return;
+        }
+        PrintPlan(plan);
+        if (!plan.CanApply)
+        {
+            AppendLog("Clear is blocked; the journal was not changed.");
+            return;
+        }
+        if (!Confirm(plan, "Clear journal"))
+        {
+            return;
+        }
+
+        var ok = await RunAsync("Clearing the journal...",
+            () => new InstallerExecutor(_environment).Execute(plan, request with { Apply = true }));
+        AppendLog(ok == true
+            ? "Journal cleared. No installation was restored or rolled back."
+            : "Journal clear did not complete.");
+        InvalidateReview(null);
     }
 
-    private async void RecoverAsync(bool resume)
-    {
-        await RunAsync(resume ? "Resuming the recorded operation..." : "Clearing the journal...", () =>
-        {
-            var request = new InstallRequest
-            {
-                ZapFastOnly = true,
-                Recover = true,
-                RecoverResume = resume,
-                RecoverClear = !resume,
-                Apply = true,
-            };
-            var plan = new InstallerPlanner(_environment).Plan(request);
-            PrintPlan(plan);
-            if (!plan.CanApply)
-            {
-                AppendLog("Recovery is blocked; no changes made.");
-                return;
-            }
-            AppendLog(new InstallerExecutor(_environment).Execute(plan, request)
-                ? "Recovery operation completed."
-                : "Recovery operation did not complete.");
-        });
-    }
-
-    private async Task RunAsync(string message, Action work)
+    private async Task<T?> RunAsync<T>(string message, Func<T> work)
     {
         SetBusy(true);
         AppendLog(message);
         try
         {
-            await Task.Run(work);
+            return await Task.Run(work);
         }
         catch (Exception error)
         {
             AppendLog("Operation failed: " + error.Message);
+            return default;
         }
         finally
         {
@@ -354,16 +502,49 @@ internal sealed class BackendSetupForm : Form
 
     private void SetBusy(bool busy)
     {
+        _busy = busy;
         UseWaitCursor = busy;
-        foreach (var button in new[] { _review, _apply, _status, _uninstall, _resume, _clear })
+        _payload.Enabled = !busy;
+        _version.Enabled = !busy;
+        _recovery.Enabled = !busy;
+        _startup.Enabled = !busy;
+        _payloadBrowse.Enabled = !busy;
+        _recoveryBrowse.Enabled = !busy;
+        _review.Enabled = !busy;
+        _status.Enabled = !busy;
+        _uninstall.Enabled = !busy;
+        _resume.Enabled = !busy;
+        _clear.Enabled = !busy;
+        _apply.Enabled = !busy && _reviewedPlan is { CanApply: true };
+    }
+
+    private bool Confirm(InstallPlan plan, string title)
+    {
+        var changes = plan.Actions.Where(action => action.Mutates).Select(action => "- " + action.Description).ToList();
+        var body = $"Operation: {plan.Operation}\n\n" +
+                   (changes.Count == 0 ? "No file changes are planned." : string.Join(Environment.NewLine, changes)) +
+                   "\n\nThe Microsoft Store WhatBar widget and WidBar are not touched. The backend and setup utility are unsigned.";
+        return MessageBox.Show(this, body, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+    }
+
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (!_busy)
         {
-            button.Enabled = !busy && (button != _apply || _reviewedPlan is not null);
+            return;
         }
+        e.Cancel = true;
+        MessageBox.Show(
+            this,
+            "A backend operation is running. Wait for it to finish before closing; the installer must not be interrupted between journaled steps.",
+            "Backend operation running",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning);
     }
 
     private void PrintPlan(InstallPlan plan)
     {
-        AppendLog("Plan:");
+        AppendLog("Operation: " + plan.Operation);
         foreach (var action in plan.Actions)
         {
             AppendLog($"  [{(action.Mutates ? "change" : "info")}] {action.Description}");
@@ -378,6 +559,31 @@ internal sealed class BackendSetupForm : Form
         {
             AppendLog("  - " + blocker);
         }
+    }
+
+    private static bool SamePlan(InstallPlan left, InstallPlan right)
+    {
+        if (!string.Equals(left.Operation, right.Operation, StringComparison.Ordinal)
+            || !string.Equals(left.StateFingerprint, right.StateFingerprint, StringComparison.Ordinal)
+            || left.CanApply != right.CanApply
+            || left.Actions.Count != right.Actions.Count)
+        {
+            return false;
+        }
+        for (var index = 0; index < left.Actions.Count; index++)
+        {
+            var a = left.Actions[index];
+            var b = right.Actions[index];
+            if (a.Kind != b.Kind
+                || a.Mutates != b.Mutates
+                || !string.Equals(a.Target, b.Target, StringComparison.Ordinal)
+                || !string.Equals(a.Identity, b.Identity, StringComparison.Ordinal)
+                || !string.Equals(a.Description, b.Description, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void AppendLog(string message)

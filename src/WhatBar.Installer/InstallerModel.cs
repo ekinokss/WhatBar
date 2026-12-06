@@ -152,6 +152,7 @@ public sealed record InstallRequest
     public bool UninstallZapFast { get; init; }
     public bool RecoverResume { get; init; }
     public bool RecoverClear { get; init; }
+    public bool ConfirmJournalClear { get; init; }
     public bool Recover { get; init; }
 }
 

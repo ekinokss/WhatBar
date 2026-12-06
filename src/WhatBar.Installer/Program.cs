@@ -29,6 +29,7 @@ var request = new InstallRequest
     UninstallZapFast = options.UninstallZapFast,
     RecoverResume = options.RecoverResume,
     RecoverClear = options.RecoverClear,
+    ConfirmJournalClear = options.ConfirmJournalClear,
     Recover = options.Command is "recover",
     ZapFastOnly = options.ZapFastOnly,
 };
@@ -116,7 +117,7 @@ static void PrintHelp()
           WhatBar.Installer install [options] [--apply]
           WhatBar.Installer install-zapfast [options] [--apply]
           WhatBar.Installer uninstall [--whatbar] [--zapfast] [--apply]
-          WhatBar.Installer recover --resume|--clear [--apply]
+          WhatBar.Installer recover --resume|--clear [--confirm-clear] [--apply]
 
         Options:
           --whatbar-msix PATH          WhatBar MSIX to install or update; its
@@ -132,6 +133,8 @@ static void PrintHelp()
           --replace-official           Explicitly replace an existing official
                                        ZapFast with the compatible backend
           --no-startup                 Do not create a WhatBar startup entry
+          --confirm-clear              Confirm discarding an interrupted journal;
+                                       clearing does not restore or roll back
           --apply                      Execute the plan; without it only prints
           --help                       This help
 
@@ -154,6 +157,7 @@ internal sealed record CommandOptions
     public bool UninstallZapFast { get; private init; }
     public bool RecoverResume { get; private init; }
     public bool RecoverClear { get; private init; }
+    public bool ConfirmJournalClear { get; private init; }
     public string? WhatBarMsix { get; private init; }
     public string? ZapFastDirectory { get; private init; }
     public string? ZapFastVersion { get; private init; }
@@ -199,6 +203,9 @@ internal sealed record CommandOptions
                     break;
                 case "--clear":
                     options = options with { RecoverClear = true };
+                    break;
+                case "--confirm-clear":
+                    options = options with { ConfirmJournalClear = true };
                     break;
                 case "--whatbar-msix":
                     options = options with { WhatBarMsix = Next(args, ref index, argument) };

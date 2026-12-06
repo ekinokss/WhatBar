@@ -12,14 +12,67 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         var actions = new List<PlanAction>();
         var blockers = new List<string>();
 
+        InstallerPolicy.ValidateRequest(request, blockers);
+        if (blockers.Count > 0)
+        {
+            return new InstallPlan(false, actions, blockers, state.Fingerprint, "invalid");
+        }
+
         if (state.Journal is { } journal)
         {
+            var journalRecord = InstallJournal.Read(environment);
             if (request.RecoverClear)
             {
+                if (journalRecord is not null && request.ZapFastOnly)
+                {
+                    try
+                    {
+                        InstallerPolicy.ValidateJournal(journalRecord, request.ZapFastOnly);
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        blockers.Add(error.Message);
+                        return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                    }
+                }
                 actions.Add(new("a1", PlanActionKind.ClearJournal,
-                    "Discard the interrupted installation journal; this does not restore or roll back any installation", true));
+                    $"Discard the interrupted installation journal for {journal.Operation} ({journal.OperationId}); this does not restore or roll back any installation",
+                    true));
+                if (!request.ConfirmJournalClear)
+                {
+                    blockers.Add("Clearing the journal requires explicit confirmation. Clearing only discards the recovery record; it does not restore, roll back or undo the installation.");
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
                 return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover");
             }
+
+            // A backend-only recovery request must prove component scope before
+            // even a completed or malformed journal is acknowledged.
+            if (request.ZapFastOnly && journalRecord is not null)
+            {
+                try
+                {
+                    InstallerPolicy.ValidateJournal(journalRecord, backendOnly: true);
+                }
+                catch (InvalidOperationException error)
+                {
+                    blockers.Add(error.Message);
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
+            }
+            if (journalRecord is not null && request.RecoverResume && journal.CanResume)
+            {
+                try
+                {
+                    InstallerPolicy.ValidateJournal(journalRecord, request.ZapFastOnly);
+                }
+                catch (InvalidOperationException error)
+                {
+                    blockers.Add(error.Message);
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
+            }
+
             if (!journal.Interrupted)
             {
                 if (request.RecoverResume)
@@ -33,7 +86,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             {
                 if (!request.RecoverResume)
                 {
-                    blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal.");
+                    blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal (with explicit confirmation).");
                     return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
                 }
                 if (!journal.CanResume)
@@ -111,7 +164,21 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                 + string.Join(", ", InstallerPaths.PreservedDirectories(environment.RoamingAppData, environment.LocalAppData)),
             false));
 
-        return new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation);
+        return Scoped(new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation), request);
+    }
+
+    private static InstallPlan Scoped(InstallPlan plan, InstallRequest request)
+    {
+        try
+        {
+            InstallerPolicy.ValidatePlan(plan, request);
+            return plan;
+        }
+        catch (InvalidOperationException error)
+        {
+            var blockers = plan.Blockers.Concat([error.Message]).ToList();
+            return new InstallPlan(false, plan.Actions, blockers, plan.StateFingerprint, plan.Operation);
+        }
     }
 
     private static void PlanAmbiguity(DetectedState state, List<string> blockers)
@@ -588,7 +655,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         var operation = removeWhatBar && removeZapFast
             ? "uninstall-all"
             : removeWhatBar ? "uninstall-whatbar" : "uninstall-zapfast";
-        return new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation);
+        return Scoped(new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation), request);
     }
 
     private static PlanAction Next(List<PlanAction> actions, PlanActionKind kind, string description, bool mutates, string? target = null, string? identity = null) =>
