@@ -36,6 +36,21 @@ applies only the compatible ZapFast component:
   detected;
 - it never starts ZapFast.
 
+Component isolation is enforced in the planner, the executor and journal
+recovery. A backend-only request rejects widget MSIX paths, widget uninstall
+flags and mixed uninstall arguments. A backend-only recovery request must name
+a backend-only journal (`install-backend`, `update-backend` or
+`uninstall-zapfast`); a combined journal is refused before any filesystem,
+registry, package or journal change. The original combined CLI path remains
+able to resume a legitimate combined journal.
+
+The setup utility captures form values on the UI thread, reviews one immutable
+plan and disables Apply when an input changes. It re-detects state before
+applying, refuses a changed plan, shows the exact operation and mutation list in
+the confirmation and disables close while an operation is running. It also
+prefills the payload folder beside the setup utility where one unambiguous
+candidate exists.
+
 The backend setup utility is unsigned. It states that fact and does not claim
 Authenticode or an independently verified publisher identity.
 
@@ -127,14 +142,23 @@ current directory transition. It is written atomically after every transition.
 
 `recover --resume` resumes only the same recorded operation and payload
 identity. It refuses if the payload, MSIX, MSI identity or recovery plan
-changed, or if the operation string and authorized actions disagree. A
-transition interrupted after the previous directory was moved is either
-completed from the staged directory or rolled back to the preserved previous
-directory.
+changed, or if the operation string and authorized actions disagree. Every
+operation has an explicit permitted mutation set: for example,
+`install-backend` may contain a compatible install, a verified official
+replacement, its official-startup removal and startup writes, but never a
+WhatBar MSIX action; `update-backend` may contain only the compatible update
+and startup actions. `replace-official` requires both the compatible install
+and the official replacement. Unknown actions, actions outside the operation's
+set and backend-only metadata are refused. A transition interrupted after the
+previous directory was moved is either completed from the staged directory or
+rolled back to the preserved previous directory.
 
-`recover --clear` only discards the journal. It does **not** restore or roll
-back an installation, and the command prints that distinction. Unsupported or
-corrupt journal schemas cannot be resumed; only explicit clear is available.
+`recover --clear` only discards the journal. It does **not** restore, roll back
+or undo an installation, and the command prints that distinction. It requires
+`--confirm-clear` (and an explicit confirmation in the setup utility).
+Unsupported or corrupt journal schemas cannot be resumed; only explicit clear
+is available. The original combined CLI can clear a combined journal, while the
+backend-only setup refuses one it cannot prove is within its component.
 
 ## Existing-profile recovery gate
 

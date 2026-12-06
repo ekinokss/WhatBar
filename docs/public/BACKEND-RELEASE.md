@@ -8,6 +8,12 @@ refusal and packaged discovery were exercised in `DevTest-Win11` with the
 accepted ZapFast 0.21.3 binary. Nothing was published. See
 [`../audits/m7e-d-qualification.md`](../audits/m7e-d-qualification.md).
 
+Corrective qualification: backend-only journal recovery, component-isolated
+recovery refusal, action-set validation and explicit journal-clear
+confirmation are recorded in
+[`../audits/m7e-d-r1-corrections.md`](../audits/m7e-d-r1-corrections.md). The
+setup utility was exercised at 125% scale through the actual GUI.
+
 ## What is distributed
 
 Each backend release contains:

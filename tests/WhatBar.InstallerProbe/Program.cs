@@ -52,6 +52,21 @@ internal static class Program
         Run("tampered payload checksum is rejected", TamperedPayloadChecksum);
         Run("changed recovery operation is refused", ChangedRecoveryOperation);
         Run("real filesystem interrupted uninstall resumes", RealFilesystemInterruptedUninstall);
+        Run("backend-only fresh install writes a completed journal", BackendOnlyFreshInstallApply);
+        Run("backend-only fresh install staging interruption resumes", BackendOnlyFreshInstallStaging);
+        Run("backend-only fresh install activation before journal completes", BackendOnlyFreshInstallActivated);
+        Run("backend-only replacement staging interruption resumes", BackendOnlyUpdateStaging);
+        Run("backend-only replacement backup movement resumes", BackendOnlyUpdateBackupMoved);
+        Run("backend-only replacement activation before journal completes", BackendOnlyUpdateActivated);
+        Run("backend-only replacement repeated recovery is idempotent", BackendOnlyRepeatedRecovery);
+        Run("backend-only replacement enforces the recovery plan when a profile exists", BackendOnlyRecoveryPlan);
+        Run("backend-only recovery refuses a widget journal before changes", BackendOnlyRefusesWidgetJournal);
+        Run("backend-only executor refuses a widget-mutation plan before journal", BackendOnlyRefusesWidgetPlan);
+        Run("backend-only clear refuses a combined journal", BackendOnlyClearRefusesCombined);
+        Run("backend-only clear requires explicit confirmation", BackendOnlyClearRequiresConfirmation);
+        Run("backend-only conflicting uninstall arguments are rejected", BackendOnlyUninstallConflicts);
+        Run("backend-only journal action sets are enforced", BackendOnlyJournalActionPolicy);
+        Run("combined installer can still resume a combined journal", CombinedJournalStillResumes);
         Run("recovery refuses while ZapFast is running", RecoveryRefusesRunning);
         Run("recovery missing backup refuses activation", RecoveryMissingBackup);
         Run("recovery changed backup refuses activation", RecoveryChangedBackup);
@@ -353,7 +368,7 @@ internal static class Program
         Check(blocked.Blockers.Any(blocker => blocker.Contains("interrupted", StringComparison.OrdinalIgnoreCase)), "blocker explains recovery");
         var resumed = new InstallerPlanner(environment).Plan(Request(recoverResume: true));
         Check(resumed.CanApply && Has(resumed, PlanActionKind.ResumeJournal), "resume path can continue");
-        var cleared = new InstallerPlanner(environment).Plan(Request(recoverClear: true));
+        var cleared = new InstallerPlanner(environment).Plan(Request(recoverClear: true, confirmClear: true));
         Check(cleared.CanApply && Has(cleared, PlanActionKind.ClearJournal), "clear path discards the journal");
     }
 
@@ -364,7 +379,7 @@ internal static class Program
         var blocked = new InstallerPlanner(environment).Plan(Request(recoverResume: true));
         Check(!blocked.CanApply, "unsupported schema cannot resume");
         Check(blocked.Blockers.Any(blocker => blocker.Contains("unsupported", StringComparison.OrdinalIgnoreCase)), "blocker names schema");
-        var clear = new InstallerPlanner(environment).Plan(Request(recoverClear: true));
+        var clear = new InstallerPlanner(environment).Plan(Request(recoverClear: true, confirmClear: true));
         Check(clear.CanApply && Has(clear, PlanActionKind.ClearJournal), "clear remains available");
     }
 
@@ -374,7 +389,7 @@ internal static class Program
         environment.Journal = "{not-json";
         var blocked = new InstallerPlanner(environment).Plan(Request(recoverResume: true));
         Check(!blocked.CanApply, "corrupt journal cannot resume");
-        var clear = new InstallerPlanner(environment).Plan(Request(recoverClear: true));
+        var clear = new InstallerPlanner(environment).Plan(Request(recoverClear: true, confirmClear: true));
         Check(clear.CanApply, "clear remains available");
         Check(clear.Actions.Any(action => action.Description.Contains("does not restore", StringComparison.OrdinalIgnoreCase)), "clear does not claim restoration");
     }
@@ -438,9 +453,9 @@ internal static class Program
         environment.Journal = """
             {"schema":2,"operation_id":"op1","operation":"install","status":"failed","started_utc":"2026-12-02T00:00:00Z","authorized_actions":[]}
             """;
-        var plan = new InstallerPlanner(environment).Plan(Request(recover: true, recoverClear: true, apply: true));
+        var plan = new InstallerPlanner(environment).Plan(Request(recover: true, recoverClear: true, confirmClear: true, apply: true));
         Check(plan.CanApply && Has(plan, PlanActionKind.ClearJournal), "clear plan is available");
-        Check(new InstallerExecutor(environment).Execute(plan, Request(recover: true, recoverClear: true, apply: true)), "clear applies");
+        Check(new InstallerExecutor(environment).Execute(plan, Request(recover: true, recoverClear: true, confirmClear: true, apply: true)), "clear applies");
         Check(environment.Journal is null, "journal removed rather than recreated");
     }
 
@@ -535,9 +550,411 @@ internal static class Program
         Check(!executor.Execute(plan, request), "move failure stops uninstall");
         Check(environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "unmoved install remains");
         environment.FailOnMoveNumber = -1;
-        var resumed = new InstallerPlanner(environment).Plan(request with { RecoverResume = true });
-        Check(executor.Execute(resumed, request with { RecoverResume = true }), "uninstall move retry resumes");
+        var recovery = RecoveryFixtures.ResumeRequest();
+        var resumed = new InstallerPlanner(environment).Plan(recovery);
+        Check(executor.Execute(resumed, recovery), "uninstall move retry resumes");
         Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "program folder removed after retry");
+    }
+
+    private static void BackendOnlyFreshInstallApply()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyInstall(TempRoot("backend-fresh-apply"));
+        using var environment = scenario.Environment;
+        var request = new InstallRequest
+        {
+            ZapFastOnly = true,
+            ZapFastSourceDirectory = scenario.Source,
+            ExpectedZapFastVersion = "0.21.3",
+            Apply = true,
+        };
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply, "fresh backend-only plan can apply");
+        Check(plan.Operation == "install-backend", "fresh backend-only operation");
+        Check(new InstallerExecutor(environment).Execute(plan, request), "fresh backend-only apply succeeds");
+        CheckBackendActive(scenario);
+        Check(environment.RunEntries.Any(entry => entry.Name == InstallerPaths.StartupValueName),
+            "fresh backend-only startup written");
+    }
+
+    private static void BackendOnlyFreshInstallStaging()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyInstall(TempRoot("backend-fresh-staging"));
+        using var environment = scenario.Environment;
+        environment.CreateDirectory(scenario.Staging);
+        environment.WriteAllText(Path.Combine(scenario.Staging, "partial.txt"), "partial");
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "install-backend",
+            PlanActionKind.InstallZapFast,
+            "staging");
+        Check(RecoveryFixtures.ResumeBackend(environment), "fresh staging interruption resumes");
+        CheckBackendActive(scenario);
+    }
+
+    private static void BackendOnlyFreshInstallActivated()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyInstall(TempRoot("backend-fresh-activated"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.Activate(scenario);
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "install-backend",
+            PlanActionKind.InstallZapFast,
+            "staged");
+        Check(RecoveryFixtures.ResumeBackend(environment), "fresh activation before journal resumes");
+        CheckBackendActive(scenario);
+    }
+
+    private static void BackendOnlyUpdateStaging()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyUpdate(TempRoot("backend-update-staging"));
+        using var environment = scenario.Environment;
+        environment.CreateDirectory(scenario.Staging);
+        environment.WriteAllText(Path.Combine(scenario.Staging, "partial.txt"), "partial");
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "update-backend",
+            PlanActionKind.UpdateZapFast,
+            "staging");
+        Check(RecoveryFixtures.ResumeBackend(environment), "replacement staging interruption resumes");
+        CheckBackendActive(scenario);
+    }
+
+    private static void BackendOnlyUpdateBackupMoved()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyUpdate(TempRoot("backend-update-backup"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "update-backend",
+            PlanActionKind.UpdateZapFast,
+            "backup_moved");
+        Check(RecoveryFixtures.ResumeBackend(environment), "replacement backup movement resumes");
+        CheckBackendActive(scenario);
+    }
+
+    private static void BackendOnlyUpdateActivated()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyUpdate(TempRoot("backend-update-activated"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.Activate(scenario);
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "update-backend",
+            PlanActionKind.UpdateZapFast,
+            "backup_moved");
+        Check(RecoveryFixtures.ResumeBackend(environment), "replacement activation before journal resumes");
+        CheckBackendActive(scenario);
+    }
+
+    private static void BackendOnlyRepeatedRecovery()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyUpdate(TempRoot("backend-update-repeat"));
+        using var environment = scenario.Environment;
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "update-backend",
+            PlanActionKind.UpdateZapFast,
+            "backup_moved");
+        Check(RecoveryFixtures.ResumeBackend(environment), "first backend-only recovery succeeds");
+        var journal = environment.Journal;
+        var moves = environment.MoveCount;
+        Check(RecoveryFixtures.ResumeBackend(environment), "repeated backend-only recovery is a no-op");
+        Check(environment.Journal == journal, "repeated recovery leaves the completed journal unchanged");
+        Check(environment.MoveCount == moves, "repeated recovery performs no directory moves");
+    }
+
+    private static void BackendOnlyRecoveryPlan()
+    {
+        var scenario = RecoveryFixtures.CreateBackendOnlyUpdate(TempRoot("backend-update-plan"));
+        using var environment = scenario.Environment;
+        var profile = Path.Combine(environment.RoamingAppData, "zapfast", "data", "archive.db");
+        environment.WriteAllText(profile, "synthetic archive");
+        RecoveryFixtures.MoveToBackup(scenario);
+        RecoveryFixtures.Stage(scenario);
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "update-backend",
+            PlanActionKind.UpdateZapFast,
+            "backup_moved");
+        Check(!RecoveryFixtures.ResumeBackend(environment), "backend-only upgrade without recovery plan is refused");
+        Check(environment.DirectoryExists(scenario.Backup), "refused upgrade leaves the backup untouched");
+        Check(environment.DirectoryExists(scenario.Staging), "refused upgrade leaves staging untouched");
+
+        var planPath = TestFixtures.CreateRecoveryPlan(environment);
+        Check(RecoveryPlanReader.TryLoad(
+                environment,
+                planPath,
+                [Path.Combine(environment.RoamingAppData, "zapfast")],
+                out var recovery,
+                out var error),
+            "real recovery plan loads: " + error);
+        RecoveryFixtures.WriteBackendJournal(
+            scenario,
+            "update-backend",
+            PlanActionKind.UpdateZapFast,
+            "backup_moved",
+            recoveryPlanPath: planPath,
+            archiveHash: recovery!.ArchiveBackupSha256,
+            keyHash: recovery.CredentialKeyBackupSha256);
+        Check(RecoveryFixtures.ResumeBackend(environment), "backend-only upgrade with recovery plan resumes");
+        CheckBackendActive(scenario);
+    }
+
+    private static void BackendOnlyRefusesWidgetJournal()
+    {
+        var environment = new RealFileEnvironment(TempRoot("backend-widget-journal"));
+        using var _ = environment;
+        environment.Journal = """
+            {"schema":2,"operation_id":"widget01","operation":"install","status":"failed","started_utc":"2026-12-02T00:00:00Z","authorized_actions":[{"id":"a1","kind":"InstallWhatBar","target":"C:\\layout\\whatbar.msix","identity":"msix:x","description":"widget"},{"id":"a2","kind":"InstallZapFast","target":"C:\\payload","identity":"payload:x","description":"backend"}]}
+            """;
+        var before = environment.Journal;
+        var plan = new InstallerPlanner(environment).Plan(RecoveryFixtures.BackendResumeRequest());
+        Check(!plan.CanApply, "backend-only recovery plan is blocked for a widget journal");
+        Check(plan.Blockers.Any(blocker => blocker.Contains("combined", StringComparison.OrdinalIgnoreCase)
+                || blocker.Contains("widget", StringComparison.OrdinalIgnoreCase)),
+            "blocker explains the backend-only component refusal");
+        Check(environment.Journal == before, "planner refusal leaves the journal unchanged");
+
+        var forced = new InstallPlan(
+            true,
+            [new PlanAction("a1", PlanActionKind.ResumeJournal, "forced resume", false)],
+            [],
+            string.Empty,
+            "install");
+        Check(!new InstallerExecutor(environment).Execute(forced, RecoveryFixtures.BackendResumeRequest()),
+            "executor refuses the widget journal");
+        Check(environment.Journal == before, "executor refusal leaves the journal unchanged");
+        Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)),
+            "executor refusal made no backend changes");
+    }
+
+    private static void BackendOnlyRefusesWidgetPlan()
+    {
+        var environment = new FakeEnvironment();
+        TestFixtures.CreateMsix(environment);
+        TestFixtures.CreatePayload(environment, TestFixtures.Source, "0.21.3");
+        var actions = new[]
+        {
+            new PlanAction("a1", PlanActionKind.InstallWhatBar, "widget", true, TestFixtures.Msix, "msix:x"),
+            new PlanAction("a2", PlanActionKind.InstallZapFast, "backend", true, TestFixtures.Source, "payload:x"),
+        };
+        var plan = new InstallPlan(true, actions, [], string.Empty, "install");
+        var request = new InstallRequest
+        {
+            ZapFastOnly = true,
+            ZapFastSourceDirectory = TestFixtures.Source,
+            ExpectedZapFastVersion = "0.21.3",
+            Apply = true,
+        };
+        Check(!new InstallerExecutor(environment).Execute(plan, request),
+            "backend-only executor refuses a widget mutation plan");
+        Check(environment.Journal is null, "refused plan wrote no journal");
+        Check(environment.InstalledMsix.Count == 0, "refused plan installed no widget");
+        Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)),
+            "refused plan made no backend changes");
+    }
+
+    private static void BackendOnlyClearRefusesCombined()
+    {
+        var environment = new RealFileEnvironment(TempRoot("backend-clear-combined"));
+        using var _ = environment;
+        environment.Journal = """
+            {"schema":2,"operation_id":"widget02","operation":"install","status":"failed","started_utc":"2026-12-02T00:00:00Z","authorized_actions":[{"id":"a1","kind":"InstallWhatBar","target":"C:\\layout\\whatbar.msix","identity":"msix:x","description":"widget"}]}
+            """;
+        var before = environment.Journal;
+        var request = new InstallRequest
+        {
+            ZapFastOnly = true,
+            Recover = true,
+            RecoverClear = true,
+            ConfirmJournalClear = true,
+            Apply = true,
+        };
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(!plan.CanApply, "backend-only clear refuses a combined journal");
+        Check(!new InstallerExecutor(environment).Execute(plan, request), "clear execution is refused");
+        Check(environment.Journal == before, "combined journal is unchanged after refusal");
+    }
+
+    private static void BackendOnlyClearRequiresConfirmation()
+    {
+        var environment = new RealFileEnvironment(TempRoot("clear-confirmation"));
+        using var _ = environment;
+        environment.Journal = """
+            {"schema":2,"operation_id":"clear01","operation":"install","status":"failed","started_utc":"2026-12-02T00:00:00Z","authorized_actions":[]}
+            """;
+        var before = environment.Journal;
+        var unconfirmed = new InstallRequest
+        {
+            Recover = true,
+            RecoverClear = true,
+            Apply = true,
+        };
+        var plan = new InstallerPlanner(environment).Plan(unconfirmed);
+        Check(!plan.CanApply, "clear without confirmation is blocked");
+        Check(plan.Blockers.Any(blocker => blocker.Contains("confirmation", StringComparison.OrdinalIgnoreCase)),
+            "blocker requires confirmation");
+        Check(!new InstallerExecutor(environment).Execute(plan, unconfirmed), "executor refuses unconfirmed clear");
+        Check(environment.Journal == before, "unconfirmed clear leaves the journal untouched");
+
+        var confirmed = unconfirmed with { ConfirmJournalClear = true };
+        var confirmedPlan = new InstallerPlanner(environment).Plan(confirmed);
+        Check(confirmedPlan.CanApply, "confirmed clear can apply");
+        Check(new InstallerExecutor(environment).Execute(confirmedPlan, confirmed), "confirmed clear applies");
+        Check(environment.Journal is null, "confirmed clear removes the journal");
+    }
+
+    private static void BackendOnlyUninstallConflicts()
+    {
+        var environment = new FakeEnvironment();
+        var widget = new InstallRequest
+        {
+            ZapFastOnly = true,
+            Uninstall = true,
+            UninstallWhatBar = true,
+            UninstallZapFast = true,
+            Apply = true,
+        };
+        var widgetPlan = new InstallerPlanner(environment).Plan(widget);
+        Check(!widgetPlan.CanApply, "backend-only uninstall cannot select the widget");
+        Check(widgetPlan.Blockers.Any(blocker => blocker.Contains("widget", StringComparison.OrdinalIgnoreCase)),
+            "blocker explains the widget conflict");
+
+        var defaulted = new InstallRequest
+        {
+            ZapFastOnly = true,
+            Uninstall = true,
+            Apply = true,
+        };
+        var defaultedPlan = new InstallerPlanner(environment).Plan(defaulted);
+        Check(!defaultedPlan.CanApply, "backend-only uninstall cannot default to both components");
+        Check(defaultedPlan.Blockers.Any(blocker => blocker.Contains("explicitly", StringComparison.OrdinalIgnoreCase)),
+            "blocker requires an explicit backend choice");
+
+        var mixed = new InstallRequest
+        {
+            Uninstall = true,
+            UninstallZapFast = true,
+            WhatBarMsixPath = TestFixtures.Msix,
+            Apply = true,
+        };
+        var mixedPlan = new InstallerPlanner(environment).Plan(mixed);
+        Check(!mixedPlan.CanApply, "uninstall and install arguments cannot be combined");
+        Check(mixedPlan.Blockers.Any(blocker => blocker.Contains("Uninstall cannot be combined", StringComparison.OrdinalIgnoreCase)),
+            "blocker explains the mixed command");
+        Check(environment.UninstalledMsix.Count == 0 && environment.UninstalledMsi.Count == 0,
+            "conflicting uninstall plans make no package changes");
+    }
+
+    private static void BackendOnlyJournalActionPolicy()
+    {
+        var officialReplacement = new InstallJournal.Record
+        {
+            Operation = "install-backend",
+            AuthorizedActions =
+            [
+                new InstallJournal.ActionRecord { Id = "a1", Kind = nameof(PlanActionKind.InstallZapFast) },
+                new InstallJournal.ActionRecord { Id = "a2", Kind = nameof(PlanActionKind.ReplaceOfficialZapFast) },
+                new InstallJournal.ActionRecord { Id = "a3", Kind = nameof(PlanActionKind.RemoveOfficialStartup) },
+            ],
+        };
+        InstallerPolicy.ValidateJournal(officialReplacement, backendOnly: true);
+
+        var widgetInBackend = new InstallJournal.Record
+        {
+            Operation = "install-backend",
+            AuthorizedActions =
+            [
+                new InstallJournal.ActionRecord { Id = "a1", Kind = nameof(PlanActionKind.InstallZapFast) },
+                new InstallJournal.ActionRecord { Id = "a2", Kind = nameof(PlanActionKind.UpdateWhatBar) },
+            ],
+        };
+        CheckThrows(
+            () => InstallerPolicy.ValidateJournal(widgetInBackend, backendOnly: true),
+            "outside its scope",
+            "backend-only journal rejects widget actions");
+
+        var wrongUpdate = new InstallJournal.Record
+        {
+            Operation = "update-backend",
+            AuthorizedActions =
+            [
+                new InstallJournal.ActionRecord { Id = "a1", Kind = nameof(PlanActionKind.InstallZapFast) },
+            ],
+        };
+        CheckThrows(
+            () => InstallerPolicy.ValidateJournal(wrongUpdate, backendOnly: true),
+            "outside its scope",
+            "backend-only update rejects a fresh-install action");
+
+        var combined = new InstallJournal.Record
+        {
+            Operation = "install",
+            AuthorizedActions =
+            [
+                new InstallJournal.ActionRecord { Id = "a1", Kind = nameof(PlanActionKind.InstallWhatBar) },
+            ],
+        };
+        CheckThrows(
+            () => InstallerPolicy.ValidateJournal(combined, backendOnly: true),
+            "combined journal operation",
+            "backend-only policy rejects a combined operation");
+    }
+
+    private static void CombinedJournalStillResumes()
+    {
+        var environment = new RealFileEnvironment(TempRoot("combined-resume"));
+        using var _ = environment;
+        environment.Journal = """
+            {"schema":2,"operation_id":"combined01","operation":"install","status":"failed","started_utc":"2026-12-02T00:00:00Z","authorized_actions":[{"id":"a1","kind":"InstallWhatBar","target":"C:\\layout\\whatbar.msix","identity":"msix:x","description":"widget"},{"id":"a2","kind":"InstallZapFast","target":"C:\\payload","identity":"payload:x","description":"backend"}],"completed_actions":["a1","a2"]}
+            """;
+        var request = new InstallRequest
+        {
+            Recover = true,
+            RecoverResume = true,
+            Apply = true,
+        };
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply, "original installer CLI can resume a combined journal");
+        Check(new InstallerExecutor(environment).Execute(plan, request), "combined journal resume completes");
+        Check(environment.Journal?.Contains("\"status\": \"completed\"") == true,
+            "combined journal is marked completed");
+        Check(environment.InstalledMsix.Count == 0, "completed combined actions are not repeated");
+    }
+
+    private static void CheckBackendActive(CrashScenario scenario)
+    {
+        var environment = scenario.Environment;
+        Check(environment.DirectoryExists(scenario.Target), "backend destination is active");
+        var payload = PayloadIdentityValidator.TryRead(environment, scenario.Target, out var error);
+        Check(payload?.TreeSha256 == scenario.NewTree, "active payload has the authorized identity: " + error);
+        Check(!environment.DirectoryExists(scenario.Staging), "staging directory is consumed");
+        Check(!environment.DirectoryExists(scenario.Backup), "previous-installation backup is removed");
+        Check(environment.Journal?.Contains("\"status\": \"completed\"") == true,
+            "journal is completed");
+    }
+
+    private static void CheckThrows(Action action, string contains, string message)
+    {
+        try
+        {
+            action();
+        }
+        catch (InvalidOperationException error)
+        {
+            Check(error.Message.Contains(contains, StringComparison.OrdinalIgnoreCase),
+                $"{message}: unexpected message: {error.Message}");
+            return;
+        }
+        throw new InvalidOperationException(message + ": no exception was thrown");
     }
 
     private static void RecoveryRefusesRunning()
@@ -840,8 +1257,9 @@ internal static class Program
         Check(!executor.Execute(plan, request), "real move failure stops replacement");
         Check(File.ReadAllText(destination) == "synthetic backend 0.21.3", "real previous installation preserved");
         environment.FailOnMoveNumber = -1;
-        var resumed = new InstallerPlanner(environment).Plan(request with { Apply = true, RecoverResume = true });
-        Check(executor.Execute(resumed, request with { Apply = true, RecoverResume = true }), "real replacement resumes");
+        var recovery = RecoveryFixtures.ResumeRequest();
+        var resumed = new InstallerPlanner(environment).Plan(recovery);
+        Check(executor.Execute(resumed, recovery), "real replacement resumes");
         Check(File.ReadAllText(destination) == "synthetic backend 0.21.4", "real new installation active");
     }
 
@@ -860,9 +1278,10 @@ internal static class Program
         environment.Journal = """
             {"schema":2,"operation_id":"op1","operation":"uninstall-all","status":"failed","started_utc":"2026-12-02T00:00:00Z","authorized_actions":[{"id":"a1","kind":"InstallZapFast","target":"C:\\payload\\zapfast","identity":"payload:FAKE","description":"install"}]}
             """;
+        var before = environment.Journal;
         var plan = new InstallerPlanner(environment).Plan(Request(apply: true, recoverResume: true));
         Check(!new InstallerExecutor(environment).Execute(plan, Request(apply: true, recoverResume: true)), "changed operation refused");
-        Check(environment.Journal?.Contains("\"status\": \"failed\"") == true, "journal remains failed");
+        Check(environment.Journal == before, "journal remains failed and unchanged");
     }
 
     private static void RealFilesystemInterruptedUninstall()
@@ -877,8 +1296,9 @@ internal static class Program
         Check(!executor.Execute(plan, request), "real uninstall delete failure stops");
         Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "real directory moved to recovery");
         environment.FailDeleteDirectory = false;
-        var resumed = new InstallerPlanner(environment).Plan(request with { RecoverResume = true });
-        Check(executor.Execute(resumed, request with { RecoverResume = true }), "real interrupted uninstall resumes");
+        var recovery = RecoveryFixtures.ResumeRequest();
+        var resumed = new InstallerPlanner(environment).Plan(recovery);
+        Check(executor.Execute(resumed, recovery), "real interrupted uninstall resumes");
         Check(!environment.DirectoryExists(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData)), "real program folder removed");
     }
 
@@ -899,6 +1319,7 @@ internal static class Program
         bool replaceOfficial = false,
         bool recoverResume = false,
         bool recoverClear = false,
+        bool confirmClear = false,
         bool uninstall = false,
         bool recover = false,
         bool uninstallWhatBar = false,
@@ -908,19 +1329,20 @@ internal static class Program
         string? recoveryPlan = null,
         string? source = TestFixtures.Source) => new()
     {
-        WhatBarMsixPath = TestFixtures.Msix,
-        ZapFastSourceDirectory = source,
+        WhatBarMsixPath = uninstall || recover || recoverResume || recoverClear || zapFastOnly ? null : TestFixtures.Msix,
+        ZapFastSourceDirectory = uninstall || recoverResume || recoverClear ? null : source,
         ExpectedZapFastVersion = version,
-        RecoveryPlanPath = recoveryPlan,
+        RecoveryPlanPath = uninstall || recoverResume || recoverClear ? null : recoveryPlan,
         Apply = apply,
         ReplaceOfficial = replaceOfficial,
         RecoverResume = recoverResume,
         RecoverClear = recoverClear,
+        ConfirmJournalClear = confirmClear,
         Uninstall = uninstall,
         UninstallWhatBar = uninstallWhatBar,
         UninstallZapFast = uninstallZapFast,
         ZapFastOnly = zapFastOnly,
-        Recover = recover,
+        Recover = recover || recoverResume || recoverClear,
     };
 
     private static bool Has(InstallPlan plan, PlanActionKind kind) =>

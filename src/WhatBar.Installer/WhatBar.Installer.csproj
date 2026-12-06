@@ -13,4 +13,8 @@
     <SelfContained>false</SelfContained>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="WhatBar.InstallerProbe" />
+  </ItemGroup>
+
 </Project>

@@ -2,6 +2,12 @@
 
 Date: 2026-12-06
 
+> **Superseded package numbers:** the corrective M7E-D-R1 pass changed the
+> standalone inventory, high-DPI layout, installer recovery policy and setup
+> utility. The final artifact hashes and corrective qualification are in
+> [`m7e-d-r1-corrections.md`](m7e-d-r1-corrections.md). The package table below
+> describes the pre-correction candidate.
+
 Status: guest-qualified release candidate; **not submitted**, **not released**,
 and **not tested with a real WhatsApp account**.
 

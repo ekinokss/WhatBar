@@ -8,6 +8,10 @@ Qualification record:
 covers the Microsoft Store widget package and the separate unsigned backend
 with synthetic bridge data only. No real WhatsApp account was used.
 
+Corrective qualification for backend-only recovery, component isolation,
+inventory hardening and GUI authorization:
+[`../audits/m7e-d-r1-corrections.md`](../audits/m7e-d-r1-corrections.md).
+
 ## Product split
 
 WhatBar and the compatible ZapFast backend are independent components with
@@ -66,7 +70,13 @@ setup window instead of acting as a widget. The window:
 - shows privacy, unofficial-integration and support information.
 
 It never downloads or executes external software. It does not require WidBar or
-the backend to open.
+the backend to open. WidBar inventory uses a fixed, read-only system
+Windows PowerShell query with an explicit executable path, bounded execution
+and no execution-policy override; an inventory failure is displayed separately
+from a confirmed missing dependency. When another WhatBar process (normally the
+WidBar widget) is active, the status window does not open the single-consumer
+snapshot pipe, so refreshing it does not replace or disrupt the active widget
+connection.
 
 When WidBar launches the application as a widget host, the existing preview,
 flyout, settings, notification and call presentation behavior is preserved.

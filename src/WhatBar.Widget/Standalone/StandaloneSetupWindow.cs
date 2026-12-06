@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -42,7 +44,7 @@ public sealed class StandaloneSetupWindow : Window
     {
         StandaloneDiagnostics.Log("StandaloneSetupWindow ctor");
         Title = "WhatBar";
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(640, 700));
+        ResizeForDisplay();
         StandaloneDiagnostics.Log("StandaloneSetupWindow resized");
 
         var root = new ScrollViewer
@@ -118,6 +120,28 @@ public sealed class StandaloneSetupWindow : Window
         Closed += (_, _) => _demo?.Close();
         StandaloneDiagnostics.Log("StandaloneSetupWindow content assigned");
     }
+
+    private void ResizeForDisplay()
+    {
+        try
+        {
+            var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var dpi = GetDpiForWindow(handle);
+            var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+            var work = display.WorkArea;
+            var width = Math.Clamp((int)(640 * scale), 480, work.Width - 32);
+            var height = Math.Clamp((int)(700 * scale), 420, work.Height - 32);
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
+        }
+        catch
+        {
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(640, 700));
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     public void BeginRefresh()
     {
@@ -296,10 +320,19 @@ public sealed class StandaloneSetupWindow : Window
 
     private void ApplyWidBar(StandaloneInventory state)
     {
+        if (state.WidBarError is { } error)
+        {
+            _widBarStatus.Text = "Status unavailable";
+            _widBarDetail.Text = error + " WidBar may still be installed and the widget remains installed. Refresh status to retry.";
+            _getWidBar.Visibility = Visibility.Collapsed;
+            _openWidBar.IsEnabled = false;
+            return;
+        }
+
         _widBarStatus.Text = state.WidBarInstalled
             ? "Installed" + (string.IsNullOrWhiteSpace(state.WidBarVersion)
                 ? string.Empty
-                : " · " + state.WidBarVersion)
+                : " \u00b7 " + state.WidBarVersion)
             : "Not found";
         _widBarDetail.Text = state.WidBarInstalled
             ? "WidBar hosts the taskbar preview and flyout. Add WhatBar from WidBar's Layout page."
@@ -317,6 +350,10 @@ public sealed class StandaloneSetupWindow : Window
             return;
         }
 
+        var otherProcessOwnsProbe = state.OtherWidgetProcessActive
+            && state.BridgeAvailability is null
+            && state.BackendRunning
+            && state.DiscoveryPresent;
         var connection = state.BridgeAvailability switch
         {
             WhatsAppAvailability.Connected => "connected",
@@ -327,14 +364,18 @@ public sealed class StandaloneSetupWindow : Window
             WhatsAppAvailability.Disconnected => state.BackendRunning
                 ? "running, WhatsApp not linked"
                 : "not running",
-            _ => state.BackendRunning ? "running, no snapshot yet" : "not running",
+            _ => otherProcessOwnsProbe
+                ? "running, another WhatBar process active"
+                : state.BackendRunning ? "running, bridge unavailable" : "not running",
         };
         _backendStatus.Text = "Installed" +
-            (string.IsNullOrWhiteSpace(state.BackendVersion) ? string.Empty : " · " + state.BackendVersion) +
-            " · " + connection;
-        _backendDetail.Text = state.DiscoveryPresent
-            ? "The backend discovery file is present. WhatBar reads only the authenticated local snapshot; navigation and mark-all-read remain explicit click actions."
-            : "The backend is installed but has not published its discovery file. Start ZapFast with the WhatBar bridge; the setup utility never starts it for you.";
+            (string.IsNullOrWhiteSpace(state.BackendVersion) ? string.Empty : " \u00b7 " + state.BackendVersion) +
+            " \u00b7 " + connection;
+        _backendDetail.Text = !state.DiscoveryPresent
+            ? "The backend is installed but has not published its discovery file. Start ZapFast with the WhatBar bridge; the setup utility never starts it for you."
+            : otherProcessOwnsProbe
+                ? "The backend discovery file is present. Another WhatBar process, normally the WidBar widget, is active; this status window did not open the snapshot pipe, so it did not replace that connection. Live WhatsApp state is shown in the widget."
+                : "The backend discovery file is present. WhatBar reads only the authenticated local snapshot; navigation and mark-all-read remain explicit click actions.";
     }
 
     private void ApplyWidget(StandaloneInventory state)
