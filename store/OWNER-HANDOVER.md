@@ -68,8 +68,9 @@ legal steps.
      standalone, demo and WidBar checks.
    - Confirm the Store listing is public before updating the WidBar Showcase
      catalog entry.
-   - Update the Showcase with Store ID `9NFQV9LL7GX1` and publisher `ekinoks`,
-     then submit the catalog PR separately.
+   - Update the Showcase with Store ID `9NFQV9LL7GX1`, publisher `ekinoks`, and
+     the prepared icon URL in `docs/public/WIDBAR-SHOWCASE.md`, then submit the
+     catalog PR separately.
 
 7. **Backend release (separate approval).**
    - Review `BACKEND-GITHUB-RELEASE.md`.

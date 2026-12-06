@@ -1,7 +1,8 @@
 # WidBar Showcase submission plan
 
-Status: draft. Do not open a catalog PR until the Store listing exists and the
-real Store product ID is assigned.
+Status: prepared. **Do not open a catalog PR until the Microsoft Store listing is
+publicly available.** The Store identity is assigned; the catalog icon URL and
+Store availability still need to be live.
 
 ## Current schema
 
@@ -28,14 +29,11 @@ Each widget entry requires:
 Optional: `localizations`, and `tags` is read by the website but is not part of
 the documented minimum.
 
-The current WidBar SDK documentation also describes the AppExtension
-`com.widbar.widget`, `Public/plugin.json`, and the Store package flow:
-
-- [Packaging and Publishing](https://github.com/andelby/widbar-widget-template/wiki/Packaging-and-Publishing)
-
 ## Proposed entry
 
-Replace the placeholders only after the Store listing exists.
+Use this entry only after the Store listing is public and the icon URL resolves.
+The icon URL below is proposed for GitHub Pages (`main` / `/docs`) and is not
+live until Pages is enabled.
 
 ```json
 {
@@ -44,10 +42,10 @@ Replace the placeholders only after the Store listing exists.
   "name": "WhatBar",
   "summary": "Unread WhatsApp conversations from ZapFast on your Windows taskbar.",
   "description": "WhatBar is a WidBar widget that shows unread WhatsApp conversations from the separately installed ZapFast compatibility backend. It supports unread counts, muted, archived and locked-chat filtering, pinned chats, a conversation whitelist and an interactive flyout. WhatBar is an unofficial integration and is not affiliated with, endorsed by or supported by WhatsApp, Meta, ZapFast or WidBar. WidBar and the ZapFast compatibility backend are required for live data; a built-in demo mode shows the interface without an account.",
-  "publisher": "<Store publisher display name>",
+  "publisher": "ekinoks",
   "category": "information",
-  "storeProductId": "<STORE_PRODUCT_ID>",
-  "iconUrl": "https://<stable-public-host>/whatbar-512.png",
+  "storeProductId": "9NFQV9LL7GX1",
+  "iconUrl": "https://ekinokss.github.io/WhatBar/assets/whatbar-256.png",
   "localizations": {
     "tr-TR": {
       "name": "WhatBar",
@@ -60,32 +58,31 @@ Replace the placeholders only after the Store listing exists.
 
 ## Icon requirements
 
-The catalog documentation requires a public icon URL. Observed catalog icons
-are square PNGs at 256×256 and 500×500. Use:
-
-- a square PNG, at least 256×256, preferably 512×512;
-- a stable public HTTPS URL with no authentication or expiring redirect;
-- transparent or theme-neutral artwork that remains legible at small sizes;
-- no WhatsApp or Meta logo, and no text that implies affiliation;
-- a URL that the WidBar host can download directly.
-
-Test the icon in the WidBar Showcase and at 100%, 125% and 150% scaling.
+- Use a square PNG, at least 256×256; `docs/assets/whatbar-256.png` is prepared
+  from the project's 256×256 app icon.
+- The public URL must be stable HTTPS with no authentication or expiring
+  redirect. Proposed: `https://ekinokss.github.io/WhatBar/assets/whatbar-256.png`.
+- Keep the artwork original and theme-neutral. Do not use WhatsApp or Meta
+  logos or imply affiliation.
+- Check the icon in WidBar Showcase at 100%, 125% and 150% scaling.
 
 ## Submission procedure
 
-1. Confirm the Store listing is live and the exact product ID is assigned.
-2. Fork `andelby/widbar`.
-3. Add the entry to the `widgets` array in `catalog.json`.
-4. Keep `schemaVersion` at `1` unless the WidBar maintainer says otherwise.
-5. Validate the JSON and confirm:
+1. Confirm the Store listing is live at
+   https://apps.microsoft.com/detail/9NFQV9LL7GX1.
+2. Confirm the icon URL returns the intended PNG.
+3. Fork `andelby/widbar`.
+4. Add the entry to the `widgets` array in `catalog.json`.
+5. Keep `schemaVersion` at `1` unless the WidBar maintainer says otherwise.
+6. Validate the JSON and confirm:
    - unique `id` and `pluginId`;
    - `pluginId` is exactly `com.ekin.whatbar`;
-   - `category` is `information`;
-   - `storeProductId` is the real Store ID;
-   - `iconUrl` returns a real PNG.
-6. Open a pull request titled `Add WhatBar widget`.
-7. Include the Store link, plugin ID, screenshots and a note that the backend is
+   - `publisher` is `ekinoks`;
+   - `storeProductId` is exactly `9NFQV9LL7GX1`;
+   - `iconUrl` returns a real PNG;
+   - `category` is `information`.
+7. Open a pull request titled `Add WhatBar widget`.
+8. Include the Store link, plugin ID, screenshots and a note that the backend is
    a separate GitHub download.
 
-Do not invent a Store product ID, do not submit before the Store listing exists,
-and do not open the PR as part of this milestone.
+Do not submit the catalog PR before the Store listing is publicly available.
