@@ -26,7 +26,11 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
         var shortcuts = environment.GetStartupShortcuts();
         var inventory = DetectZapFast(runs, shortcuts);
         var profiles = DetectProfiles();
-        var journal = InstallJournal.ReadState(environment);
+        // Inventory and every journal-derived recovery field must come from the
+        // same document. Keeping the raw text avoids a second read that could
+        // observe a different journal between detection and planning.
+        var journalText = environment.ReadJournal();
+        var journal = InstallJournal.ReadStateText(journalText);
 
         var state = new DetectedState(
             new WidBarState(
@@ -43,7 +47,8 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
             shortcuts,
             journal,
             profiles,
-            string.Empty);
+            string.Empty,
+            journalText);
         return state with { Fingerprint = ComputeFingerprint(state) };
     }
 

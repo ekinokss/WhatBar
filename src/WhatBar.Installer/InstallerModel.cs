@@ -165,4 +165,5 @@ public sealed record DetectedState(
     IReadOnlyList<StartupShortcut> StartupShortcuts,
     JournalState? Journal,
     IReadOnlyList<string> ProfileDirectories,
-    string Fingerprint);
+    string Fingerprint,
+    string? JournalText = null);

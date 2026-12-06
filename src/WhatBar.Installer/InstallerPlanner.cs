@@ -20,7 +20,10 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
         if (state.Journal is { } journal)
         {
-            var journalText = environment.ReadJournal();
+            // Use the document captured by the detector so the description,
+            // identity, status, parsed authorization and fingerprint all come
+            // from the same journal snapshot.
+            var journalText = state.JournalText;
             var journalRecord = InstallJournal.ReadText(journalText);
             var journalFingerprint = string.IsNullOrWhiteSpace(journalText)
                 ? null
