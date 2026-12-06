@@ -97,8 +97,9 @@ All local contract tests pass:
   Evidence: `production-layout-compare.txt`,
   `production-layout-after-m6b-order.txt`.
 - The production package remains registered from that layout
-  (`WhatBar.Widget` 0.1.0.0, status `Ok`). No host test certificate was
-  installed.
+  (`WhatBar.Widget` 0.1.0.0, status `Ok`). A disposable host signing
+  certificate from an early test-signing attempt was removed after use; no
+  `CN=WhatBar-Dev` certificate remains in the host user or machine stores.
 - The canonical checkout was not switched, reset or built. Its only changes
   remain the pre-existing `M AGENTS.md` and `?? src/whatbar.rs`.
 
@@ -147,8 +148,9 @@ Final published binaries from the corrective source:
   same source revision (161,934,995 bytes, SHA-256
   `4D5CBCA00CB5C562D39E69D91F6BC351F21DF2125EFD1ACA5F32CFEB45BF6C3B`);
   .NET single-file output is not byte-reproducible between publish runs.
-- The test signature uses a temporary `CN=WhatBar-Dev` certificate in the
-  disposable guest only; it is not a release signature.
+- The test signature uses a temporary `CN=WhatBar-Dev` certificate for the
+  disposable test environment only; it is not a release signature. No host
+  certificate remains installed.
 
 Evidence folder: `D:\DevTest-Win11\Evidence\m7e-d-r1r` (guest test evidence from
 `m7e-d-r1` remains alongside it). The guest was reset to `CLEAN-BASELINE`,
