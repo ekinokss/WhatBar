@@ -35,7 +35,7 @@ Drive backup folder
 | `whatbar-0.1.0-m7e-e-windows-x64.cdx.json` | `C50FB5A4C0F991E24365787832913F561BC6A3B1BDA448C4C9B3E35E5993761E` |
 | `zapfast-0.21.3-windows-x64.cdx.json` | `72315AFCFA17A2358E39A63208B9A140118DD20E2674EB31FC3165702CD4A2EE` |
 | `mpl-components.json` | `137939C5FA70CDB4E3A2F40D3B46FCD3A41CD842190EC8689A2C038CF784B8D9` |
-| `RELEASE-NOTES.md` | `C26959D16BA1AA7FBD23EFDC569F874F3B45494FFB1BE61F6A4C5E84DDE7A892` |
+| `RELEASE-NOTES.md` | `57DFC8997D4BBFF8BA246E2F7EF7D7CC8C27F4D1723159874FD0BF14A71EF006` |
 | `README-RC.md` | `0C1954B2A21EEE40E52CA5EB5CC65E570CB1C3B0D169EF221F0B27736F477834` |
 | `RC-MANIFEST.json` | `6107B6E8491E1E26E2D623C71C856608DA178DBEF770CCC7F9B11A8EEBB341EE` |
 | `SHA256SUMS.txt` | `C7A32C7D503298C2B48CA3C30D20945A85715440E47207C11328703FC759D1D6` |
@@ -46,6 +46,10 @@ ordinary users: verify, extract, and run the setup utility. The individual setup
 CLI, payload, SBOM and source assets remain available for advanced users and
 auditing.
 
+The full ZIP is the exact M7E-E candidate and retains its original internal
+candidate notes. The separate `RELEASE-NOTES.md` asset is the current
+user-facing release body and should be used for the GitHub Release page.
+
 No GitHub Release has been created, no binary has been uploaded, and no
 attestation has been issued for these exact assets. `gh attestation verify` is
 not applicable to the archived M7E-E hashes until a future attested build
@@ -53,10 +57,11 @@ produces a matching subject digest.
 
 ## Release notes
 
-Release notes are in the candidate at `docs/RELEASE-NOTES-0.21.3-m7e-e.md` and
-are staged as `RELEASE-NOTES.md`. They state the unsigned status, exact backend
-identity, installer changes, verification results and the separation from the
-Store widget.
+The current user-facing release notes are
+`docs/public/RELEASE-NOTES-0.21.3-m7e-e.md`, staged as the separate
+`RELEASE-NOTES.md` asset. They state the unsigned status, exact backend
+identity, installer changes, verification results, the recommended download and
+the separation from the Store widget.
 
 ## Artifact attestation workflow
 
