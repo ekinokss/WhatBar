@@ -68,6 +68,7 @@ internal static class Program
         Run("backend-only recovery refuses a completed combined journal", BackendOnlyRecoveryRefusesCompletedCombined);
         Run("backend-only clear requires explicit confirmation", BackendOnlyClearRequiresConfirmation);
         Run("recovery refuses a substituted journal", SubstitutedRecoveryJournalRefused);
+        Run("recovery planning uses one journal snapshot", RecoveryPlanningUsesOneJournalSnapshot);
         Run("backend-only conflicting uninstall arguments are rejected", BackendOnlyUninstallConflicts);
         Run("backend-only journal action sets are enforced", BackendOnlyJournalActionPolicy);
         Run("combined installer can still resume a combined journal", CombinedJournalStillResumes);
@@ -914,6 +915,37 @@ internal static class Program
         Check(clearExecutor.Execute(freshClear, clearRequest with { Apply = true }),
             "fresh review clears the replacement journal");
         Check(clearEnvironment.Journal is null, "replacement journal is cleared only after fresh review");
+    }
+
+    private static void RecoveryPlanningUsesOneJournalSnapshot()
+    {
+        var environment = new FakeEnvironment();
+        WriteBackendJournal(environment, "snapshot-a", "update-backend",
+            PlanActionKind.UpdateZapFast, "snapshot A");
+        var first = environment.Journal!;
+        WriteBackendJournal(environment, "snapshot-b", "update-backend",
+            PlanActionKind.UpdateZapFast, "snapshot B");
+        var second = environment.Journal!;
+        environment.Journal = first;
+        var reads = 0;
+        environment.JournalReader = () => reads++ == 0 ? first : second;
+
+        var request = Request(recoverResume: true, zapFastOnly: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply, "snapshot recovery plan is available");
+        Check(reads == 1, "planning reads the journal once");
+        Check(plan.Actions.Any(action => action.Description.Contains("snapshot-a", StringComparison.Ordinal)),
+            "recovery description uses the inventory snapshot");
+        Check(plan.RecoveryJournalFingerprint == InstallJournal.ComputeAuthorizationFingerprint(first),
+            "authorization fingerprint uses the inventory snapshot");
+        Check(plan.RecoveryJournalFingerprint != InstallJournal.ComputeAuthorizationFingerprint(second),
+            "authorization fingerprint does not mix the later journal");
+
+        environment.JournalReader = null;
+        environment.Journal = second;
+        Check(!new InstallerExecutor(environment).Execute(plan, request with { Apply = true }),
+            "changed journal is refused at execution");
+        Check(environment.Journal == second, "changed journal is not rewritten");
     }
 
     private static void BackendOnlyClearRequiresConfirmation()

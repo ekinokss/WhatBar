@@ -41,6 +41,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public int FailOnMoveNumber { get; set; } = -1;
     public int MoveCount { get; private set; }
     public string? Journal { get; set; }
+    public Func<string?>? JournalReader { get; set; }
 
     public IReadOnlyList<PackageInfo> GetPackages() => Packages;
     public IReadOnlyList<ProcessInfo> GetZapFastProcesses() => Processes;
@@ -166,7 +167,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public void DeleteRunValue(string name) => RunEntries.RemoveAll(entry => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public void DeleteStartupShortcut(string path) => Shortcuts.RemoveAll(shortcut => shortcut.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
     public void OpenStore(string productId) => OpenedStores.Add(productId);
-    public string? ReadJournal() => Journal;
+    public string? ReadJournal() => JournalReader is null ? Journal : JournalReader();
     public void WriteJournal(string json) => Journal = json;
     public void ClearJournal() => Journal = null;
     public void Log(string message) => Logged.Add(message);

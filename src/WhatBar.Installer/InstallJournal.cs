@@ -126,9 +126,12 @@ public static class InstallJournal
         }
     }
 
-    public static JournalState? ReadState(IInstallerEnvironment environment)
+    public static JournalState? ReadState(IInstallerEnvironment environment) =>
+        ReadStateText(environment.ReadJournal());
+
+    public static JournalState? ReadStateText(string? text)
     {
-        var record = Read(environment);
+        var record = ReadText(text);
         return record is null
             ? null
             : new JournalState(

@@ -40,9 +40,22 @@ Recovery authorization is bound to the exact reviewed journal document.
 - Corrupt and unsupported journals remain clearable because clearing is bound
   to their exact text rather than a synthesized parsed identity.
 
+## M7E-E final integration follow-up
+
+`InstallationDetector` now carries the exact journal text used to build
+`JournalState`. The planner derives the recovery description, operation
+identity, status, parsed authorization and authorization fingerprint from that
+single snapshot instead of reading the journal a second time. If the journal
+changes between inventory and planning, the executor refuses the reviewed plan
+because the current document no longer matches its fingerprint.
+
+Regression: `recovery planning uses one journal snapshot` simulates a different
+valid backend journal appearing after inventory and confirms the plan keeps the
+first snapshot while execution refuses the changed document.
+
 ## Tests
 
-- `WhatBar.InstallerProbe`: PASS, 76/76 cases. New regressions:
+- `WhatBar.InstallerProbe`: PASS, 77/77 cases. New regressions:
   - completed combined journal does not block new operations;
   - interrupted combined journal blocks a backend-only new operation;
   - backend-only recovery refuses a completed combined journal;
