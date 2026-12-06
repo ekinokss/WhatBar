@@ -79,15 +79,24 @@ gh attestation verify .\ZapFast-<version>-whatbar-compat.zip -R ekinokss/WhatBar
 ```
 
 Attestations prove that GitHub Actions produced the artifact from the recorded
-workflow and source. They are **not** Authenticode and do not create a Windows
+workflow and source. They cover only the exact subject digest recorded in the
+attestation; a rebuilt installer or reassembled ZIP is a different artifact and
+is not covered. They are **not** Authenticode and do not create a Windows
 publisher identity.
 
 ## GitHub artifact attestation preparation
 
 A manual-only workflow is prepared at
 `.github/workflows/backend-release-attest.yml`. It builds and attests the
-source-built setup/CLI and uploads them only as a private workflow artifact for
-owner assembly. It does not create a release or rebuild ZapFast.
+source-built setup/CLI and uploads them as a short-retention repository Actions
+artifact for owner assembly. On a public repository, Actions artifacts are
+publicly downloadable. The workflow requires explicit publication approval and
+must not be dispatched before that approval. It does not create a release or
+rebuild ZapFast.
+
+No attestation has been issued for the archived M7E-E candidate. Do not describe
+its exact files as attested until a workflow run produces attestations for those
+exact hashes.
 
 Before publishing, a release workflow must run on the exact frozen source
 commit and declare `id-token: write` and `attestations: write`. Build the setup

@@ -63,15 +63,17 @@ existing layout.
 
 ## Backend GitHub release
 
-The accepted private M7E-E candidate is reused: exact ZapFast 0.21.3 binary, no
+The accepted unpublished M7E-E candidate is reused: exact ZapFast 0.21.3 binary, no
 Rust rebuild, new installer utilities from accepted main, manifests, checksums,
 SBOMs, notices and corresponding-source kit.
 
 Exact GitHub release assets and hashes are recorded in
 `store/BACKEND-GITHUB-RELEASE.md`. A manual-only
 `.github/workflows/backend-release-attest.yml` builds and attests the
-source-built setup/CLI binaries and uploads them as a private workflow artifact
-for owner assembly. It does not create a release or rebuild the backend.
+source-built setup/CLI binaries and uploads them as a short-retention repository
+Actions artifact for owner assembly. On a public repository, Actions artifacts
+are publicly downloadable. It does not create a release or rebuild the backend.
+No attestation has been issued for the archived M7E-E candidate.
 
 ## Verification and limitations
 

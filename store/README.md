@@ -50,7 +50,9 @@ byte-for-byte and the registered production package was not modified.
 | `RUNFULLTRUST.md` | Restricted-capability justification. |
 | `PACKAGING-X64.md` | Final package build record and verification. |
 | `PARTNER-CENTER-IDENTITY.md` | Assigned identity, PFN and development identity. |
-| `BACKEND-GITHUB-RELEASE.md` | Exact private backend release assets and attestation. |
+| `BACKEND-GITHUB-RELEASE.md` | Exact unpublished backend release assets and guarded attestation plan. |
+| `REDISTRIBUTION-CHECKLIST.md` | Final notices, Microsoft runtime, MPL and SBOM checklist. |
+| `ICON-REVIEW.md` | Visual WhatsApp-resemblance review; no legal clearance. |
 | `SUBMISSION-MANIFEST.json` | Machine-readable identity, package and blocker manifest. |
 | `LEGAL-REVIEW.md` | Outstanding trademark, redistribution and privacy concerns. |
 | `OWNER-HANDOVER.md` | Final owner submission checklist. |
@@ -67,7 +69,8 @@ byte-for-byte and the registered production package was not modified.
 - Privacy policy source and HTML; GitHub Pages path prepared.
 - Certification notes, demo path and `runFullTrust` justification.
 - Owner handover, exact package hash and source provenance.
-- Private backend release assets and attestation workflow.
+- Unpublished backend release assets and a guarded attestation workflow; no
+  attestation has been issued for the archived candidate.
 
 ## Remaining owner actions
 

@@ -11,8 +11,10 @@ Status: review items, not legal advice. No clearance is claimed.
   listing must not imply affiliation, endorsement or sponsorship by WhatsApp,
   Meta, ZapFast or WidBar.
 - The green speech-bubble icon is project artwork, but it could be perceived as
-  similar to WhatsApp/Meta marks. The owner should obtain a trademark
-  distinctness review or replace the mark before submission if advised.
+  similar to WhatsApp/Meta marks. The M7F-B visual review found a material
+  resemblance in colour and motif; see `ICON-REVIEW.md`. The owner should obtain
+  a trademark distinctness review or replace the mark before submission if
+  advised. No legal clearance is claimed.
 - WidBar and ZapFast names are used descriptively for dependency disclosure.
   Do not use their logos or imply endorsement.
 
@@ -39,7 +41,9 @@ Status: review items, not legal advice. No clearance is claimed.
 - WhatBar has no telemetry and does not transmit conversation data to the
   project. The only network activity is the user's ZapFast/WhatsApp connection.
 - Settings, pins and diagnostic logs are local. The standalone lifecycle log
-  contains launch phases and exception types only.
+  contains launch/refresh phase markers and, on failure, exception text that may
+  include local paths or technical diagnostics; it does not intentionally
+  contain message content, names, identifiers, tokens or raw payloads.
 - The Store privacy URL is not live yet. Do not submit until the public HTTPS
   page is verified.
 - The app may display user-generated message content. Complete the age-rating
