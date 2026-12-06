@@ -20,14 +20,24 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
         if (state.Journal is { } journal)
         {
-            var journalRecord = InstallJournal.Read(environment);
+            var journalText = environment.ReadJournal();
+            var journalRecord = InstallJournal.ReadText(journalText);
+            var journalFingerprint = string.IsNullOrWhiteSpace(journalText)
+                ? null
+                : InstallJournal.ComputeAuthorizationFingerprint(journalText);
+
             if (request.RecoverClear)
             {
-                if (journalRecord is not null && request.ZapFastOnly)
+                if (journalRecord is null)
+                {
+                    blockers.Add("The recovery journal could not be read; review the current state and try again.");
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
+                if (request.ZapFastOnly)
                 {
                     try
                     {
-                        InstallerPolicy.ValidateJournal(journalRecord, request.ZapFastOnly);
+                        InstallerPolicy.ValidateJournal(journalRecord, backendOnly: true);
                     }
                     catch (InvalidOperationException error)
                     {
@@ -35,58 +45,23 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                         return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
                     }
                 }
+                var clearFingerprint = journalFingerprint;
                 actions.Add(new("a1", PlanActionKind.ClearJournal,
                     $"Discard the interrupted installation journal for {journal.Operation} ({journal.OperationId}); this does not restore or roll back any installation",
                     true));
                 if (!request.ConfirmJournalClear)
                 {
                     blockers.Add("Clearing the journal requires explicit confirmation. Clearing only discards the recovery record; it does not restore, roll back or undo the installation.");
-                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover", clearFingerprint);
                 }
-                return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover");
+                return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover", clearFingerprint);
             }
 
-            // A backend-only recovery request must prove component scope before
-            // even a completed or malformed journal is acknowledged.
-            if (request.ZapFastOnly && journalRecord is not null)
+            if (request.RecoverResume)
             {
-                try
+                if (journalRecord is null)
                 {
-                    InstallerPolicy.ValidateJournal(journalRecord, backendOnly: true);
-                }
-                catch (InvalidOperationException error)
-                {
-                    blockers.Add(error.Message);
-                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
-                }
-            }
-            if (journalRecord is not null && request.RecoverResume && journal.CanResume)
-            {
-                try
-                {
-                    InstallerPolicy.ValidateJournal(journalRecord, request.ZapFastOnly);
-                }
-                catch (InvalidOperationException error)
-                {
-                    blockers.Add(error.Message);
-                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
-                }
-            }
-
-            if (!journal.Interrupted)
-            {
-                if (request.RecoverResume)
-                {
-                    actions.Add(new("a1", PlanActionKind.ResumeJournal,
-                        $"Confirm completed operation {journal.Operation} ({journal.OperationId}); no action is required", false));
-                    return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
-                }
-            }
-            else
-            {
-                if (!request.RecoverResume)
-                {
-                    blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal (with explicit confirmation).");
+                    blockers.Add("The recovery journal could not be read; review the current state and try again.");
                     return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
                 }
                 if (!journal.CanResume)
@@ -96,9 +71,43 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                         : "The interrupted journal is corrupt and cannot be resumed safely. Only 'recover --clear' is available.");
                     return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
                 }
+                try
+                {
+                    InstallerPolicy.ValidateJournal(journalRecord, request.ZapFastOnly);
+                }
+                catch (InvalidOperationException error)
+                {
+                    blockers.Add(error.Message);
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
+                var resumeFingerprint = journalFingerprint;
+                if (!journal.Interrupted)
+                {
+                    actions.Add(new("a1", PlanActionKind.ResumeJournal,
+                        $"Confirm completed operation {journal.Operation} ({journal.OperationId}); no action is required", false));
+                    return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation, resumeFingerprint);
+                }
                 actions.Add(new("a1", PlanActionKind.ResumeJournal,
                     $"Resume operation {journal.Operation} ({journal.OperationId}) using only its authorized actions and payload identities", false));
-                return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
+                return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation, resumeFingerprint);
+            }
+
+            // A completed journal is a historical record and must not block a
+            // new operation. Only an interrupted journal requires resolution
+            // before anything else can be planned.
+            if (journal.Interrupted)
+            {
+                if (request.ZapFastOnly
+                    && journalRecord is { CanResume: true }
+                    && !InstallerPolicy.IsBackendOnlyOperation(journalRecord.Operation))
+                {
+                    blockers.Add("An interrupted combined installation was found. Resolve it with the original combined installer CLI before running backend-only setup.");
+                }
+                else
+                {
+                    blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal (with explicit confirmation).");
+                }
+                return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
             }
         }
 

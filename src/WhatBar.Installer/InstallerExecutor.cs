@@ -51,7 +51,30 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
 
         using (lockHandle)
         {
-            if (plan.Actions.Count == 1 && plan.Actions[0].Kind == PlanActionKind.ClearJournal)
+            var isClear = plan.Actions.Count == 1 && plan.Actions[0].Kind == PlanActionKind.ClearJournal;
+            var isResume = plan.Actions.Any(action => action.Kind == PlanActionKind.ResumeJournal);
+
+            // A recovery request planned with no journal is a truthful no-op.
+            // If a journal appeared after planning, the no-op is stale and must
+            // not write, clear or overwrite it.
+            if (request.Recover && !isClear && !isResume)
+            {
+                if (InstallJournal.Read(environment) is not null)
+                {
+                    environment.Log("Refusing recovery: a journal appeared after the plan was reviewed. Review the current state and try again.");
+                    return false;
+                }
+                environment.Log("No interrupted installation journal was found; nothing to recover.");
+                return true;
+            }
+
+            InstallJournal.Record? reviewedJournal = null;
+            if ((isClear || isResume) && !TryReadReviewedJournal(plan, out reviewedJournal))
+            {
+                return false;
+            }
+
+            if (isClear)
             {
                 if (!request.ConfirmJournalClear)
                 {
@@ -60,27 +83,23 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                 }
                 if (request.ZapFastOnly)
                 {
-                    var journalRecord = InstallJournal.Read(environment);
-                    if (journalRecord is not null)
+                    try
                     {
-                        try
-                        {
-                            InstallerPolicy.ValidateJournal(journalRecord, backendOnly: true);
-                        }
-                        catch (InvalidOperationException error)
-                        {
-                            environment.Log("Refusing to clear the journal: " + error.Message);
-                            return false;
-                        }
+                        InstallerPolicy.ValidateJournal(reviewedJournal!, backendOnly: true);
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        environment.Log("Refusing to clear the journal: " + error.Message);
+                        return false;
                     }
                 }
                 environment.ClearJournal();
                 environment.Log("Discarded the interrupted installation journal. No installation was restored or rolled back.");
                 return true;
             }
-            if (plan.Actions.Any(action => action.Kind == PlanActionKind.ResumeJournal))
+            if (isResume)
             {
-                return Resume(plan, request);
+                return Resume(plan, request, reviewedJournal!);
             }
             try
             {
@@ -92,6 +111,36 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                 return false;
             }
         }
+    }
+
+    private bool TryReadReviewedJournal(InstallPlan plan, out InstallJournal.Record? journal)
+    {
+        journal = null;
+        if (string.IsNullOrWhiteSpace(plan.RecoveryJournalFingerprint))
+        {
+            environment.Log("Refusing recovery: the reviewed plan is not bound to a journal identity.");
+            return false;
+        }
+        var journalText = environment.ReadJournal();
+        if (string.IsNullOrWhiteSpace(journalText))
+        {
+            environment.Log("Refusing recovery: the journal reviewed by this plan is no longer present.");
+            return false;
+        }
+        var fingerprint = InstallJournal.ComputeAuthorizationFingerprint(journalText);
+        if (!string.Equals(fingerprint, plan.RecoveryJournalFingerprint, StringComparison.Ordinal))
+        {
+            environment.Log("Refusing recovery: the journal changed after the plan was reviewed. Review the current journal again.");
+            return false;
+        }
+        var current = InstallJournal.ReadText(journalText);
+        if (current is null)
+        {
+            environment.Log("Refusing recovery: the reviewed journal could not be read.");
+            return false;
+        }
+        journal = current;
+        return true;
     }
 
     private bool Apply(InstallPlan plan, InstallRequest request)
@@ -154,12 +203,14 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         }
     }
 
-    private bool Resume(InstallPlan plan, InstallRequest request)
+    private bool Resume(
+        InstallPlan plan,
+        InstallRequest request,
+        InstallJournal.Record journal)
     {
-        var journal = InstallJournal.Read(environment);
-        if (journal is null || !journal.CanResume)
+        if (!journal.CanResume)
         {
-            environment.Log("Refusing to resume: the journal is missing, corrupt or uses an unsupported schema.");
+            environment.Log("Refusing to resume: the journal is corrupt or uses an unsupported schema.");
             return false;
         }
         try
