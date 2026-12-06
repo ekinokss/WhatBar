@@ -18,6 +18,42 @@ dry-run-first single entry point with independently managed components:
 `--apply` is required to execute a plan. A plan with blockers is never
 executed. `status` and `plan` are read-only.
 
+`src/WhatBar.Installer.Gui` is a thin WinForms front end over the same planner
+and executor. It is used for the GitHub backend-only setup experience. It does
+not contain a second installation implementation and does not manage the Store
+widget.
+
+### Backend-only operation
+
+The `install-zapfast` command (also available as `--zapfast-only`) plans and
+applies only the compatible ZapFast component:
+
+- it does not require, install, register, update or uninstall the WhatBar MSIX;
+- it does not require WidBar;
+- it preserves the payload, recovery-plan, ambiguity, running-client, staging,
+  journal, startup-ownership and independent-uninstall rules;
+- it requires the same verified recovery plan when an existing profile is
+  detected;
+- it never starts ZapFast.
+
+Component isolation is enforced in the planner, the executor and journal
+recovery. A backend-only request rejects widget MSIX paths, widget uninstall
+flags and mixed uninstall arguments. A backend-only recovery request must name
+a backend-only journal (`install-backend`, `update-backend` or
+`uninstall-zapfast`); a combined journal is refused before any filesystem,
+registry, package or journal change. The original combined CLI path remains
+able to resume a legitimate combined journal.
+
+The setup utility captures form values on the UI thread, reviews one immutable
+plan and disables Apply when an input changes. It re-detects state before
+applying, refuses a changed plan, shows the exact operation and mutation list in
+the confirmation and disables close while an operation is running. It also
+prefills the payload folder beside the setup utility where one unambiguous
+candidate exists.
+
+The backend setup utility is unsigned. It states that fact and does not claim
+Authenticode or an independently verified publisher identity.
+
 ## Installation detection
 
 The detector inventories every discovered backend instead of returning the
@@ -106,14 +142,23 @@ current directory transition. It is written atomically after every transition.
 
 `recover --resume` resumes only the same recorded operation and payload
 identity. It refuses if the payload, MSIX, MSI identity or recovery plan
-changed, or if the operation string and authorized actions disagree. A
-transition interrupted after the previous directory was moved is either
-completed from the staged directory or rolled back to the preserved previous
-directory.
+changed, or if the operation string and authorized actions disagree. Every
+operation has an explicit permitted mutation set: for example,
+`install-backend` may contain a compatible install, a verified official
+replacement, its official-startup removal and startup writes, but never a
+WhatBar MSIX action; `update-backend` may contain only the compatible update
+and startup actions. `replace-official` requires both the compatible install
+and the official replacement. Unknown actions, actions outside the operation's
+set and backend-only metadata are refused. A transition interrupted after the
+previous directory was moved is either completed from the staged directory or
+rolled back to the preserved previous directory.
 
-`recover --clear` only discards the journal. It does **not** restore or roll
-back an installation, and the command prints that distinction. Unsupported or
-corrupt journal schemas cannot be resumed; only explicit clear is available.
+`recover --clear` only discards the journal. It does **not** restore, roll back
+or undo an installation, and the command prints that distinction. It requires
+`--confirm-clear` (and an explicit confirmation in the setup utility).
+Unsupported or corrupt journal schemas cannot be resumed; only explicit clear
+is available. The original combined CLI can clear a combined journal, while the
+backend-only setup refuses one it cannot prove is within its component.
 
 ## Existing-profile recovery gate
 
@@ -206,10 +251,11 @@ reports only.
 
 ## Remaining gates
 
-- Trusted publisher/certificate, MSIX package-family migration and signature
-  verification.
+- Trusted Store publisher/package identity and package-family migration.
+- Signature verification for any non-Store MSIX path; the Store package is
+  verified by the Store.
 - Interactive VM validation of fresh install, upgrade, rollback, startup,
   uninstall, trimmed-package runtime loading and actual WidBar host discovery.
 - Microsoft/MPL/font/WhatsApp legal review and binary-distribution approval.
-- The upstream compatibility backend must never self-update; the installer
-  owns compatible-backend updates.
+- The upstream compatibility backend must never self-update; the backend setup
+  utility owns compatible-backend updates.

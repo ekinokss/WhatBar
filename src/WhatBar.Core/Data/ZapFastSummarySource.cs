@@ -39,7 +39,7 @@ public sealed class ZapFastSummarySource : IWhatsAppSummarySource
     }
 
     public static string DefaultDiscoveryPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        UserPaths.LocalAppData,
         "WhatBar",
         "zapfast-bridge.json");
 

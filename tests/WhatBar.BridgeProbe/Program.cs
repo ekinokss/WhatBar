@@ -177,6 +177,7 @@ public static class Program
         var burstCount = 0;
         var burstIntervalMs = 100;
         string? logPath = null;
+        string? clientLogPath = null;
         string? navigationError = null;
         var path = ZapFastSummarySource.DefaultDiscoveryPath;
         for (var index = 1; index < args.Length; index++)
@@ -215,6 +216,10 @@ public static class Program
             {
                 logPath = args[++index];
             }
+            else if (args[index] == "--client-log" && index + 1 < args.Length)
+            {
+                clientLogPath = args[++index];
+            }
             else if (args[index] == "--navigation-error" && index + 1 < args.Length)
             {
                 navigationError = args[++index];
@@ -249,6 +254,7 @@ public static class Program
 
         await using var server = new FixtureServer(path);
         server.NavigationError = navigationError;
+        server.ClientLogPath = clientLogPath;
         server.Publish(groupSender
             ? Fixtures.GroupSender(1)
             : allRead
@@ -314,6 +320,7 @@ public static class Program
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var seen = 0;
+        var seenReads = 0;
         while (!cancellationToken.IsCancellationRequested)
         {
             var records = server.NavigationRequests;
@@ -322,6 +329,15 @@ public static class Program
                 await File.AppendAllTextAsync(
                     path,
                     JsonSerializer.Serialize(records.ElementAt(seen)) + "\n",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            var reads = server.ReadAllRequests;
+            for (; seenReads < reads.Count; seenReads++)
+            {
+                await File.AppendAllTextAsync(
+                    path,
+                    "read_all " + JsonSerializer.Serialize(reads.ElementAt(seenReads)) + "\n",
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -1728,6 +1744,13 @@ internal static class SelfTest
                 return Program.Fail("diagnostics probe failed");
             }
 
+            var demoError = await DemoProbe.RunAsync(root).ConfigureAwait(false);
+            if (demoError is not null)
+            {
+                return Program.Fail(demoError);
+            }
+            Console.WriteLine("PASS: demo session is mock-only, temporary and does not touch the real discovery file");
+
             Console.WriteLine("PASS: a stale chat withdrawal preserves a newer queued candidate while older candidates stay canceled");
             Console.WriteLine("PASS: call snapshots preserve ordering, opaque identity, locks and the exact-call client wire");
             Console.WriteLine("PASS: snapshot delivery");
@@ -1857,6 +1880,32 @@ internal sealed class FixtureServer : IAsyncDisposable
     /// <summary>Simulates a bridge that predates the global read capability.</summary>
     public bool AdvertiseReadAll { get; set; } = true;
 
+    /// <summary>Optional test-only log of admitted snapshot consumers.</summary>
+    public string? ClientLogPath { get; set; }
+
+    private void RecordClientAccepted()
+    {
+        if (string.IsNullOrWhiteSpace(ClientLogPath))
+        {
+            return;
+        }
+        try
+        {
+            lock (_gate)
+            {
+                File.AppendAllText(
+                    ClientLogPath,
+                    $"{DateTimeOffset.UtcNow:O} accepted{Environment.NewLine}");
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     public void Publish(object snapshot)
     {
         var json = JsonSerializer.Serialize(snapshot);
@@ -1940,6 +1989,7 @@ internal sealed class FixtureServer : IAsyncDisposable
                     AutoFlush = true,
                     NewLine = "\n",
                 };
+                RecordClientAccepted();
                 lock (_gate)
                 {
                     writer.WriteLine(_latest);

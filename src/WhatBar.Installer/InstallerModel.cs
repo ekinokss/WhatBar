@@ -134,7 +134,8 @@ public sealed record InstallPlan(
     IReadOnlyList<PlanAction> Actions,
     IReadOnlyList<string> Blockers,
     string StateFingerprint,
-    string Operation);
+    string Operation,
+    string? RecoveryJournalFingerprint = null);
 
 public sealed record InstallRequest
 {
@@ -146,11 +147,13 @@ public sealed record InstallRequest
     public bool Apply { get; init; }
     public bool ReplaceOfficial { get; init; }
     public bool NoStartup { get; init; }
+    public bool ZapFastOnly { get; init; }
     public bool Uninstall { get; init; }
     public bool UninstallWhatBar { get; init; }
     public bool UninstallZapFast { get; init; }
     public bool RecoverResume { get; init; }
     public bool RecoverClear { get; init; }
+    public bool ConfirmJournalClear { get; init; }
     public bool Recover { get; init; }
 }
 

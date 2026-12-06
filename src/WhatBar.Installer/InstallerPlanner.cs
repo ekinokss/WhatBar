@@ -12,28 +12,56 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         var actions = new List<PlanAction>();
         var blockers = new List<string>();
 
+        InstallerPolicy.ValidateRequest(request, blockers);
+        if (blockers.Count > 0)
+        {
+            return new InstallPlan(false, actions, blockers, state.Fingerprint, "invalid");
+        }
+
         if (state.Journal is { } journal)
         {
+            var journalText = environment.ReadJournal();
+            var journalRecord = InstallJournal.ReadText(journalText);
+            var journalFingerprint = string.IsNullOrWhiteSpace(journalText)
+                ? null
+                : InstallJournal.ComputeAuthorizationFingerprint(journalText);
+
             if (request.RecoverClear)
             {
-                actions.Add(new("a1", PlanActionKind.ClearJournal,
-                    "Discard the interrupted installation journal; this does not restore or roll back any installation", true));
-                return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover");
-            }
-            if (!journal.Interrupted)
-            {
-                if (request.RecoverResume)
+                if (journalRecord is null)
                 {
-                    actions.Add(new("a1", PlanActionKind.ResumeJournal,
-                        $"Confirm completed operation {journal.Operation} ({journal.OperationId}); no action is required", false));
-                    return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
+                    blockers.Add("The recovery journal could not be read; review the current state and try again.");
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
                 }
-            }
-            else
-            {
-                if (!request.RecoverResume)
+                if (request.ZapFastOnly)
                 {
-                    blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal.");
+                    try
+                    {
+                        InstallerPolicy.ValidateJournal(journalRecord, backendOnly: true);
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        blockers.Add(error.Message);
+                        return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                    }
+                }
+                var clearFingerprint = journalFingerprint;
+                actions.Add(new("a1", PlanActionKind.ClearJournal,
+                    $"Discard the interrupted installation journal for {journal.Operation} ({journal.OperationId}); this does not restore or roll back any installation",
+                    true));
+                if (!request.ConfirmJournalClear)
+                {
+                    blockers.Add("Clearing the journal requires explicit confirmation. Clearing only discards the recovery record; it does not restore, roll back or undo the installation.");
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover", clearFingerprint);
+                }
+                return new InstallPlan(true, actions, blockers, state.Fingerprint, "recover", clearFingerprint);
+            }
+
+            if (request.RecoverResume)
+            {
+                if (journalRecord is null)
+                {
+                    blockers.Add("The recovery journal could not be read; review the current state and try again.");
                     return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
                 }
                 if (!journal.CanResume)
@@ -43,9 +71,43 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                         : "The interrupted journal is corrupt and cannot be resumed safely. Only 'recover --clear' is available.");
                     return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
                 }
+                try
+                {
+                    InstallerPolicy.ValidateJournal(journalRecord, request.ZapFastOnly);
+                }
+                catch (InvalidOperationException error)
+                {
+                    blockers.Add(error.Message);
+                    return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
+                }
+                var resumeFingerprint = journalFingerprint;
+                if (!journal.Interrupted)
+                {
+                    actions.Add(new("a1", PlanActionKind.ResumeJournal,
+                        $"Confirm completed operation {journal.Operation} ({journal.OperationId}); no action is required", false));
+                    return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation, resumeFingerprint);
+                }
                 actions.Add(new("a1", PlanActionKind.ResumeJournal,
                     $"Resume operation {journal.Operation} ({journal.OperationId}) using only its authorized actions and payload identities", false));
-                return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation);
+                return new InstallPlan(true, actions, blockers, state.Fingerprint, journal.Operation, resumeFingerprint);
+            }
+
+            // A completed journal is a historical record and must not block a
+            // new operation. Only an interrupted journal requires resolution
+            // before anything else can be planned.
+            if (journal.Interrupted)
+            {
+                if (request.ZapFastOnly
+                    && journalRecord is { CanResume: true }
+                    && !InstallerPolicy.IsBackendOnlyOperation(journalRecord.Operation))
+                {
+                    blockers.Add("An interrupted combined installation was found. Resolve it with the original combined installer CLI before running backend-only setup.");
+                }
+                else
+                {
+                    blockers.Add("An interrupted installation was found. Run 'recover --resume' to continue the same authorized operation or 'recover --clear' to discard the journal (with explicit confirmation).");
+                }
+                return new InstallPlan(false, actions, blockers, state.Fingerprint, "recover");
             }
         }
 
@@ -62,15 +124,23 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
         PlanAmbiguity(state, blockers);
 
-        if (!state.WidBar.Installed)
+        if (!request.ZapFastOnly)
         {
-            actions.Add(Next(actions, PlanActionKind.OpenWidBarStore,
-                $"WidBar is required; open the official Microsoft Store page ({InstallerPaths.WidBarStoreProductId})", false));
-            blockers.Add("WidBar is not installed. Install WidBar from the Microsoft Store, then run the installer again.");
+            if (!state.WidBar.Installed)
+            {
+                actions.Add(Next(actions, PlanActionKind.OpenWidBarStore,
+                    $"WidBar is required; open the official Microsoft Store page ({InstallerPaths.WidBarStoreProductId})", false));
+                blockers.Add("WidBar is not installed. Install WidBar from the Microsoft Store, then run the installer again.");
+            }
+            else if (state.WidBar.Version is { } widbarVersion && widbarVersion < new Version(1, 3, 0))
+            {
+                blockers.Add($"WidBar {widbarVersion} is too old; 1.3.x or newer is required.");
+            }
         }
-        else if (state.WidBar.Version is { } widbarVersion && widbarVersion < new Version(1, 3, 0))
+        else
         {
-            blockers.Add($"WidBar {widbarVersion} is too old; 1.3.x or newer is required.");
+            actions.Add(Next(actions, PlanActionKind.Report,
+                "Backend-only mode: the WhatBar Store package and WidBar are not installed, registered, updated or removed", false));
         }
 
         if (state.ZapFast.Running)
@@ -84,12 +154,15 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
         var operation = DetermineOperation(request, state);
         ValidateRecoveryGate(request, state, blockers);
-        PlanWhatBar(request, state, actions, blockers);
+        if (!request.ZapFastOnly)
+        {
+            PlanWhatBar(request, state, actions, blockers);
+        }
         PlanZapFast(request, state, actions, blockers);
-        var backendManaged = state.ZapFast.Compatibility.Count > 0
-            || actions.Any(action => action.Kind is PlanActionKind.InstallZapFast
+        var backendManaged = actions.Any(action => action.Kind is PlanActionKind.InstallZapFast
                 or PlanActionKind.UpdateZapFast
-                or PlanActionKind.ReplaceOfficialZapFast);
+                or PlanActionKind.ReplaceOfficialZapFast)
+            || (!request.ZapFastOnly && state.ZapFast.Compatibility.Count > 0);
         if (backendManaged)
         {
             PlanStartup(request, state, actions, blockers);
@@ -100,7 +173,21 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
                 + string.Join(", ", InstallerPaths.PreservedDirectories(environment.RoamingAppData, environment.LocalAppData)),
             false));
 
-        return new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation);
+        return Scoped(new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation), request);
+    }
+
+    private static InstallPlan Scoped(InstallPlan plan, InstallRequest request)
+    {
+        try
+        {
+            InstallerPolicy.ValidatePlan(plan, request);
+            return plan;
+        }
+        catch (InvalidOperationException error)
+        {
+            var blockers = plan.Blockers.Concat([error.Message]).ToList();
+            return new InstallPlan(false, plan.Actions, blockers, plan.StateFingerprint, plan.Operation);
+        }
     }
 
     private static void PlanAmbiguity(DetectedState state, List<string> blockers)
@@ -134,6 +221,13 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
 
     private static string DetermineOperation(InstallRequest request, DetectedState state)
     {
+        if (request.ZapFastOnly)
+        {
+            return state.ZapFast.Compatibility.Count > 0
+                   && !string.IsNullOrWhiteSpace(request.ZapFastSourceDirectory)
+                ? "update-backend"
+                : "install-backend";
+        }
         if (state.ZapFast.Official.Count > 0 && request.ReplaceOfficial)
         {
             return "replace-official";
@@ -570,7 +664,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         var operation = removeWhatBar && removeZapFast
             ? "uninstall-all"
             : removeWhatBar ? "uninstall-whatbar" : "uninstall-zapfast";
-        return new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation);
+        return Scoped(new InstallPlan(blockers.Count == 0, actions, blockers, state.Fingerprint, operation), request);
     }
 
     private static PlanAction Next(List<PlanAction> actions, PlanActionKind kind, string description, bool mutates, string? target = null, string? identity = null) =>

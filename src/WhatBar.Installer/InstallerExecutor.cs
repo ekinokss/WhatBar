@@ -26,6 +26,18 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             return false;
         }
 
+        var requestBlockers = new List<string>();
+        InstallerPolicy.ValidateRequest(request, requestBlockers);
+        if (requestBlockers.Count > 0)
+        {
+            environment.Log("Refusing to apply: the request mixes incompatible operations:");
+            foreach (var blocker in requestBlockers)
+            {
+                environment.Log("  - " + blocker);
+            }
+            return false;
+        }
+
         IDisposable? lockHandle;
         try
         {
@@ -39,15 +51,55 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
 
         using (lockHandle)
         {
-            if (plan.Actions.Count == 1 && plan.Actions[0].Kind == PlanActionKind.ClearJournal)
+            var isClear = plan.Actions.Count == 1 && plan.Actions[0].Kind == PlanActionKind.ClearJournal;
+            var isResume = plan.Actions.Any(action => action.Kind == PlanActionKind.ResumeJournal);
+
+            // A recovery request planned with no journal is a truthful no-op.
+            // If a journal appeared after planning, the no-op is stale and must
+            // not write, clear or overwrite it.
+            if (request.Recover && !isClear && !isResume)
             {
+                if (InstallJournal.Read(environment) is not null)
+                {
+                    environment.Log("Refusing recovery: a journal appeared after the plan was reviewed. Review the current state and try again.");
+                    return false;
+                }
+                environment.Log("No interrupted installation journal was found; nothing to recover.");
+                return true;
+            }
+
+            InstallJournal.Record? reviewedJournal = null;
+            if ((isClear || isResume) && !TryReadReviewedJournal(plan, out reviewedJournal))
+            {
+                return false;
+            }
+
+            if (isClear)
+            {
+                if (!request.ConfirmJournalClear)
+                {
+                    environment.Log("Refusing to clear the journal: explicit confirmation is required. Clearing only discards the recovery record; it does not restore or roll back any installation.");
+                    return false;
+                }
+                if (request.ZapFastOnly)
+                {
+                    try
+                    {
+                        InstallerPolicy.ValidateJournal(reviewedJournal!, backendOnly: true);
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        environment.Log("Refusing to clear the journal: " + error.Message);
+                        return false;
+                    }
+                }
                 environment.ClearJournal();
                 environment.Log("Discarded the interrupted installation journal. No installation was restored or rolled back.");
                 return true;
             }
-            if (plan.Actions.Any(action => action.Kind == PlanActionKind.ResumeJournal))
+            if (isResume)
             {
-                return Resume(plan, request);
+                return Resume(plan, request, reviewedJournal!);
             }
             try
             {
@@ -61,8 +113,48 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         }
     }
 
+    private bool TryReadReviewedJournal(InstallPlan plan, out InstallJournal.Record? journal)
+    {
+        journal = null;
+        if (string.IsNullOrWhiteSpace(plan.RecoveryJournalFingerprint))
+        {
+            environment.Log("Refusing recovery: the reviewed plan is not bound to a journal identity.");
+            return false;
+        }
+        var journalText = environment.ReadJournal();
+        if (string.IsNullOrWhiteSpace(journalText))
+        {
+            environment.Log("Refusing recovery: the journal reviewed by this plan is no longer present.");
+            return false;
+        }
+        var fingerprint = InstallJournal.ComputeAuthorizationFingerprint(journalText);
+        if (!string.Equals(fingerprint, plan.RecoveryJournalFingerprint, StringComparison.Ordinal))
+        {
+            environment.Log("Refusing recovery: the journal changed after the plan was reviewed. Review the current journal again.");
+            return false;
+        }
+        var current = InstallJournal.ReadText(journalText);
+        if (current is null)
+        {
+            environment.Log("Refusing recovery: the reviewed journal could not be read.");
+            return false;
+        }
+        journal = current;
+        return true;
+    }
+
     private bool Apply(InstallPlan plan, InstallRequest request)
     {
+        try
+        {
+            InstallerPolicy.ValidatePlan(plan, request);
+        }
+        catch (InvalidOperationException error)
+        {
+            environment.Log("Refusing to apply: " + error.Message);
+            return false;
+        }
+
         var current = detector.Detect();
         if (!current.Fingerprint.Equals(plan.StateFingerprint, StringComparison.Ordinal))
         {
@@ -111,12 +203,27 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         }
     }
 
-    private bool Resume(InstallPlan plan, InstallRequest request)
+    private bool Resume(
+        InstallPlan plan,
+        InstallRequest request,
+        InstallJournal.Record journal)
     {
-        var journal = InstallJournal.Read(environment);
-        if (journal is null || !journal.CanResume)
+        if (!journal.CanResume)
         {
-            environment.Log("Refusing to resume: the journal is missing, corrupt or uses an unsupported schema.");
+            environment.Log("Refusing to resume: the journal is corrupt or uses an unsupported schema.");
+            return false;
+        }
+        try
+        {
+            InstallerPolicy.ValidateJournal(journal, request.ZapFastOnly);
+            if (journal.Transition is { } transition)
+            {
+                ValidateTransitionAgainstAction(journal, transition);
+            }
+        }
+        catch (Exception error)
+        {
+            environment.Log("Refusing to resume: " + error.Message);
             return false;
         }
         if (journal.Status == "completed")
@@ -124,17 +231,15 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             environment.Log("The recorded operation is already complete; no action is required.");
             return true;
         }
+
+        if (detector.Detect().ZapFast.Running)
+        {
+            environment.Log("Refusing to resume: ZapFast is running; refusing to recover an installation.");
+            return false;
+        }
+
         try
         {
-            ValidateJournalOperation(journal);
-            if (journal.Transition is { } transition)
-            {
-                ValidateTransitionAgainstAction(journal, transition);
-            }
-            if (detector.Detect().ZapFast.Running)
-            {
-                throw new InvalidOperationException("ZapFast is running; refusing to recover an installation.");
-            }
             ValidateRecoveryPrecondition(journal);
             RecoverTransition(journal);
         }
@@ -868,53 +973,6 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         else
         {
             throw new InvalidOperationException($"Unknown startup target: {action.Target}");
-        }
-    }
-
-    private static void ValidateJournalOperation(InstallJournal.Record journal)
-    {
-        var knownOperations = new[]
-        {
-            "install",
-            "replace-official",
-            "update-compatibility",
-            "uninstall-all",
-            "uninstall-whatbar",
-            "uninstall-zapfast",
-        };
-        if (!knownOperations.Contains(journal.Operation, StringComparer.Ordinal))
-        {
-            throw new InvalidOperationException($"The journal operation is not recognized: {journal.Operation}");
-        }
-        var kinds = new List<PlanActionKind>();
-        foreach (var record in journal.AuthorizedActions)
-        {
-            if (!Enum.TryParse<PlanActionKind>(record.Kind, out var kind))
-            {
-                throw new InvalidOperationException($"The journal contains an unknown action: {record.Kind}");
-            }
-            kinds.Add(kind);
-        }
-        var installing = kinds.Any(kind => kind is PlanActionKind.InstallWhatBar or PlanActionKind.UpdateWhatBar
-            or PlanActionKind.InstallZapFast or PlanActionKind.UpdateZapFast or PlanActionKind.ReplaceOfficialZapFast);
-        var uninstalling = kinds.Any(kind => kind is PlanActionKind.UninstallWhatBar or PlanActionKind.UninstallZapFast);
-        if (journal.Operation.StartsWith("uninstall", StringComparison.Ordinal) && installing)
-        {
-            throw new InvalidOperationException("The journal operation and its authorized install actions disagree.");
-        }
-        if (!journal.Operation.StartsWith("uninstall", StringComparison.Ordinal) && uninstalling)
-        {
-            throw new InvalidOperationException("The journal operation and its authorized uninstall actions disagree.");
-        }
-        if (journal.Operation == "replace-official"
-            && !kinds.Contains(PlanActionKind.ReplaceOfficialZapFast))
-        {
-            throw new InvalidOperationException("The journal operation is missing its official-replacement action.");
-        }
-        if (journal.Operation == "update-compatibility"
-            && !kinds.Contains(PlanActionKind.UpdateZapFast))
-        {
-            throw new InvalidOperationException("The journal operation is missing its compatibility-update action.");
         }
     }
 

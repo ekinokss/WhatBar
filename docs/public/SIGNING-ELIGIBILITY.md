@@ -1,118 +1,107 @@
-# SignPath eligibility assessment and inquiry draft
+# Distribution and signing decision
 
-Status: investigation only. **No application was submitted, no terms were
-accepted and no certificate was purchased.** The owner must review and submit
-any inquiry.
+Status: current distribution decision after M7E-C/M7E-D review. This document
+supersedes the earlier SignPath inquiry draft.
 
-## Why SignPath
+## Decision
 
-SignPath Foundation is the only free, publicly trusted code-signing route that
-fits an open-source Windows project. It uses an HSM, verifies build provenance
-and can sign EXEs, MSIs and MSIX packages. The certificate is issued to
-SignPath Foundation, not to WhatBar.
+WhatBar uses two independent distribution channels:
 
-## Eligibility questions
+| Component | Channel | Signing |
+| --- | --- | --- |
+| WhatBar widget (MSIX) | Microsoft Store | Microsoft Store re-signs the package after certification |
+| Compatible ZapFast backend | GitHub Releases | Unsigned; integrity and build provenance only |
 
-### 1. Newly published project without a downloadable release
+The project does not purchase a code-signing certificate, does not use
+SignPath, and does not maintain a separate ZapFast fork. The public pinned
+patch kit remains the source of truth for the compatible backend.
 
-SignPath's published conditions require the project to be **already released in
-the form that should be signed** and documented on a download or app-store
-page. WhatBar currently has public source and a qualified source candidate, but
-no public downloadable MSIX/installer. This is a chicken-and-egg condition:
-a release candidate is needed before signing, but the first release is not
-signed.
+No public Store listing, GitHub Release or catalog entry exists yet. The
+development publisher `CN=WhatBar-Dev` remains unchanged until the owner
+provides real Partner Center identity values.
 
-Question for SignPath: may a public source tree plus a versioned, publicly
-documented release-candidate build (not yet distributed as a stable release)
-qualify for a first signing request, or must an unsigned public download exist
-first?
+## Corrected reading of Microsoft Store policy
 
-### 2. Patch-generated modified upstream binaries
+### 10.1.6 is not a blanket ban on external services
 
-The ZapFast compatibility binary is upstream MIT source plus a public patch
-series, not a private fork. SignPath's conditions allow signing a modified
-upstream only when the upstream project publishes signed builds, the project
-visibly uses a fork (for example GitHub's fork feature), and release branches
-are based on signed upstream branches.
+Microsoft Store policy 10.1.6 appears under the *standalone digital storefronts*
+policy and is scoped to products whose primary purpose is enabling acquisition
+of digital goods. It is not a general prohibition on every product that
+displays data from an external service. It should not be presented as a direct
+prohibition on WhatBar.
 
-Questions:
+This does not remove the underlying risk. Microsoft can still assess whether
+WhatBar accurately represents its relationship to WhatsApp, Meta and ZapFast,
+whether it complies with applicable third-party terms, and whether it is a
+useful, testable product. The outcome of Store certification is not guaranteed.
 
-- Does a public **patch kit** in the WhatBar repository satisfy "visibly uses a
-  fork", or is a public GitHub fork of `crmne/zapfast` required?
-- Must every signed release branch be a branch of that fork, or can it be
-  generated from the pinned tag plus patch files?
-- Upstream ZapFast publishes signed Windows releases under a different
-  publisher. May WhatBar sign its modified build with the Foundation
-  certificate while retaining MIT attribution and avoiding upstream's signing
-  identity?
-- May the WhatBar MSIX and the ZapFast compatibility MSI be signed in the same
-  project, or are they separate products with separate publisher identities?
+### 10.2.4 permits disclosed external dependencies
 
-### 3. Microsoft runtime dependencies
+Store policy 10.2.4 allows a product to depend on non-integrated software to
+deliver its primary functionality **if the dependency is disclosed at the
+beginning of the Store description**. WhatBar therefore discloses, first:
 
-The WhatBar MSIX contains Windows App SDK 2.6.4, WebView2 1.0.3719.77,
-Windows ML Runtime 2.4.89, ONNX Runtime/DirectML and a self-contained .NET
-8.0.33 runtime. It also declares Windows App Runtime 2.6.4 and VCLibs framework
-dependencies.
+- WidBar from the Microsoft Store is required.
+- The separate ZapFast compatibility backend from GitHub Releases is required
+  for live data.
+- A built-in demo mode is available without an account or backend.
 
-SignPath excludes proprietary/non-open-source components, while allowing
-defined "System Libraries". Questions:
+The Store package cannot declare WidBar or ZapFast as MSIX package
+dependencies; MSIX package dependencies are limited to framework/resource
+packages. The app detects them at runtime and guides the user.
 
-- Are Microsoft Windows App SDK, WebView2, Windows ML and .NET runtime files
-  treated as System Libraries for Foundation eligibility?
-- If not, may the project still sign the outer MSIX while those files are
-  present, with the exact Microsoft notices, or must the package use only
-  framework dependencies and remove binplaced Microsoft payload?
-- Does the project need to trim WebView2/Windows ML/ONNX/DirectML (the current
-  footprint investigation) before applying?
+### Remaining genuine risks
 
-### 4. MSIX publisher identity
+The correction above does not make Store acceptance automatic. The remaining
+risks are:
 
-An MSIX `Publisher` must exactly match the signing certificate subject. The
-current development identity is `CN=WhatBar-Dev`; it is not a public cert and
-changing it changes the package family name. SignPath Foundation's certificate
-subject is the Foundation's, not WhatBar's.
+- **Unofficial WhatsApp integration.** WhatsApp states that it does not support
+  unofficial apps. Microsoft may still reject the product or require changes.
+- **Privacy.** WhatBar displays message previews, conversation names and unread
+  counts obtained from a local ZapFast bridge. A Store privacy policy is
+  required.
+- **Intellectual property.** WhatsApp, Meta, WidBar and ZapFast names and marks
+  must not be used in a way that implies affiliation or endorsement.
+- **Product testability.** The app must be testable without a real WhatsApp
+  account. The account-free demo is the intended review path, but Microsoft is
+  not obliged to accept demo-only evidence.
+- **Restricted capability approval.** The package uses `runFullTrust`; the
+  Store submission must justify it.
+- **Backend trust.** The GitHub backend is unsigned. SmartScreen and Smart App
+  Control may warn or block it. Checksums and GitHub attestations are not
+  Authenticode.
 
-Questions:
+## Corrected bridge description
 
-- What exact Publisher string will the Foundation certificate carry?
-- Can the package use the project name while the certificate identifies the
-  Foundation, or must Publisher be the Foundation subject?
-- How should existing development installs migrate package-local pins/settings
-  when the PFN changes? Is publisher bridging available if the old package was
-  unsigned?
-- Can the owner supply an approved project-owned certificate later without
-  changing package identity again?
+The bridge is not wholly read-only.
 
-## Draft inquiry (not submitted)
+- Snapshot delivery is read-only: WhatBar receives a bounded, authenticated
+  snapshot over a user-local named pipe.
+- WhatBar does not create a WhatsApp session, log in, pair a device, send
+  messages or read the ZapFast archive directly.
+- Two explicit, user-initiated authenticated commands exist:
+  - exact-chat navigation in ZapFast when the user clicks a conversation row;
+  - account-wide mark-all-read when the user explicitly activates and confirms
+    that control.
+- The backend remains the authority for both commands.
 
-> Hello SignPath Foundation,
->
-> We maintain WhatBar, an MIT-licensed Windows WidBar widget, and a public
-> compatibility patch series for the MIT-licensed ZapFast client. The project
-> is public at https://github.com/ekinokss/WhatBar. We are preparing a
-> Windows 11 x64 MSIX and a patched ZapFast MSI, both currently unsigned.
->
-> We would like to know whether the project is eligible for the free OSS
-> signing program, specifically:
->
-> 1. whether a public source repository and a versioned release candidate can
->    qualify before the first public binary download exists;
-> 2. whether a patch-kit-generated modified build of ZapFast can be signed, or
->    whether a public GitHub fork and release branches are required;
-> 3. how Microsoft Windows App SDK, WebView2, Windows ML and self-contained
->    .NET runtime files are treated under the System Libraries / proprietary
->    components conditions;
-> 4. what exact MSIX Publisher subject the Foundation certificate uses and how
->    a project with an existing development package family should migrate.
->
-> We will not submit binaries or accept terms until the owner has reviewed the
-> answers. Thank you.
+Documentation and release material must not describe the complete bridge as
+read-only. The authenticated command boundary and the user-click requirement
+are part of the privacy and account-safety story.
 
-## Recommendation
+## Verification and trust claims
 
-Do not submit yet. Resolve the release-availability and modified-fork
-questions first, then decide between SignPath Foundation (free, Foundation
-publisher) and Certum Open Source (about €49, individual publisher, purchase
-approval required). Azure Artifact Signing is not currently available for an
-individual in this jurisdiction. No publisher is finalized in this milestone.
+- Store-installed WhatBar is signed by Microsoft. Users should not see
+  SmartScreen warnings for the Store package.
+- The GitHub backend and backend setup utility are unsigned. Users may see
+  "Windows protected your PC"; Smart App Control may block them.
+- SHA-256 checksums and GitHub artifact attestations provide integrity and
+  build provenance. They do not provide a publicly trusted Authenticode
+  publisher identity.
+- Never instruct users to disable SmartScreen, Smart App Control, certificate
+  validation or execution policy, and never ask them to install a self-signed
+  root certificate.
+
+See [`HYBRID-DISTRIBUTION.md`](HYBRID-DISTRIBUTION.md),
+[`STORE-SUBMISSION.md`](STORE-SUBMISSION.md) and
+[`BACKEND-RELEASE.md`](BACKEND-RELEASE.md).

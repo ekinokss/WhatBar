@@ -29,7 +29,9 @@ var request = new InstallRequest
     UninstallZapFast = options.UninstallZapFast,
     RecoverResume = options.RecoverResume,
     RecoverClear = options.RecoverClear,
+    ConfirmJournalClear = options.ConfirmJournalClear,
     Recover = options.Command is "recover",
+    ZapFastOnly = options.ZapFastOnly,
 };
 if (options.Command is "plan")
 {
@@ -38,7 +40,11 @@ if (options.Command is "plan")
 
 var planner = new InstallerPlanner(environment);
 var plan = planner.Plan(request);
-Console.WriteLine(request.Uninstall ? "Uninstall plan:" : "Install plan:");
+Console.WriteLine(request.Uninstall
+    ? "Uninstall plan:"
+    : request.ZapFastOnly
+        ? "Backend install plan:"
+        : "Install plan:");
 foreach (var action in plan.Actions)
 {
     Console.WriteLine($"  [{(action.Mutates ? "change" : "info")}] {action.Description}");
@@ -109,8 +115,9 @@ static void PrintHelp()
           WhatBar.Installer status
           WhatBar.Installer plan    [options]
           WhatBar.Installer install [options] [--apply]
+          WhatBar.Installer install-zapfast [options] [--apply]
           WhatBar.Installer uninstall [--whatbar] [--zapfast] [--apply]
-          WhatBar.Installer recover --resume|--clear [--apply]
+          WhatBar.Installer recover --resume|--clear [--confirm-clear] [--apply]
 
         Options:
           --whatbar-msix PATH          WhatBar MSIX to install or update; its
@@ -119,17 +126,22 @@ static void PrintHelp()
                                        (default: CN=WhatBar-Dev)
           --zapfast-dir PATH           Compatible ZapFast program directory
           --zapfast-version VERSION    Expected compatible backend version
+          --zapfast-only               Manage only the compatible ZapFast
+                                       backend; do not require WhatBar or WidBar
           --recovery-plan PATH         Verified archive/key backup plan required
                                        before changing an existing profile
           --replace-official           Explicitly replace an existing official
                                        ZapFast with the compatible backend
           --no-startup                 Do not create a WhatBar startup entry
+          --confirm-clear              Confirm discarding an interrupted journal;
+                                       clearing does not restore or roll back
           --apply                      Execute the plan; without it only prints
           --help                       This help
 
-        The installer never starts ZapFast, never force-closes a running client,
-        never exports credentials and never deletes, moves or restores an
-        account, session, archive or settings database.
+        The backend is unsigned and is installed separately from the Microsoft
+        Store widget. The installer never starts ZapFast, never force-closes a
+        running client, never exports credentials and never deletes, moves or
+        restores an account, session, archive or settings database.
         """);
 }
 
@@ -140,10 +152,12 @@ internal sealed record CommandOptions
     public bool Apply { get; private init; }
     public bool ReplaceOfficial { get; private init; }
     public bool NoStartup { get; private init; }
+    public bool ZapFastOnly { get; private init; }
     public bool UninstallWhatBar { get; private init; }
     public bool UninstallZapFast { get; private init; }
     public bool RecoverResume { get; private init; }
     public bool RecoverClear { get; private init; }
+    public bool ConfirmJournalClear { get; private init; }
     public string? WhatBarMsix { get; private init; }
     public string? ZapFastDirectory { get; private init; }
     public string? ZapFastVersion { get; private init; }
@@ -153,7 +167,11 @@ internal sealed record CommandOptions
     public static CommandOptions Parse(string[] args)
     {
         var command = args.FirstOrDefault(argument => !argument.StartsWith('-')) ?? "plan";
-        var options = new CommandOptions { Command = command };
+        var options = new CommandOptions
+        {
+            Command = command,
+            ZapFastOnly = command is "install-zapfast" or "backend",
+        };
         for (var index = 0; index < args.Length; index++)
         {
             var argument = args[index];
@@ -171,6 +189,9 @@ internal sealed record CommandOptions
                 case "--no-startup":
                     options = options with { NoStartup = true };
                     break;
+                case "--zapfast-only":
+                    options = options with { ZapFastOnly = true };
+                    break;
                 case "--whatbar":
                     options = options with { UninstallWhatBar = true };
                     break;
@@ -182,6 +203,9 @@ internal sealed record CommandOptions
                     break;
                 case "--clear":
                     options = options with { RecoverClear = true };
+                    break;
+                case "--confirm-clear":
+                    options = options with { ConfirmJournalClear = true };
                     break;
                 case "--whatbar-msix":
                     options = options with { WhatBarMsix = Next(args, ref index, argument) };

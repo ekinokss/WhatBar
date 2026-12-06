@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -84,9 +86,11 @@ public static class InstallJournal
             && Operation != "unknown";
     }
 
-    public static Record? Read(IInstallerEnvironment environment)
+    public static Record? Read(IInstallerEnvironment environment) =>
+        ReadText(environment.ReadJournal());
+
+    public static Record? ReadText(string? text)
     {
-        var text = environment.ReadJournal();
         if (string.IsNullOrWhiteSpace(text))
         {
             return null;
@@ -144,6 +148,17 @@ public static class InstallJournal
         record.UpdatedUtc = DateTimeOffset.UtcNow.ToString("O");
         environment.WriteJournal(JsonSerializer.Serialize(record, JsonOptions));
     }
+
+    /// <summary>
+    /// Binds a reviewed recovery plan to the exact journal document it was
+    /// planned from. Hashing the document covers the operation identity, status,
+    /// authorized and completed actions, transition and component identities.
+    /// It also gives corrupt or unsupported journals a stable identity, which a
+    /// parsed-record fingerprint cannot provide because those reads synthesize
+    /// placeholder records.
+    /// </summary>
+    public static string ComputeAuthorizationFingerprint(string journalText) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(journalText)));
 
     private static Record CorruptRecord() => new()
     {
