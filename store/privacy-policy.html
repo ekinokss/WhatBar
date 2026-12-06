@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatBar privacy policy</title>
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 820px; margin: 0 auto; padding: 48px 24px 80px;
+       font: 17px/1.65 "Segoe UI", system-ui, sans-serif; }
+h1 { font-size: 2.2rem; line-height: 1.15; margin-bottom: .25rem; }
+h2 { font-size: 1.3rem; margin-top: 2.2rem; }
+p, li { color: #333; }
+a { color: #0b7a4b; }
+code { background: #f0f3f2; padding: .1em .3em; border-radius: 4px; }
+@media (prefers-color-scheme: dark) {
+  body { background: #0b1512; color: #eef5f1; }
+  p, li { color: #cfe0d8; }
+  a { color: #6ee7a8; }
+  code { background: #14231d; }
+}
+</style>
+</head>
+<body>
+<h1>WhatBar privacy policy</h1>
+<p>Last updated: 2026-12-06 Applies to: WhatBar 0.1.0 and later, including the Microsoft Store widget and the separate WhatBar-compatible ZapFast backend and setup utilities distributed through GitHub Releases.</p>
+<h2>Summary</h2>
+<p>WhatBar is a Windows taskbar widget for WidBar. It displays unread WhatsApp information from a locally installed ZapFast compatibility backend. WhatBar is not a WhatsApp client, does not create a WhatsApp session and does not send messages.</p>
+<p>WhatBar does not include telemetry, analytics, advertising or a project-operated account. It does not transmit conversation data to the WhatBar project or to a third party controlled by the project.</p>
+<h2>Data WhatBar displays</h2>
+<p>When the backend is connected, WhatBar receives a bounded local snapshot that may include:</p>
+<ul>
+<li>conversation display names;</li>
+<li>message previews and timestamps;</li>
+<li>unread counts and conversation flags such as muted, archived, locked or pinned;</li>
+<li>the active account display name and connection state;</li>
+<li>a current-call projection when ZapFast reports one.</li>
+</ul>
+<p>WhatBar displays this information in the taskbar preview, flyout, widget board tile and optional Windows notifications. Notification privacy settings are available in the widget.</p>
+<h2>How WhatBar obtains data</h2>
+<p>WhatBar reads a user-local discovery file and connects to a named pipe published by the ZapFast compatibility backend. The pipe is restricted to the current Windows user and authenticated with a per-session token. WhatBar does not read the ZapFast archive, credential store or WhatsApp session files directly.</p>
+<p>Snapshot delivery is read-only. WhatBar has two explicit, user-initiated outbound actions:</p>
+<ul>
+<li>opening the selected conversation in ZapFast;</li>
+<li>marking all authorized chats read after the user activates and confirms the control.</li>
+</ul>
+<p>ZapFast remains the authority for both actions. WhatBar does not send WhatsApp messages, create a second session, pair a device or automate account activity.</p>
+<h2>Collection and transmission</h2>
+<p>WhatBar does not collect or transmit conversation data to the project. It has no telemetry, analytics, advertising SDK or remote account.</p>
+<p>The only network activity associated with the product is the user&#x27;s own ZapFast/WhatsApp connection, which is owned and operated by ZapFast and is outside WhatBar. ZapFast and WhatsApp have their own terms and privacy practices. WhatBar does not control those services.</p>
+<p>Microsoft Store services may process installation, update, licensing and diagnostic information under Microsoft&#x27;s own privacy statement. WhatBar does not receive a Store-operated analytics feed.</p>
+<h2>Local storage</h2>
+<p>Settings and pins are stored locally by the WidBar host or in the WhatBar package data directory. WhatBar does not store message history.</p>
+<p>Optional diagnostic logging is disabled by default. When enabled, logs are stored locally in the package data directory and are not uploaded by WhatBar.</p>
+<p>The standalone status window writes a minimal local lifecycle log to <code>%LOCALAPPDATA%\WhatBar\standalone.log</code>. It records launch phases and exception types only; it does not record messages, conversation names, account identifiers, discovery tokens, pipe tokens or notification content.</p>
+<h2>Retention and deletion</h2>
+<p>Local settings, pins and logs remain on the device until the user removes them or uninstalls the relevant component. Uninstalling WhatBar does not delete the ZapFast account, session, archive or settings directories. Uninstall the backend separately if it is no longer wanted.</p>
+<h2>User choices</h2>
+<p>Users can:</p>
+<ul>
+<li>disable Windows message notifications and notification previews;</li>
+<li>disable call alerts and caller details;</li>
+<li>disable diagnostic logging;</li>
+<li>clear local WhatBar settings and pins;</li>
+<li>uninstall WhatBar without deleting the ZapFast profile;</li>
+<li>uninstall the backend separately.</li>
+</ul>
+<h2>Security</h2>
+<p>The local bridge uses a user-scoped named pipe and a per-session token. WhatBar does not ask users to disable SmartScreen, Smart App Control, certificate validation or execution policy. The separate backend is unsigned; verify its release checksum and provenance before running it.</p>
+<p>Do not post WhatsApp identifiers, message content, bridge tokens, credentials or private paths in a public issue.</p>
+<h2>Children</h2>
+<p>WhatBar is a general-purpose desktop utility. It does not knowingly collect personal information from children. Live data comes from the user&#x27;s own WhatsApp account through ZapFast.</p>
+<h2>Unofficial integration</h2>
+<p>WhatBar is not affiliated with, endorsed by or supported by WhatsApp, Meta, ZapFast or WidBar. ZapFast uses an unofficial WhatsApp client. Account enforcement is external and opaque; WhatBar cannot guarantee that an account will not be limited or banned. Do not use a primary account unless you understand and accept that risk.</p>
+<h2>Changes</h2>
+<p>Material changes to this policy will be published with a new effective date and, where appropriate, noted in the release notes. The current version is maintained in the WhatBar repository.</p>
+<h2>Contact</h2>
+<p>Use the project&#x27;s GitHub issue tracker or security advisory channel:</p>
+<ul>
+<li><a href="https://github.com/ekinokss/WhatBar/issues">https://github.com/ekinokss/WhatBar/issues</a></li>
+<li><a href="https://github.com/ekinokss/WhatBar/security">https://github.com/ekinokss/WhatBar/security</a></li>
+</ul>
+<p>Do not include message content, account identifiers, bridge tokens or other sensitive material in a public report.</p>
+</body>
+</html>

@@ -82,6 +82,37 @@ Attestations prove that GitHub Actions produced the artifact from the recorded
 workflow and source. They are **not** Authenticode and do not create a Windows
 publisher identity.
 
+## GitHub artifact attestation preparation
+
+Before publishing, a release workflow must run on the exact frozen source
+commit and declare `id-token: write` and `attestations: write`. Build the setup
+utility, CLI and full release ZIP from that commit, then attest the exact
+subjects:
+
+```yaml
+- name: Attest release candidate
+  uses: actions/attest-build-provenance@v2
+  with:
+    subject-path: |
+      release/WhatBar-Backend-Setup.exe
+      release/WhatBar-Installer.exe
+      release/WhatBar-Backend-<version>-rc.zip
+```
+
+The full ZIP must carry the exact ZapFast payload, manifests, SBOMs, notices
+and corresponding-source kit. The ZapFast binary is the accepted qualified
+artifact; its provenance is the pinned source/patch manifest and binary hash,
+not a new Rust build.
+
+After publication, verify each subject:
+
+```powershell
+gh attestation verify .\WhatBar-Backend-Setup.exe -R ekinokss/WhatBar
+gh attestation verify .\WhatBar-Backend-<version>-rc.zip -R ekinokss/WhatBar
+```
+
+An attestation is provenance, not Authenticode or a Windows publisher identity.
+
 ## Unsigned status
 
 The backend and the setup utility are unsigned. Windows may show:

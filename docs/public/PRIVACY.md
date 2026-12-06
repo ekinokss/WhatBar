@@ -85,3 +85,15 @@ understand and accept that risk.
 Use the project's GitHub issue tracker or security advisory channel. Do not post
 WhatsApp identifiers, message content, bridge tokens, credentials or private
 paths in a public issue.
+
+## Distribution
+
+The WhatBar widget is distributed through the Microsoft Store. The separate
+WhatBar-compatible ZapFast backend and its setup utilities are distributed
+through GitHub Releases and are unsigned. Microsoft Store services may process
+installation, update, licensing and diagnostic information under Microsoft's
+own privacy statement; WhatBar receives no Store-operated analytics feed.
+
+This policy applies to WhatBar 0.1.0 and later, including the Store widget and
+the separate backend. The Store submission uses the policy text in
+`store/PRIVACY-POLICY.md`.
