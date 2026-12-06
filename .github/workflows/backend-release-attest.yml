@@ -1,12 +1,20 @@
 name: backend-release-attest
 
 # Manual only. Builds the source-built backend installer utilities from the
-# selected commit, attests the exact unsigned binaries, and keeps them as a
-# private workflow artifact for owner assembly. It does not create a release,
-# publish a binary, rebuild the Rust backend or submit anything to Microsoft.
+# selected commit and, only with explicit publication approval, attests them and
+# uploads them as a short-retention repository Actions artifact for owner
+# assembly. On a public repository, Actions artifacts are publicly downloadable.
+# This workflow does not create a release, publish a binary, rebuild the Rust
+# backend or submit anything to Microsoft.
 
 on:
   workflow_dispatch:
+    inputs:
+      publication_approved:
+        description: "Type true only after the owner approves public binary distribution"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,6 +26,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
+      - name: Require publication approval
+        if: ${{ inputs.publication_approved != true }}
+        shell: pwsh
+        run: |
+          throw 'Publication approval is required before dispatching this workflow. Do not upload backend binaries or create attestations without explicit owner approval.'
+
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -92,7 +106,7 @@ jobs:
             artifacts/installer-cli/WhatBar.Installer.exe
             artifacts/backend-setup/WhatBar.Backend.Setup.exe
 
-      - name: Upload private installer artifacts
+      - name: Upload repository Actions installers (public on a public repository)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: backend-installers-attested

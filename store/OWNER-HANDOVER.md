@@ -16,7 +16,8 @@ legal steps.
 - [x] Development identity and production registration preserved.
 - [x] Listing copy, privacy policy, certification notes, `runFullTrust`
       justification, logo and screenshots prepared.
-- [x] Private backend release candidate and attestation workflow prepared.
+- [x] Unpublished backend release candidate and guarded attestation workflow
+      prepared; no attestation has been issued.
 
 ## Final package
 
@@ -42,6 +43,8 @@ legal steps.
      WhatsApp/Meta branding, or replace it.
    - Confirm descriptive use of WhatsApp, WidBar and ZapFast is acceptable.
    - Confirm the unofficial-integration and account-risk disclosures.
+   - Review `REDISTRIBUTION-CHECKLIST.md`; the accepted Store MSIX does not
+     embed license/notice files or an About surface.
    - Complete the age-rating questionnaire honestly.
 
 3. **Upload the package.**
@@ -74,8 +77,12 @@ legal steps.
 
 7. **Backend release (separate approval).**
    - Review `BACKEND-GITHUB-RELEASE.md`.
+   - Proposed title `WhatBar Backend 0.21.3`, tag `backend-v0.21.3`.
+   - Recommended ordinary-user download:
+     `WhatBar-Backend-0.21.3-m7e-e-rc.zip`.
    - Verify the exact M7E-E assets and hashes.
    - Keep the backend and utilities unsigned and clearly disclosed.
+   - No attestation exists for the archived assets; do not claim one.
    - Approve public distribution separately before creating a GitHub Release.
 
 ## Recommended Partner Center settings

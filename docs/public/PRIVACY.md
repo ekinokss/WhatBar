@@ -45,16 +45,33 @@ ZapFast remains the authority for both actions.
 
 WhatBar does not include telemetry, analytics, advertising or a remote account.
 It does not transmit conversation data to the WhatBar project or any third
-party. The only network access associated with the product is the user's own
-ZapFast/WhatsApp connection, which is owned by ZapFast and is outside WhatBar.
+party.
 
-Optional diagnostic logging is disabled by default. When enabled, logs are
-stored locally in the package data directory and are not uploaded by WhatBar.
+WhatBar does not make background network requests. The only network access
+directly associated with its function is the user's own ZapFast/WhatsApp
+connection, which is owned by ZapFast and is outside WhatBar.
 
-The standalone status window also writes a minimal local lifecycle log to
-`%LOCALAPPDATA%\WhatBar\standalone.log`. It records launch phases and exception
-types only; it does not record messages, conversation names, account
-identifiers, discovery tokens, pipe tokens or notification content.
+Some controls open external destinations when the user activates them: the
+WidBar Store page, the WidBar app, the backend setup documentation, the privacy
+policy and the project support page. These are user-initiated launches in the
+default browser or Store app. The destination may receive standard request data
+such as an IP address, user agent or Store context under its own privacy policy.
+WhatBar does not fetch these pages in the background or embed tracking.
+
+Widget diagnostic logging is optional and off by default. When enabled, WhatBar
+retains fixed categorical events and outcomes with UTC timestamps for at most
+seven days or 256 KiB. It never records message text, names, phone numbers,
+account/chat/message identifiers, tokens, raw payloads or notification content.
+Export creates a local text file under `Documents\WhatBar`; it is never uploaded
+by WhatBar.
+
+The standalone status window always writes a local lifecycle log to
+`%LOCALAPPDATA%\WhatBar\standalone.log`. It records startup and refresh phase
+markers and, on failure, exception text that may include local file paths or
+other technical diagnostics. It does not intentionally record message content,
+conversation names, phone numbers, account/chat/message identifiers, discovery
+or pipe tokens, raw payloads or notification content. The file remains local and
+is not uploaded by WhatBar.
 
 ## Storage
 

@@ -1,17 +1,29 @@
 # GitHub backend release assets
 
-Status: private release candidate prepared. Not published. The owner must
-approve public distribution separately.
+Status: unpublished release candidate prepared. Not published. The owner must
+approve public binary distribution separately.
 
-The exact M7E-E private candidate is reused. It was built from accepted main
+## Proposed GitHub Release
+
+| Field | Value |
+| --- | --- |
+| Title | **WhatBar Backend 0.21.3** |
+| Tag | **backend-v0.21.3** |
+| Target | accepted main `d248bf94893cb10f435cbc2bdc2963bac9e5545b` |
+| Release state | **not created; awaiting owner approval** |
+| Recommended ordinary-user download | **`WhatBar-Backend-0.21.3-m7e-e-rc.zip`** |
+| Advanced-user assets | Individual setup, CLI, payload, SBOM and corresponding-source ZIP |
+
+The exact M7E-E unpublished candidate is reused. It was built from accepted main
 `d248bf94893cb10f435cbc2bdc2963bac9e5545b` (tree
 `2bfa06e68ee44371beabebbb9183ae92e3c2f25e`). The unchanged Rust backend was not
 rebuilt; the accepted ZapFast 0.21.3 binary is reused.
 
 ## Suggested release assets
 
-Attach these files to the GitHub Release. They are staged in the private Drive
-folder `Dev-Backups/WhatBar/releases/m7e-e-rc-2026-12-06/github-assets/`.
+Attach these files to the GitHub Release. They are staged in the repository's
+Drive backup folder
+`Dev-Backups/WhatBar/releases/m7e-e-rc-2026-12-06/github-assets/`.
 
 | Asset | SHA-256 |
 | --- | --- |
@@ -29,8 +41,15 @@ folder `Dev-Backups/WhatBar/releases/m7e-e-rc-2026-12-06/github-assets/`.
 | `SHA256SUMS.txt` | `C7A32C7D503298C2B48CA3C30D20945A85715440E47207C11328703FC759D1D6` |
 
 The full ZIP contains the same setup, CLI, exact payload, SBOMs, licenses,
-notices and corresponding-source kit. The individual assets are convenience
-attachments; the full ZIP is the coherent candidate.
+notices and corresponding-source kit. It is the recommended single download for
+ordinary users: verify, extract, and run the setup utility. The individual setup,
+CLI, payload, SBOM and source assets remain available for advanced users and
+auditing.
+
+No GitHub Release has been created, no binary has been uploaded, and no
+attestation has been issued for these exact assets. `gh attestation verify` is
+not applicable to the archived M7E-E hashes until a future attested build
+produces a matching subject digest.
 
 ## Release notes
 
@@ -41,14 +60,21 @@ Store widget.
 
 ## Artifact attestation workflow
 
-`.github/workflows/backend-release-attest.yml` is a manual-only workflow. It:
+`.github/workflows/backend-release-attest.yml` is a manual-only workflow with an
+explicit publication-approval input. It:
 
 - builds the setup utility and CLI from the selected source commit;
 - attests both unsigned executables with
   `actions/attest-build-provenance`;
-- uploads them only as a private, short-retention workflow artifact for owner
-  assembly;
+- uploads them as a short-retention repository Actions artifact for owner
+  assembly. On a public repository, Actions artifacts are publicly downloadable;
 - does not create a GitHub Release, publish a binary or rebuild ZapFast.
+
+**No attestation exists for the archived M7E-E assets.** The workflow is a
+future publication step and must not be dispatched before the owner approves
+public binary distribution. An attestation covers only the exact subject hashes
+produced by that workflow run; a rebuilt installer or reassembled ZIP is a
+different artifact and is not covered.
 
 The ZapFast payload is pinned by its binary, payload-manifest and tree hashes;
 it is not rebuilt by this workflow. The owner must verify the exact payload and
@@ -56,7 +82,8 @@ corresponding-source kit before assembling the final release.
 
 ## Publication gates
 
-- Keep the release private until the owner approves public binary distribution.
+- Keep the release unpublished until the owner approves public binary
+  distribution.
 - Verify every asset against `GITHUB-ASSETS-SHA256SUMS.txt`.
 - Confirm the MPL corresponding-source kit is attached and retained.
 - State that the backend and utilities are unsigned.

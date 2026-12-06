@@ -57,27 +57,50 @@ messages, create a second session, pair a device or automate account activity.
 WhatBar does not collect or transmit conversation data to the project. It has no
 telemetry, analytics, advertising SDK or remote account.
 
-The only network activity associated with the product is the user's own
-ZapFast/WhatsApp connection, which is owned and operated by ZapFast and is
-outside WhatBar. ZapFast and WhatsApp have their own terms and privacy
-practices. WhatBar does not control those services.
+WhatBar does not make background network requests. The only network activity
+directly associated with its function is the user's own ZapFast/WhatsApp
+connection, which is owned and operated by ZapFast and is outside WhatBar.
+ZapFast and WhatsApp have their own terms and privacy practices. WhatBar does
+not control those services.
 
 Microsoft Store services may process installation, update, licensing and
 diagnostic information under Microsoft's own privacy statement. WhatBar does
 not receive a Store-operated analytics feed.
+
+## External links
+
+Some controls open external destinations when the user activates them: the
+WidBar Store page, the WidBar app, the backend setup documentation, this privacy
+policy, and the project support page. These are user-initiated launches in the
+default browser or Store app. The destination may receive standard request data
+such as an IP address, user agent or Store context under its own privacy policy.
+WhatBar does not fetch these pages in the background, embed tracking, or receive
+the destination's data.
 
 ## Local storage
 
 Settings and pins are stored locally by the WidBar host or in the WhatBar
 package data directory. WhatBar does not store message history.
 
-Optional diagnostic logging is disabled by default. When enabled, logs are
-stored locally in the package data directory and are not uploaded by WhatBar.
+Widget diagnostic logging is optional and off by default. When enabled, WhatBar
+writes fixed categorical events and outcomes with UTC timestamps to
+`diagnostics.jsonl` in its package data directory. The retained categories are
+start, stop, bridge connected/reconnecting/disconnected/locked, snapshot
+applied, ownership acquired/lost, message shown/suppressed, settings committed,
+export, and error, with the outcomes ok, rejected, failed or unavailable. It
+never records message text, names, phone numbers, account/chat/message
+identifiers, tokens, raw payloads or notification content. Retention is seven
+days or 256 KiB, whichever is reached first. Turning logging off when settings
+are saved deletes WhatBar-owned retained records. Export creates a local `.log`
+file under `Documents\WhatBar`; it is never uploaded by WhatBar.
 
-The standalone status window writes a minimal local lifecycle log to
-`%LOCALAPPDATA%\WhatBar\standalone.log`. It records launch phases and exception
-types only; it does not record messages, conversation names, account
-identifiers, discovery tokens, pipe tokens or notification content.
+The standalone status window always writes a local lifecycle log to
+`%LOCALAPPDATA%\WhatBar\standalone.log`. It records startup and refresh phase
+markers and, on failure, exception text that may include local file paths or
+other technical diagnostics. It does not intentionally record message content,
+conversation names, phone numbers, account/chat/message identifiers, discovery
+or pipe tokens, raw payloads or notification content. The file remains local
+and is not uploaded by WhatBar.
 
 ## Retention and deletion
 
