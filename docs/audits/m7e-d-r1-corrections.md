@@ -84,6 +84,24 @@ All local contract tests pass:
 - `WhatBar.BridgeProbe selftest`: PASS (`bridgeprobe-selftest.txt`).
 - Build isolation preflight: PASS.
 
+## Production isolation
+
+- The build isolation preflight passed before every build. All builds ran in
+  `D:\WhatBarM7E-D` with outputs under that worktree or `D:\Temp`; nothing was
+  built in the canonical checkout or written to the registered layout.
+- The registered production layout `D:\WhatBarM6B\layout` contains 288 files
+  (158,267,444 bytes). Its current manifest was compared with the accepted M6B
+  deployment manifest: zero path, size or SHA-256 differences, and the manifest
+  bytes are identical (SHA-256
+  `4339BD79E9A992F6C63E11B880A581A1704E4406C5E60D772755D379D9B876F9`).
+  Evidence: `production-layout-compare.txt`,
+  `production-layout-after-m6b-order.txt`.
+- The production package remains registered from that layout
+  (`WhatBar.Widget` 0.1.0.0, status `Ok`). No host test certificate was
+  installed.
+- The canonical checkout was not switched, reset or built. Its only changes
+  remain the pre-existing `M AGENTS.md` and `?? src/whatbar.rs`.
+
 ## Guest qualification
 
 Performed in the shared `DevTest-Win11` guest with synthetic fixture data. No
@@ -133,7 +151,9 @@ Final published binaries from the corrective source:
   disposable guest only; it is not a release signature.
 
 Evidence folder: `D:\DevTest-Win11\Evidence\m7e-d-r1r` (guest test evidence from
-`m7e-d-r1` remains alongside it).
+`m7e-d-r1` remains alongside it). The guest was reset to `CLEAN-BASELINE`,
+stopped and its lease released after export; the baseline has no `C:\M7EDR1`,
+no WhatBar package, no task fixture and no test certificate.
 
 ## Limitations
 
