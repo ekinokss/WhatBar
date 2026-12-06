@@ -1,5 +1,8 @@
 # Microsoft Store submission preparation
 
+> The submission-ready material is now in [`../../store/`](../../store/README.md).
+> This document remains background and policy notes.
+
 Status: draft only. No Store account was created, no name was reserved, no
 product ID exists and nothing was submitted.
 
