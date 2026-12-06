@@ -1,0 +1,104 @@
+name: backend-release-attest
+
+# Manual only. Builds the source-built backend installer utilities from the
+# selected commit, attests the exact unsigned binaries, and keeps them as a
+# private workflow artifact for owner assembly. It does not create a release,
+# publish a binary, rebuild the Rust backend or submit anything to Microsoft.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  installers:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Remove persisted checkout credentials
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $headerKey = 'http.https://github.com/.extraheader'
+          & git config --local --unset-all $headerKey 2>$null
+          $unsetExit = $LASTEXITCODE
+          if ($unsetExit -notin @(0, 5)) {
+            throw "Could not clear checkout credentials (git exit $unsetExit)."
+          }
+          $null = & git config --local --get-all $headerKey 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            throw 'Persisted checkout credential header is still present.'
+          }
+          exit 0
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish installer CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish src\WhatBar.Installer\WhatBar.Installer.csproj `
+            -c Release -p:Platform=x64 -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None -p:DebugSymbols=false `
+            -p:SourceRevisionId=${{ github.sha }} `
+            -p:RepositoryUrl=https://github.com/ekinokss/WhatBar `
+            -o artifacts\installer-cli
+          if ($LASTEXITCODE -ne 0) { throw "CLI publish failed with exit $LASTEXITCODE" }
+
+      - name: Publish backend setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish src\WhatBar.Installer.Gui\WhatBar.Installer.Gui.csproj `
+            -c Release -p:Platform=x64 -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None -p:DebugSymbols=false `
+            -p:SourceRevisionId=${{ github.sha }} `
+            -p:RepositoryUrl=https://github.com/ekinokss/WhatBar `
+            -o artifacts\backend-setup
+          if ($LASTEXITCODE -ne 0) { throw "Setup publish failed with exit $LASTEXITCODE" }
+
+      - name: Write installer checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(
+            'artifacts\installer-cli\WhatBar.Installer.exe',
+            'artifacts\backend-setup\WhatBar.Backend.Setup.exe'
+          )
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+            $rel = $file.Replace('\', '/')
+            "$hash  $rel"
+          }
+          $lines | Set-Content artifacts\SHA256SUMS.txt -Encoding ascii
+
+      - name: Attest installers
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            artifacts/installer-cli/WhatBar.Installer.exe
+            artifacts/backend-setup/WhatBar.Backend.Setup.exe
+
+      - name: Upload private installer artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backend-installers-attested
+          path: |
+            artifacts/installer-cli/WhatBar.Installer.exe
+            artifacts/backend-setup/WhatBar.Backend.Setup.exe
+            artifacts/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error

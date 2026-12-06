@@ -12,6 +12,9 @@ information from a locally installed ZapFast compatibility backend. WhatBar is
 not a WhatsApp client, does not create a WhatsApp session and does not send
 messages.
 
+WhatBar is published on the Microsoft Store by **ekinoks** under Store ID
+`9NFQV9LL7GX1`.
+
 WhatBar does not include telemetry, analytics, advertising or a project-operated
 account. It does not transmit conversation data to the WhatBar project or to a
 third party controlled by the project.

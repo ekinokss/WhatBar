@@ -1,0 +1,66 @@
+# GitHub backend release assets
+
+Status: private release candidate prepared. Not published. The owner must
+approve public distribution separately.
+
+The exact M7E-E private candidate is reused. It was built from accepted main
+`d248bf94893cb10f435cbc2bdc2963bac9e5545b` (tree
+`2bfa06e68ee44371beabebbb9183ae92e3c2f25e`). The unchanged Rust backend was not
+rebuilt; the accepted ZapFast 0.21.3 binary is reused.
+
+## Suggested release assets
+
+Attach these files to the GitHub Release. They are staged in the private Drive
+folder `Dev-Backups/WhatBar/releases/m7e-e-rc-2026-12-06/github-assets/`.
+
+| Asset | SHA-256 |
+| --- | --- |
+| `WhatBar-Backend-0.21.3-m7e-e-rc.zip` | `17D9CBA745A8805045378B327CDCB5B3FD6EA2A0219F66601A66CF3B6B954035` |
+| `WhatBar-Backend-Setup.exe` | `331A6E5A4AE61D9A6CCA66DADEF2D89255BC8C496978EFBFA9D0A43E50F254D7` |
+| `WhatBar-Installer.exe` | `AFB3CB7B52AC1BAE4F636198FBB3BD975A85614482130A4A83630647402CE013` |
+| `ZapFast-0.21.3-whatbar-compat.zip` | `CBFD03B55B8B257AAF012D6A18ED3E28F48AC75BAB4B196027AA4ADC5FE2BF47` |
+| `WhatBar-0.21.3-m7e-e-corresponding-source.zip` | `00927F267316EE4624EDD0AFE4A434D4BE9659F391B8C96A75B047C43DBE02ED` |
+| `whatbar-0.1.0-m7e-e-windows-x64.cdx.json` | `C50FB5A4C0F991E24365787832913F561BC6A3B1BDA448C4C9B3E35E5993761E` |
+| `zapfast-0.21.3-windows-x64.cdx.json` | `72315AFCFA17A2358E39A63208B9A140118DD20E2674EB31FC3165702CD4A2EE` |
+| `mpl-components.json` | `137939C5FA70CDB4E3A2F40D3B46FCD3A41CD842190EC8689A2C038CF784B8D9` |
+| `RELEASE-NOTES.md` | `C26959D16BA1AA7FBD23EFDC569F874F3B45494FFB1BE61F6A4C5E84DDE7A892` |
+| `README-RC.md` | `0C1954B2A21EEE40E52CA5EB5CC65E570CB1C3B0D169EF221F0B27736F477834` |
+| `RC-MANIFEST.json` | `6107B6E8491E1E26E2D623C71C856608DA178DBEF770CCC7F9B11A8EEBB341EE` |
+| `SHA256SUMS.txt` | `C7A32C7D503298C2B48CA3C30D20945A85715440E47207C11328703FC759D1D6` |
+
+The full ZIP contains the same setup, CLI, exact payload, SBOMs, licenses,
+notices and corresponding-source kit. The individual assets are convenience
+attachments; the full ZIP is the coherent candidate.
+
+## Release notes
+
+Release notes are in the candidate at `docs/RELEASE-NOTES-0.21.3-m7e-e.md` and
+are staged as `RELEASE-NOTES.md`. They state the unsigned status, exact backend
+identity, installer changes, verification results and the separation from the
+Store widget.
+
+## Artifact attestation workflow
+
+`.github/workflows/backend-release-attest.yml` is a manual-only workflow. It:
+
+- builds the setup utility and CLI from the selected source commit;
+- attests both unsigned executables with
+  `actions/attest-build-provenance`;
+- uploads them only as a private, short-retention workflow artifact for owner
+  assembly;
+- does not create a GitHub Release, publish a binary or rebuild ZapFast.
+
+The ZapFast payload is pinned by its binary, payload-manifest and tree hashes;
+it is not rebuilt by this workflow. The owner must verify the exact payload and
+corresponding-source kit before assembling the final release.
+
+## Publication gates
+
+- Keep the release private until the owner approves public binary distribution.
+- Verify every asset against `GITHUB-ASSETS-SHA256SUMS.txt`.
+- Confirm the MPL corresponding-source kit is attached and retained.
+- State that the backend and utilities are unsigned.
+- Do not describe GitHub attestations as Authenticode or a trusted publisher
+  identity.
+- Do not attach test certificates, VM evidence, synthetic bridge data or
+  account material.

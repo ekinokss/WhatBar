@@ -1,24 +1,28 @@
 # Store listing copy
 
-Status: ready for owner review. The product name must be reserved in Partner
-Center before the listing is real. Do not invent a Store ID, publisher or
-package family name.
+Status: ready for owner review. The Store identity, product ID and product
+links are assigned. The privacy-policy URL is pending GitHub Pages enablement.
 
 ## Listing fields
 
-| Field | Proposed value |
+| Field | Value |
 | --- | --- |
-| Product name | **WhatBar** |
+| Product name | **WhatBar** (reserved) |
+| Store ID | `9NFQV9LL7GX1` |
+| Store URL | https://apps.microsoft.com/detail/9NFQV9LL7GX1 |
+| Store protocol | `ms-windows-store://pdp/?productid=9NFQV9LL7GX1` |
+| Publisher display name | `ekinoks` |
 | Category | **Personalization** (recommended); Productivity is an acceptable alternative if the owner prefers |
 | Pricing | Free |
 | Primary language | English (United States) |
 | Supported architecture | x64 |
 | Minimum Windows | Windows 11 22H2 (build 22621) |
+| Package version | `1.0.0.0` |
 | Store logo | `assets/StoreLogo-300x300.png` |
 | Screenshots | Four files under `assets/screenshots/` |
 | Support URL | `https://github.com/ekinokss/WhatBar/issues` |
-| Privacy policy URL | Owner-hosted HTTPS URL; see `PRIVACY-POLICY.md` |
-| Copyright | `© 2026 WhatBar contributors` |
+| Privacy policy URL | `https://ekinokss.github.io/WhatBar/privacy/` (pending Pages enablement) |
+| Copyright | `© 2026 ekinoks` |
 | What's new | Leave empty for the first submission |
 
 ## Short description
@@ -147,7 +151,11 @@ Up to seven search terms:
   endorsement or use their logos.
 - The current green speech-bubble icon is project artwork, but the owner should
   confirm it is sufficiently distinct from WhatsApp/Meta marks before
-  submission.
+  submission. See `LEGAL-REVIEW.md`.
+- Screenshot 01 shows the qualified development package (`WhatBar.Widget`
+  0.1.0.0). The final Store package is `ekinoks.WhatBar` 1.0.0.0. Recapture the
+  status screenshot after installing the Store build if version metadata should
+  match exactly; do not edit the UI text.
 - Microsoft may reject the product for the unofficial integration, dependency
   model, privacy presentation or testability. No certification result is
   claimed.

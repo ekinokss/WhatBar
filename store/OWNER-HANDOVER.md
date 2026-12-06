@@ -1,87 +1,99 @@
-# Owner handover
+# Owner submission handover
 
-Short checklist for the actions only the owner can complete. Stop when a real
-Partner Center value or legal decision is required. The agent has not created an
-account, reserved a name, submitted a package or published a binary.
+Status: final unsigned Store package and publication materials are prepared.
+Nothing has been submitted. The owner must complete the remaining personal and
+legal steps.
 
-## 1. Partner Center account and reservation
+## Completed
 
-- [ ] Sign in to Partner Center with the owner's Microsoft account.
-- [ ] Complete account verification, legal/tax details and payout settings if
-      required for a free app.
-- [ ] Reserve the product name **WhatBar** (or a legally cleared alternative).
-- [ ] If the name is unavailable, stop and choose the replacement before any
-      package or listing work.
-- [ ] Copy the real values from **Product management → Product identity**:
-      identity name, publisher, publisher display name, Store ID and package
-      family name later.
+- [x] Partner Center account and **WhatBar** name reservation.
+- [x] Assigned identity: `ekinoks.WhatBar`, publisher
+      `CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21`, publisher display name
+      `ekinoks`.
+- [x] Package family name verified: `ekinoks.WhatBar_02zscfqw94596`.
+- [x] Store ID: `9NFQV9LL7GX1`.
+- [x] Final unsigned x64 `.msixupload` built with version `1.0.0.0`.
+- [x] Development identity and production registration preserved.
+- [x] Listing copy, privacy policy, certification notes, `runFullTrust`
+      justification, logo and screenshots prepared.
+- [x] Private backend release candidate and attestation workflow prepared.
 
-Record the values in `PARTNER-CENTER-IDENTITY.md`; do not paste account secrets.
+## Final package
 
-## 2. Legal and policy review
+- File: `WhatBar-1.0.0.0-x64-store.msixupload`
+- Size: 44,740,346 bytes
+- SHA-256: `23035876931A5C864F618DB0160F070BEB03B758A17766C5C776C2194BDAC81F`
+- Archived at
+  `D:\Backups\WhatBar\m7f-a-store-2026-12-06\WhatBar-1.0.0.0-x64-store.msixupload`
+  and
+  `Dev-Backups/WhatBar/releases/m7f-a-store-1.0.0.0-2026-12-06/WhatBar-1.0.0.0-x64-store.msixupload`
+- Do not sign it with the development certificate.
 
-- [ ] Review the unofficial WhatsApp/ZapFast integration and account-risk
-      disclosure with the owner/legal reviewer.
-- [ ] Confirm the current green speech-bubble mark is sufficiently distinct
-      from WhatsApp/Meta trademarks, or replace it before submission.
-- [ ] Confirm the WidBar and Microsoft dependency disclosures.
-- [ ] Confirm the privacy policy is accurate for the exact package. Publish it
-      at a stable public HTTPS URL.
-- [ ] Decide the age-rating questionnaire answers honestly.
+## Remaining owner actions
 
-## 3. Package identity and build
+1. **Publish the privacy policy.**
+   - Merge the Store preparation branch to `main`.
+   - Enable GitHub Pages from `main` / `/docs`.
+   - Verify `https://ekinokss.github.io/WhatBar/privacy/` is public over HTTPS.
+   - See `GITHUB-PAGES.md`.
 
-- [ ] Put the real identity values into `Package.appxmanifest` in a clean
-      merged-main worktree; do not commit the Store identity to development.
-- [ ] Build the x64 `.msixupload` using `PACKAGING-X64.md`.
-- [ ] Verify identity, `runFullTrust`, dependencies, trimmed payload and file
-      count.
-- [ ] Do not sign with `CN=WhatBar-Dev`; the Store signs accepted packages.
-- [ ] Record the exact package hash and build commit.
+2. **Review legal and policy items.**
+   - Confirm the green speech-bubble mark is sufficiently distinct from
+     WhatsApp/Meta branding, or replace it.
+   - Confirm descriptive use of WhatsApp, WidBar and ZapFast is acceptable.
+   - Confirm the unofficial-integration and account-risk disclosures.
+   - Complete the age-rating questionnaire honestly.
 
-## 4. Store listing and submission
+3. **Upload the package.**
+   - Open the Partner Center submission for Store ID `9NFQV9LL7GX1`.
+   - Upload `WhatBar-1.0.0.0-x64-store.msixupload`.
+   - Resolve identity/dependency validation errors; do not invent values.
 
-- [ ] Paste the listing copy from `LISTING.md`.
-- [ ] Keep the WidBar/ZapFast dependency disclosure as the first paragraph.
-- [ ] Upload `assets/StoreLogo-300x300.png` and the four screenshots.
-- [ ] Add the screenshot captions from `LISTING.md`.
-- [ ] Set the privacy policy URL, support URL, category, pricing and markets.
-- [ ] Complete the age-rating questionnaire.
-- [ ] Paste the certification notes from `CERTIFICATION-NOTES.md`.
-- [ ] Add the `runFullTrust` justification from `RUNFULLTRUST.md`.
-- [ ] Submit only after reviewing the package and listing.
+4. **Complete the listing.**
+   - Paste the copy from `LISTING.md`.
+   - Keep the WidBar/ZapFast dependency disclosure as the first paragraph.
+   - Set privacy URL, support URL, category, pricing and markets.
+   - Upload `assets/StoreLogo-300x300.png` and the four screenshots with the
+     captions from `LISTING.md`.
 
-## 5. Certification
+5. **Certification.**
+   - Paste the notes from `CERTIFICATION-NOTES.md`.
+   - Use the account-free demo as the primary review path.
+   - Provide a dedicated test account only if Microsoft requires live testing;
+     never provide the primary account.
+   - Add the `runFullTrust` justification from `RUNFULLTRUST.md`.
 
-- [ ] Use the account-free demo as the primary review path.
-- [ ] Provide a dedicated test account only if Microsoft requires live testing;
-      never provide the owner's primary account.
-- [ ] Respond to certification findings with facts, not claims of guaranteed
-      acceptance.
-- [ ] After certification, install the Store-signed package on a disposable
-      device and repeat the standalone, demo and WidBar checks.
-- [ ] Do not claim certification until Microsoft issues the result.
+6. **After certification.**
+   - Install the Store-signed package on a disposable device and repeat the
+     standalone, demo and WidBar checks.
+   - Confirm the Store listing is public before updating the WidBar Showcase
+     catalog entry.
+   - Update the Showcase with Store ID `9NFQV9LL7GX1` and publisher `ekinoks`,
+     then submit the catalog PR separately.
 
-## 6. Backend release (separate from Store)
+7. **Backend release (separate approval).**
+   - Review `BACKEND-GITHUB-RELEASE.md`.
+   - Verify the exact M7E-E assets and hashes.
+   - Keep the backend and utilities unsigned and clearly disclosed.
+   - Approve public distribution separately before creating a GitHub Release.
 
-- [ ] Review the private release candidate from merged `main`.
-- [ ] Verify the exact qualified ZapFast 0.21.3 binary and corresponding-source
-      material; do not rebuild the unchanged Rust backend.
-- [ ] Verify the new installer CLI and backend setup utility are built from
-      merged `main`, not reused from R1.
-- [ ] Keep the backend and setup utility unsigned and clearly disclosed.
-- [ ] Enable/verify GitHub artifact attestation and immutable-release settings
-      before publishing.
-- [ ] Publish only after a separate owner approval; the agent did not publish.
+## Recommended Partner Center settings
 
-## Stop conditions
+- Pricing: Free.
+- Markets: all markets where the dependencies are lawful and supportable.
+- Architecture: x64 only.
+- Category: Personalization (or Productivity if the owner prefers).
+- Age rating: complete the questionnaire; do not invent a rating.
+- Privacy URL: the GitHub Pages URL after it is live.
+- Support URL: `https://github.com/ekinokss/WhatBar/issues`.
 
-Stop and ask the owner if:
+## Remaining blockers
 
-- a real identity value, Store ID, package family name or Publisher ID is
-  needed;
-- the name reservation or trademark review is unresolved;
-- the privacy policy URL is not live;
-- WACK or Store certification requests a tool/runtime that is unavailable;
-- a package identity or publisher mismatch appears;
-- publishing binaries or accepting a new legal obligation is required.
+- Privacy policy is not live until Pages is enabled.
+- Trademark/legal review of the icon and descriptive names is outstanding.
+- Certification and Store publication have not happened.
+- Backend public release requires separate owner approval.
+- WidBar catalog submission must wait until the Store listing is public.
+
+Do not claim certification or public availability until Microsoft issues the
+result.
