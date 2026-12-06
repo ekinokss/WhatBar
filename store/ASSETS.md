@@ -38,9 +38,11 @@ Use the captions in `LISTING.md`. Do not describe the demo as live WhatsApp data
 
 - The screenshots are marketing compositions of actual WhatBar UI, not
   screenshots of a different product.
-- The status screenshot shows a development identity and a synthetic backend
-  state. Replace it after the Store identity build if the owner wants the final
-  package version visible.
+- The status screenshot was captured from the qualified development package
+  (`WhatBar.Widget` 0.1.0.0). The final Store package is `ekinoks.WhatBar`
+  1.0.0.0. The screenshot is still an accurate UI preview, but the owner may
+  recapture it after installing the Store build if the version/package metadata
+  should match exactly. Do not edit the UI text in the image.
 - The UI is English-only in these captures.
 - No real account, message, contact, phone number or QR code appears.
 - The app icon is project artwork. The owner should confirm trademark

@@ -4,6 +4,15 @@ Use this text in the Partner Center **Notes for certification** field after
 reviewing it against the exact submitted package. It is not a certification
 result.
 
+Submission context:
+
+- Product: WhatBar
+- Store ID: `9NFQV9LL7GX1`
+- Identity: `ekinoks.WhatBar`
+- Publisher: `ekinoks` (`CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21`)
+- Package version: `1.0.0.0`, x64
+- WidBar plugin ID: `com.ekin.whatbar`
+
 ## Suggested notes
 
 > WhatBar is a WidBar taskbar widget, not a standalone WhatsApp client. It

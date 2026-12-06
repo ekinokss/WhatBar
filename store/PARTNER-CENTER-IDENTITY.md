@@ -1,24 +1,44 @@
 # Partner Center identity fields
 
-Status: **not assigned**. The owner must reserve the product name and copy the
-real values. Do not invent, guess or reuse the development identity.
+Status: **assigned and verified**. The Store package was built with these
+values. The development identity remains unchanged in Git and on the host.
 
-## Required values
+## Store identity
 
-| Partner Center field | Where it is used | Value |
-| --- | --- | --- |
-| Product name / reservation | Store listing and submission | **WhatBar** (proposed; owner must reserve) |
-| Package/Identity/Name | `Package.appxmanifest` `<Identity Name>` | `<assigned>` |
-| Package/Identity/Publisher | `Package.appxmanifest` `<Identity Publisher>` | `CN=<assigned>` |
-| Package/Properties/PublisherDisplayName | `Package.appxmanifest` `<PublisherDisplayName>` | `<assigned>` |
-| Package family name | Generated from identity name and publisher; recorded after build | `<derived>` |
-| Store ID | Store product identifier; not written into the manifest | `<assigned>` |
-| Package SID | Store/package identity value; not written into the manifest | `<assigned>` |
-| Publisher ID / seller ID | Partner Center account identity | `<assigned>` |
-| Privacy policy URL | Store listing and submission options | `<owner-hosted HTTPS URL>` |
-| Support URL | Store listing | `https://github.com/ekinokss/WhatBar/issues` (proposed) |
+| Partner Center field | Value |
+| --- | --- |
+| Product name | **WhatBar** |
+| Store ID | **9NFQV9LL7GX1** |
+| Package/Identity/Name | `ekinoks.WhatBar` |
+| Package/Identity/Publisher | `CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21` |
+| Package/Properties/PublisherDisplayName | `ekinoks` |
+| Package family name | `ekinoks.WhatBar_02zscfqw94596` |
+| Store URL | https://apps.microsoft.com/detail/9NFQV9LL7GX1 |
+| Store protocol | `ms-windows-store://pdp/?productid=9NFQV9LL7GX1` |
+| WidBar plugin ID | `com.ekin.whatbar` |
 
-## Current development identity (do not submit)
+The PFN was independently derived from the identity name and publisher and
+matches the assigned value exactly.
+
+## Package SID and seller details
+
+The Package SID is not written into the manifest and is not needed for the
+Partner Center upload. It is created for the installed Store package and can be
+recorded after the owner installs the certified Store build. The Partner Center
+seller/publisher ID is account-level and is not part of the package manifest.
+
+## Privacy policy URL
+
+Proposed GitHub Pages URL:
+
+`https://ekinokss.github.io/WhatBar/privacy/`
+
+This URL is **not live yet**. The owner must merge the Store preparation branch
+to `main` and enable GitHub Pages from `main` / `/docs`; see
+[`GITHUB-PAGES.md`](GITHUB-PAGES.md). Do not paste a placeholder URL into
+Partner Center.
+
+## Development identity (preserved, do not submit)
 
 | Field | Value |
 | --- | --- |
@@ -28,19 +48,14 @@ real values. Do not invent, guess or reuse the development identity.
 | Package family name | `WhatBar.Widget_dpdd06prz7da8` |
 | Signature | Unsigned/development only |
 
-The development package is for local and disposable-VM testing. The Store
-identity change also changes the package family name, so a development install
-must be uninstalled before installing the Store package. WidBar settings are
-keyed by the plugin ID `com.ekin.whatbar` and are expected to remain, but this
-must be confirmed by the owner after the Store identity exists.
+The tracked development manifest was restored byte-for-byte after the Store
+build. The registered production layout still uses the development identity and
+was not modified.
 
-## Values that must never be invented
+## Rules
 
-- A Store ID or product ID.
-- A publisher `CN=` value.
-- A package family name.
-- A package SID.
-- An age rating or certification result.
-- A privacy policy URL that is not live.
-
-Stop and return to the owner when any of these values is required.
+- Do not change the Store identity after submission without a package-family
+  migration plan.
+- Increment the four-part package version for every subsequent Store submission.
+- Keep `com.ekin.whatbar` unchanged so WidBar settings remain addressable.
+- Do not use the development identity for a Store upload.

@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "product": "WhatBar",
+  "milestone": "M7F-A",
+  "status": "FINAL_UNSIGNED_STORE_PACKAGE_PREPARED",
+  "source": {
+    "accepted_main": "d248bf94893cb10f435cbc2bdc2963bac9e5545b",
+    "accepted_tree": "2bfa06e68ee44371beabebbb9183ae92e3c2f25e",
+    "store_preparation_branch": "m7e-e/store-release-prep",
+    "store_preparation_commit": "661e3c6563fdb0d29dff47630d25166aad26b7d0"
+  },
+  "store_identity": {
+    "identity_name": "ekinoks.WhatBar",
+    "publisher": "CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21",
+    "publisher_display_name": "ekinoks",
+    "package_family_name": "ekinoks.WhatBar_02zscfqw94596",
+    "store_id": "9NFQV9LL7GX1",
+    "store_url": "https://apps.microsoft.com/detail/9NFQV9LL7GX1",
+    "store_protocol": "ms-windows-store://pdp/?productid=9NFQV9LL7GX1",
+    "widbar_plugin_id": "com.ekin.whatbar"
+  },
+  "package": {
+    "file": "WhatBar-1.0.0.0-x64-store.msixupload",
+    "size": 44740346,
+    "sha256": "23035876931A5C864F618DB0160F070BEB03B758A17766C5C776C2194BDAC81F",
+    "version": "1.0.0.0",
+    "architecture": "x64",
+    "signed": false,
+    "files_total": 290,
+    "unpacked_bytes_total": 114032059,
+    "capabilities": ["runFullTrust"],
+    "trimmed": true
+  },
+  "listing": {
+    "title": "WhatBar",
+    "short_description": "Unread WhatsApp conversations from ZapFast, on your Windows 11 taskbar through WidBar. Includes a clearly labelled account-free demo.",
+    "description_file": "LISTING.md",
+    "dependency_disclosure_first": true,
+    "privacy_policy_source": "PRIVACY-POLICY.md",
+    "privacy_policy_html": "privacy-policy.html",
+    "proposed_privacy_url": "https://ekinokss.github.io/WhatBar/privacy/",
+    "privacy_url_live": false,
+    "support_url": "https://github.com/ekinokss/WhatBar/issues"
+  },
+  "assets": {
+    "store_logo": "assets/StoreLogo-300x300.png",
+    "screenshots": [
+      "assets/screenshots/01-status-1920x1080.png",
+      "assets/screenshots/02-demo-1920x1080.png",
+      "assets/screenshots/03-demo-flyout-1920x1080.png",
+      "assets/screenshots/04-widbar-layout-1920x1080.png"
+    ],
+    "checksums": "assets/SHA256SUMS.txt"
+  },
+  "blockers": [
+    "GitHub Pages privacy URL is not live.",
+    "Trademark/legal review of the icon and descriptive names is outstanding.",
+    "Age-rating questionnaire and certification are not complete.",
+    "Store submission has not been made.",
+    "WidBar Showcase must wait until the Store listing is public.",
+    "Backend public release requires separate owner approval."
+  ]
+}

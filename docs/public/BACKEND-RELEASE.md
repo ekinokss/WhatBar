@@ -84,6 +84,11 @@ publisher identity.
 
 ## GitHub artifact attestation preparation
 
+A manual-only workflow is prepared at
+`.github/workflows/backend-release-attest.yml`. It builds and attests the
+source-built setup/CLI and uploads them only as a private workflow artifact for
+owner assembly. It does not create a release or rebuild ZapFast.
+
 Before publishing, a release workflow must run on the exact frozen source
 commit and declare `id-token: write` and `attestations: write`. Build the setup
 utility, CLI and full release ZIP from that commit, then attest the exact
