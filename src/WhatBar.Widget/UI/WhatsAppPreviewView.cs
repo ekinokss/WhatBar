@@ -10,7 +10,7 @@ using WhatBar.Core.Settings;
 namespace WhatBar.Widget.UI;
 
 /// <summary>
-/// The compact taskbar surface: a WhatsApp-style mark plus an unread badge.
+/// The compact taskbar surface: the WhatBar W mark plus an unread badge.
 /// A disconnected, reconnecting or locked state replaces the number with a
 /// status mark, so an unavailable connection never looks like zero unread.
 /// The badge total follows the selected conversation/message unit.
@@ -34,11 +34,11 @@ public sealed class WhatsAppPreviewView : Grid
         {
             Width = 28,
             Height = 28,
-            CornerRadius = new CornerRadius(14),
-            Background = Ui.Solid(Ui.WhatsAppGreen),
+            CornerRadius = new CornerRadius(6.2),
+            Background = Ui.WhatBarGradient(),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = Ui.Icon("\uE8BD", 14, Ui.Solid(Colors.White)),
+            Child = Ui.WhatBarGlyph(16),
         };
 
         _badgeCount = new TextBlock
@@ -88,7 +88,7 @@ public sealed class WhatsAppPreviewView : Grid
     {
         var connected = snapshot.Availability == WhatsAppAvailability.Connected;
         var count = SummaryPolicy.CountUnread(snapshot.Chats, settings.BadgeUnit);
-        _bubble.Background = Ui.Solid(connected ? Ui.WhatsAppGreen : Ui.NeutralGray);
+        _bubble.Background = connected ? Ui.WhatBarGradient() : Ui.Solid(Ui.NeutralGray);
 
         _badgeCount.Visibility = Visibility.Collapsed;
         _badgeIcon.Visibility = Visibility.Collapsed;

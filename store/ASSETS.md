@@ -1,17 +1,17 @@
 # Store asset inventory
 
-Status: ready for owner review. All artwork is project-owned or derived from the
-qualified WhatBar UI. No WhatsApp, Meta, WidBar or ZapFast logo is added to the
-listing art.
+Status: ready for owner review. All artwork is project-owned or derived from
+the qualified WhatBar UI. No WhatsApp, Meta, WidBar or ZapFast logo is added to
+the listing art.
 
 ## Store tile
 
 | File | Size | Source | Notes |
 | --- | --- | --- | --- |
-| `assets/StoreLogo-300x300.png` | 300x300 PNG, RGBA | `src/WhatBar.Package/Images/AppIcon.targetsize-256.png` | Project WhatBar mark, trimmed and resized with Lanczos. |
+| `assets/StoreLogo-300x300.png` | 300x300 PNG, RGBA | project mark generator | Blue-to-teal rounded square, white W, amber unread dot; trimmed and resized with Lanczos. |
 
-The package manifest keeps its existing MSIX image set. The 300x300 file is the
-optional Store listing tile, which overrides the package icon on the listing.
+The package manifest carries the same mark across the MSIX image set. The
+300x300 file is the optional Store listing tile.
 
 ## Screenshots
 
@@ -19,16 +19,18 @@ All four are 1920x1080 PNG, under 50 MB, landscape 16:9.
 
 | File | Shows | Source evidence |
 | --- | --- | --- |
-| `assets/screenshots/01-status-1920x1080.png` | Standalone status/setup window with WidBar, backend and widget state. | `D:\DevTest-Win11\Evidence\m7e-d-r1\01-standalone-running.png` |
-| `assets/screenshots/02-demo-1920x1080.png` | Full account-free demo window with the SIMULATED DATA disclosure and taskbar preview. | `...\02-demo.png` |
-| `assets/screenshots/03-demo-flyout-1920x1080.png` | Close-up of the demo flyout with unread counts and synthetic conversations. | `...\02-demo.png` |
-| `assets/screenshots/04-widbar-layout-1920x1080.png` | WidBar Layout page with WhatBar discovered and running. | `...\03-widbar-layout.png` |
+| `assets/screenshots/01-status-1920x1080.png` | Standalone status/setup window with the installed widget state and honest dependency states. | `...\evidence\status-window.png` |
+| `assets/screenshots/02-demo-1920x1080.png` | Full account-free demo window with the SIMULATED DATA disclosure and taskbar preview. | `...\evidence\demo-window.png` |
+| `assets/screenshots/03-demo-flyout-1920x1080.png` | Close-up of the demo flyout with unread counts and synthetic conversations. | `...\evidence\demo-window.png` |
+| `assets/screenshots/04-licenses-1920x1080.png` | Bundled WhatBar license and third-party notices page opened from the standalone window. | `...\evidence\notices-final-full.png` |
 
-The source captures are from the qualified disposable-VM run with synthetic
-bridge/demo data. The compositions crop out the test console, VM desktop and
-taskbar chrome, and add a neutral WhatBar background and explanatory text. They
-do not add or alter any conversation content. The SIMULATED DATA labels remain
-visible where demo data is shown.
+The source captures come from the final M7F-C test package
+(`ekinoks.WhatBar` 1.0.0.0) installed in the disposable `DevTest-Win11` guest at
+1920x1080. The guest contained no WidBar or ZapFast backend, and the status
+capture shows those states as **Not found** rather than inventing an installed
+state. The compositions use the same actual WhatBar UI and add a neutral
+WhatBar background and explanatory text. They do not add or alter conversation
+content. The SIMULATED DATA labels remain visible where demo data is shown.
 
 ## Captions
 
@@ -38,19 +40,21 @@ Use the captions in `LISTING.md`. Do not describe the demo as live WhatsApp data
 
 - The screenshots are marketing compositions of actual WhatBar UI, not
   screenshots of a different product.
-- The status screenshot was captured from the qualified development package
-  (`WhatBar.Widget` 0.1.0.0). The final Store package is `ekinoks.WhatBar`
-  1.0.0.0. The screenshot is still an accurate UI preview, but the owner may
-  recapture it after installing the Store build if the version/package metadata
-  should match exactly. Do not edit the UI text in the image.
+- The status screenshot was captured from the final Store-identity package
+  (`ekinoks.WhatBar` 1.0.0.0), so the package metadata matches the submission.
+- The clean guest in this run did not include WidBar or the ZapFast backend.
+  The screenshots therefore do not show the WidBar Layout page in its current
+  branded state. The earlier `04-widbar-layout` image is superseded and was
+  removed rather than edited.
 - The UI is English-only in these captures.
 - No real account, message, contact, phone number or QR code appears.
-- The app icon is project artwork. The owner should confirm trademark
-  distinctness before submission.
+- The icon is original project artwork. Legal/trademark review remains an owner
+  action; see `ICON-REVIEW.md` and `LEGAL-REVIEW.md`.
 
 ## Regenerating
 
-The source evidence is retained outside Git. Rebuild the compositions from the
-qualified package screenshots rather than editing conversation rows. Keep the
-1920x1080 size and the SIMULATED DATA labels. Do not remove the dependency
-disclosure from the listing copy.
+The source captures and composition script are retained outside Git with the
+M7F-C archive. Rebuild the compositions from the final package screenshots
+rather than editing conversation rows. Keep the 1920x1080 size and the
+SIMULATED DATA labels. Do not remove the dependency disclosure from the listing
+copy.

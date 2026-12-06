@@ -15,13 +15,15 @@ identity and package version `1.0.0.0`.
 | Architecture | x64 |
 | Plugin ID | `com.ekin.whatbar` (unchanged) |
 
-The development manifest was not committed or replaced. In an isolated worktree
-at accepted main `d248bf94893cb10f435cbc2bdc2963bac9e5545b`, only
+The development manifest was not committed or replaced. In the isolated M7F-C
+worktree based on main `82e07121d3c641fc70953e272043c491f3561d97`, only
 `src/WhatBar.Package/Package.appxmanifest` was changed for the build. Its
 original SHA-256 was
-`022C687967A1BB2C0049218213FCABED38E2A1D5B2B4A4E52041C2CDE82DC1FB`; after the
-build it was restored to the same hash and the registered production package was
-not touched.
+`022C687967A1BB2C0049218213FCABED38E2A1D5B2B4A4E52041C2CDE82DC1FB`; the
+Store-identity version hashed
+`46B4744F0C1340F8D162A06A357A6D5F88CEBCD8BD8DF547CA9422C0C1D761FD`. After the
+build the tracked manifest was restored to the original hash and the registered
+production package was not touched.
 
 ## Build commands
 
@@ -42,18 +44,23 @@ $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild 
   /v:minimal
 ```
 
-The build passed after the Store manifest substitution. The uploaded package is
-not signed with the development certificate.
+The build passed after the Store manifest substitution and a clean packaging
+output. The uploaded package is not signed with the development certificate.
+
+Known non-fatal build warnings: `PRI249` reports license filenames such as
+`Apache-2.0-LLVM-exception.txt` as invalid MRT qualifiers. The license files are
+still packaged and readable at their `Licenses/` paths; this is not a
+certification result.
 
 ## Final artifact
 
 - File: `WhatBar-1.0.0.0-x64-store.msixupload`
-- Size: 44,740,346 bytes
-- SHA-256: `23035876931A5C864F618DB0160F070BEB03B758A17766C5C776C2194BDAC81F`
+- Size: 44,934,561 bytes
+- SHA-256: `BFB0FA36B976DFA36C6736BBA51533AE3FE70624CAA08B9B9B28E9FF97C2B4C0`
 - Bundle SHA-256:
-  `C52F3F4DF228C42BBC0B2EB0F00BDCAC6602C4E3D456DE7EAC97BB0F623D412E`
+  `401A5605DB1E23F1DE35372F6825ABA05F46D17B0DA6FCD4D2ADCE4E05509662`
 - Inner x64 application MSIX SHA-256:
-  `79016623C109DE3CE0423BE22769A053C9C4BB413A98DAB366D9B1B9437E6CB8`
+  `16CC6C7C173BCE8DF7222008FA707408C91A41EA40ADAC4704860132D1D79B16`
 
 The submission copy is archived outside Git with the final Store materials.
 
@@ -65,15 +72,22 @@ The submission copy is archived outside Git with the final Store materials.
 - [x] Calculated PFN is `ekinoks.WhatBar_02zscfqw94596`.
 - [x] Version is `1.0.0.0`.
 - [x] Application package architecture is x64.
-- [x] Bundle contains one x64 application package and scale resource packages.
+- [x] Bundle contains one x64 application package and four scale resource
+      packages.
 - [x] `com.ekin.whatbar` is present in `Public/plugin.json`.
 - [x] Only `runFullTrust` is declared.
 - [x] Windows App Runtime 2.6.4 and both VCLibs dependencies are present.
 - [x] No ONNX Runtime, DirectML, Windows ML or Tensors payload.
 - [x] `WhatBar.Widget/WhatBar.Widget.exe` and WinUI/WebView2/runtime files exist.
+- [x] 45 license/notice/SBOM files are present under `Licenses/`.
+- [x] The standalone window exposes the **Licenses** action, exercised in the
+      disposable guest.
+- [x] The replacement W icon is present at 16, 24, 32, 48, 256 and StoreLogo
+      sizes.
 - [x] No `AppxSignature.p7x`; no development certificate applied.
 - [x] Tracked development manifest restored to its original hash.
 - [x] Production registration remains `WhatBar.Widget` 0.1.0.0 and was not modified.
+- [x] Guest install/launch/demo/notices checks passed; see the M7F-C audit.
 
 ## Upload
 

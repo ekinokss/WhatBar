@@ -11,19 +11,19 @@ body { max-width: 820px; margin: 0 auto; padding: 48px 24px 80px;
 h1 { font-size: 2.2rem; line-height: 1.15; margin-bottom: .25rem; }
 h2 { font-size: 1.3rem; margin-top: 2.2rem; }
 p, li { color: #333; }
-a { color: #0b7a4b; }
+a { color: #0b4f9c; }
 code { background: #f0f3f2; padding: .1em .3em; border-radius: 4px; }
 @media (prefers-color-scheme: dark) {
   body { background: #0b1512; color: #eef5f1; }
   p, li { color: #cfe0d8; }
-  a { color: #6ee7a8; }
+  a { color: #6cc7e6; }
   code { background: #14231d; }
 }
 </style>
 </head>
 <body>
 <h1>WhatBar privacy policy</h1>
-<p>Last updated: 2026-12-06 Applies to: WhatBar 0.1.0 and later, including the Microsoft Store widget and the separate WhatBar-compatible ZapFast backend and setup utilities distributed through GitHub Releases.</p>
+<p>Last updated: 2026-12-07 Applies to: WhatBar 1.0.0 and later, including the Microsoft Store widget and the separate WhatBar-compatible ZapFast backend and setup utilities distributed through GitHub Releases.</p>
 <h2>Summary</h2>
 <p>WhatBar is a Windows taskbar widget for WidBar. It displays unread WhatsApp information from a locally installed ZapFast compatibility backend. WhatBar is not a WhatsApp client, does not create a WhatsApp session and does not send messages.</p>
 <p>WhatBar is published on the Microsoft Store by <strong>ekinoks</strong> under Store ID <code>9NFQV9LL7GX1</code>.</p>
@@ -56,7 +56,7 @@ code { background: #f0f3f2; padding: .1em .3em; border-radius: 4px; }
 <p>Settings and pins are stored locally by the WidBar host or in the WhatBar package data directory. WhatBar does not store message history.</p>
 <p>Widget diagnostic logging is optional and off by default. When enabled, WhatBar writes fixed categorical events and outcomes with UTC timestamps to <code>diagnostics.jsonl</code> in its package data directory. The retained categories are start, stop, bridge connected/reconnecting/disconnected/locked, snapshot applied, ownership acquired/lost, message shown/suppressed, settings committed, export, and error, with the outcomes ok, rejected, failed or unavailable. It never records message text, names, phone numbers, account/chat/message identifiers, tokens, raw payloads or notification content. Retention is seven days or 256 KiB, whichever is reached first. Turning logging off when settings are saved deletes WhatBar-owned retained records. Export creates a local <code>.log</code> file under <code>Documents\WhatBar</code>; it is never uploaded by WhatBar.</p>
 <p>The standalone status window always writes a local lifecycle log to <code>%LOCALAPPDATA%\WhatBar\standalone.log</code>. It records startup and refresh phase markers and, on failure, exception text that may include local file paths or other technical diagnostics. It does not intentionally record message content, conversation names, phone numbers, account/chat/message identifiers, discovery or pipe tokens, raw payloads or notification content. The file remains local and is not uploaded by WhatBar.</p>
-<h2>Retention and deletion</h2><h2>Retention and deletion</h2>
+<h2>Retention and deletion</h2>
 <p>Local settings, pins and logs remain on the device until the user removes them or uninstalls the relevant component. Uninstalling WhatBar does not delete the ZapFast account, session, archive or settings directories. Uninstall the backend separately if it is no longer wanted.</p>
 <h2>User choices</h2>
 <p>Users can:</p>

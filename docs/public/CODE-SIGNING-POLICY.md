@@ -47,7 +47,7 @@ unsigned before running it.
 
 - Store package: use Windows **Apps & features** / Store provenance after
   installation.
-- Backend: compare the release checksum and verify the GitHub attestation where
-  available.
+- Backend: compare the published SHA-256 checksum with the exact downloaded
+  file; verify a GitHub attestation only if one covers that exact artifact hash.
 - Release notes state the unsigned status and the exact version and source
   identity.

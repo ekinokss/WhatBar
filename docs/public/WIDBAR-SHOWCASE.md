@@ -1,8 +1,8 @@
 # WidBar Showcase submission plan
 
 Status: prepared. **Do not open a catalog PR until the Microsoft Store listing is
-publicly available.** The Store identity is assigned; the catalog icon URL and
-Store availability still need to be live.
+publicly available.** The Store identity is assigned; the catalog icon URL is
+live over HTTPS. Store availability is still pending.
 
 ## Current schema
 
@@ -32,8 +32,7 @@ the documented minimum.
 ## Proposed entry
 
 Use this entry only after the Store listing is public and the icon URL resolves.
-The icon URL below is proposed for GitHub Pages (`main` / `/docs`) and is not
-live until Pages is enabled.
+The icon URL below is served from GitHub Pages (`main` / `/docs`) and is live.
 
 ```json
 {
@@ -59,9 +58,9 @@ live until Pages is enabled.
 ## Icon requirements
 
 - Use a square PNG, at least 256×256; `docs/assets/whatbar-256.png` is prepared
-  from the project's 256×256 app icon.
+  from the project's replacement 256×256 W icon.
 - The public URL must be stable HTTPS with no authentication or expiring
-  redirect. Proposed: `https://ekinokss.github.io/WhatBar/assets/whatbar-256.png`.
+  redirect. Live: `https://ekinokss.github.io/WhatBar/assets/whatbar-256.png`.
 - Keep the artwork original and theme-neutral. Do not use WhatsApp or Meta
   logos or imply affiliation.
 - Check the icon in WidBar Showcase at 100%, 125% and 150% scaling.

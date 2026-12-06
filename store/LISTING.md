@@ -1,7 +1,7 @@
 # Store listing copy
 
 Status: ready for owner review. The Store identity, product ID and product
-links are assigned. The privacy-policy URL is pending GitHub Pages enablement.
+links are assigned. The privacy-policy URL is live over HTTPS.
 
 ## Listing fields
 
@@ -21,7 +21,7 @@ links are assigned. The privacy-policy URL is pending GitHub Pages enablement.
 | Store logo | `assets/StoreLogo-300x300.png` |
 | Screenshots | Four files under `assets/screenshots/` |
 | Support URL | `https://github.com/ekinokss/WhatBar/issues` |
-| Privacy policy URL | `https://ekinokss.github.io/WhatBar/privacy/` (pending Pages enablement) |
+| Privacy policy URL | `https://ekinokss.github.io/WhatBar/privacy/` (live) |
 | Copyright | `© 2026 ekinoks` |
 | What's new | Leave empty for the first submission |
 
@@ -57,6 +57,7 @@ FEATURES
 - Exact-chat navigation when you click a conversation.
 - Account-wide mark-all-read only after you explicitly activate and confirm it.
 - A clearly labelled, account-free demo mode for reviewing the interface.
+- Bundled license and third-party notices, reachable from the app.
 - No telemetry and no project-operated account.
 
 HOW IT WORKS
@@ -118,6 +119,7 @@ Use these one per line; each is under 200 characters.
 - Configurable sorting, density, previews and notification privacy.
 - Exact-chat navigation from a clicked conversation.
 - Mark-all-read only after explicit activation and confirmation.
+- Bundled license and third-party notices, reachable from the app.
 - No telemetry and no project-operated account.
 - Local settings and pins; no message history stored by WhatBar.
 - Requires the separate ZapFast compatibility backend for live data.
@@ -141,7 +143,7 @@ Up to seven search terms:
 | `01-status-1920x1080.png` | Status and setup: see WidBar, the backend and the widget without an account. |
 | `02-demo-1920x1080.png` | Account-free demo with clearly labelled synthetic conversations. |
 | `03-demo-flyout-1920x1080.png` | Taskbar preview and flyout with demo unread counts and previews. |
-| `04-widbar-layout-1920x1080.png` | Add WhatBar from WidBar's Layout page and place it in the taskbar. |
+| `04-licenses-1920x1080.png` | Read the bundled WhatBar license and third-party notices from the app. |
 
 ## Listing risks for owner review
 
@@ -149,13 +151,16 @@ Up to seven search terms:
   The dependency disclosure must remain the first paragraph.
 - WhatsApp/Meta and WidBar names are used descriptively. Do not imply
   endorsement or use their logos.
-- The current green speech-bubble icon is project artwork, but the owner should
-  confirm it is sufficiently distinct from WhatsApp/Meta marks before
-  submission. See `LEGAL-REVIEW.md`.
-- Screenshot 01 shows the qualified development package (`WhatBar.Widget`
-  0.1.0.0). The final Store package is `ekinoks.WhatBar` 1.0.0.0. Recapture the
-  status screenshot after installing the Store build if version metadata should
-  match exactly; do not edit the UI text.
+- The replacement icon is original project artwork with no WhatsApp/Meta
+  motif. The owner should still obtain trademark advice before submission if
+  advised. See `ICON-REVIEW.md` and `LEGAL-REVIEW.md`.
+- Screenshots were recaptured from the final Store-identity package
+  (`ekinoks.WhatBar` 1.0.0.0) in a clean guest. The status image shows WidBar and
+  the backend as **Not found** because that guest did not include them; do not
+  edit the UI text to imply otherwise.
+- The package embeds the license and notice files, but Microsoft's
+  redistributable-code terms still require owner/legal review of end-user terms
+  and indemnity. See `REDISTRIBUTION-CHECKLIST.md`.
 - Microsoft may reject the product for the unofficial integration, dependency
   model, privacy presentation or testability. No certification result is
   claimed.

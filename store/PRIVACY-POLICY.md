@@ -1,7 +1,7 @@
 # WhatBar privacy policy
 
-Last updated: 2026-12-06
-Applies to: WhatBar 0.1.0 and later, including the Microsoft Store widget and
+Last updated: 2026-12-07
+Applies to: WhatBar 1.0.0 and later, including the Microsoft Store widget and
 the separate WhatBar-compatible ZapFast backend and setup utilities distributed
 through GitHub Releases.
 

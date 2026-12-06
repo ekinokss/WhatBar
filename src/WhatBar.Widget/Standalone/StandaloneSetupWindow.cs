@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using WhatBar.Core.Models;
 using WhatBar.Widget.UI;
+using Windows.Storage;
 using Windows.System;
 using Windows.UI;
 
@@ -162,7 +163,7 @@ public sealed class StandaloneSetupWindow : Window
             Spacing = 12,
             Children =
             {
-                Ui.WhatsAppMark(38),
+                Ui.WhatBarMark(38),
                 new TextBlock
                 {
                     Text = "WhatBar",
@@ -269,10 +270,20 @@ public sealed class StandaloneSetupWindow : Window
         links.Children.Add(LinkButton("Privacy", PrivacyUri));
         links.Children.Add(LinkButton("Support", SupportUri));
         links.Children.Add(LinkButton("Backend setup", BackendDocsUri));
+        var licenses = new Button
+        {
+            Content = "Licenses",
+            Padding = new Thickness(0),
+            Background = new SolidColorBrush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
+        };
+        licenses.Click += async (_, _) => await ShowLicensesAsync();
+        links.Children.Add(licenses);
         panel.Children.Add(links);
         panel.Children.Add(new TextBlock
         {
-            Text = "The compatible ZapFast backend and its setup utility are unsigned. Windows may warn that the publisher is unknown. Verify the release checksum and GitHub attestation before running them. WhatBar never downloads or executes external software.",
+            Text = "The compatible ZapFast backend and its setup utility are unsigned. Windows may warn that the publisher is unknown. Compare the published SHA-256 checksums with the exact files you downloaded; a GitHub attestation helps only when it covers those exact hashes. WhatBar never downloads or executes external software.",
             Style = (Style)Application.Current.Resources["WhatBarCaptionText"],
             TextWrapping = TextWrapping.Wrap,
         });
@@ -346,7 +357,7 @@ public sealed class StandaloneSetupWindow : Window
         if (!state.BackendInstalled)
         {
             _backendStatus.Text = "Not found";
-            _backendDetail.Text = "Live data needs the separate ZapFast compatibility backend from GitHub Releases. The backend is unsigned; verify its checksum and attestation before running the setup utility.";
+            _backendDetail.Text = "Live data needs the separate ZapFast compatibility backend from GitHub Releases. The backend is unsigned; compare its published SHA-256 checksum before running the setup utility. A GitHub attestation applies only if one covers that exact artifact.";
             return;
         }
 
@@ -397,6 +408,73 @@ public sealed class StandaloneSetupWindow : Window
         _demo = new DemoWindow();
         _demo.Closed += (_, _) => _demo = null;
         _demo.Activate();
+    }
+
+    private async Task ShowLicensesAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Licenses and third-party notices",
+            Content = new TextBlock
+            {
+                Text = "WhatBar is MIT-licensed. The exact third-party notices and dependency license texts are bundled locally in the Licenses folder. Microsoft runtime components remain under Microsoft's own terms.",
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = "Open bundled notices",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Content.XamlRoot,
+        };
+
+        ContentDialogResult result;
+        try
+        {
+            result = await dialog.ShowAsync();
+        }
+        catch
+        {
+            return;
+        }
+        if (result != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        try
+        {
+            var file = await StorageFile.GetFileFromApplicationUriAsync(
+                new Uri("ms-appx:///Licenses/notices.html"));
+            if (!await Launcher.LaunchFileAsync(file))
+            {
+                await ShowLicenseOpenErrorAsync();
+            }
+        }
+        catch
+        {
+            await ShowLicenseOpenErrorAsync();
+        }
+    }
+
+    private async Task ShowLicenseOpenErrorAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Licenses",
+            Content = new TextBlock
+            {
+                Text = "The bundled notices could not be opened. The license and notice files are in the Licenses folder of the WhatBar package.",
+                TextWrapping = TextWrapping.Wrap,
+            },
+            CloseButtonText = "Close",
+            XamlRoot = Content.XamlRoot,
+        };
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch
+        {
+        }
     }
 
     private static async Task OpenAsync(string primary, string fallback)

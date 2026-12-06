@@ -43,6 +43,16 @@
       <Link>Public\plugin.json</Link>
     </Content>
     <Content Include="Images\*.png" />
+    <Content Include="Licenses\notices.html" />
+    <Content Include="..\..\LICENSE">
+      <Link>Licenses\LICENSE.txt</Link>
+    </Content>
+    <Content Include="..\..\THIRD-PARTY-NOTICES.md">
+      <Link>Licenses\THIRD-PARTY-NOTICES.md</Link>
+    </Content>
+    <Content Include="..\..\licenses\**\*">
+      <Link>Licenses\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

@@ -128,7 +128,7 @@ public sealed class WhatsAppFlyoutView : Grid
         (_statusDot.Background, _statusText.Text) = snapshot.Availability switch
         {
             WhatsAppAvailability.Connected => (
-                Ui.Solid(Ui.WhatsAppGreen),
+                Ui.Solid(Ui.WhatBarAccent),
                 snapshot.Account is { Multiple: true } account
                     ? $"{account.DisplayName} · Connected"
                     : "Connected"),
@@ -208,7 +208,7 @@ public sealed class WhatsAppFlyoutView : Grid
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var mark = Ui.WhatsAppMark(38);
+        var mark = Ui.WhatBarMark(38);
         mark.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(mark);
 
@@ -255,7 +255,7 @@ public sealed class WhatsAppFlyoutView : Grid
             Width = 7,
             Height = 7,
             CornerRadius = new CornerRadius(3.5),
-            Background = Ui.Solid(Ui.WhatsAppGreen),
+            Background = Ui.Solid(Ui.WhatBarAccent),
             VerticalAlignment = VerticalAlignment.Center,
         };
         statusText = Ui.Text(string.Empty, "WhatBarSecondaryText");
@@ -426,7 +426,7 @@ public sealed class WhatsAppFlyoutView : Grid
         switch (result.State)
         {
             case MarkAllReadState.Completed:
-                _markAllReadMessageColor = Ui.WhatsAppGreen;
+                _markAllReadMessageColor = Ui.WhatBarAccent;
                 break;
             case MarkAllReadState.Partial:
             case MarkAllReadState.Uncertain:
@@ -590,7 +590,7 @@ public sealed class WhatsAppFlyoutView : Grid
                 snapshot.HiddenUnreadConversationCount > 0 ? "\uE71C" : "\uE73E",
                 snapshot.HiddenUnreadConversationCount > 0
                     ? Ui.CautionAmber
-                    : Ui.WhatsAppGreen,
+                    : Ui.WhatBarAccent,
                 snapshot.HiddenUnreadConversationCount > 0
                     ? "Unread chats are hidden"
                     : "All caught up",

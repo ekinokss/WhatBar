@@ -44,10 +44,10 @@ public sealed class CallFlyoutView : Grid
         {
             Width = 52,
             Height = 52,
-            CornerRadius = new CornerRadius(26),
-            Background = Ui.Solid(Ui.WhatsAppGreen),
+            CornerRadius = new CornerRadius(11.4),
+            Background = Ui.WhatBarGradient(),
             HorizontalAlignment = HorizontalAlignment.Left,
-            Child = Ui.Icon("\uE8BD", 24, Ui.Solid(Colors.White)),
+            Child = Ui.WhatBarGlyph(30),
         };
 
         _title = Ui.Text(string.Empty, "WhatBarTitleText");
@@ -80,7 +80,7 @@ public sealed class CallFlyoutView : Grid
         {
             Padding = new Thickness(20),
             CornerRadius = new CornerRadius(14),
-            Background = Ui.Tinted(Ui.WhatsAppGreen, 24),
+            Background = Ui.Tinted(Ui.WhatBarAccent, 24),
             BorderThickness = new Thickness(1),
             BorderBrush = Ui.Brush("DividerStrokeColorDefaultBrush"),
             Child = body,
@@ -170,8 +170,9 @@ public sealed class CallFlyoutView : Grid
 
         _title.Text = CallPolicy.Title(snapshot, call);
         _status.Text = CallPolicy.Status(call);
-        _mark.Background = Ui.Solid(
-            call.State == CallState.Ended ? Ui.NeutralGray : Ui.WhatsAppGreen);
+        _mark.Background = call.State == CallState.Ended
+            ? Ui.Solid(Ui.NeutralGray)
+            : Ui.WhatBarGradient();
         Visibility = Visibility.Visible;
 #if WHATBAR_M4C_CALL_ACTIONS_PROBE
         if (!string.Equals(_actionCallId, call.CallId, StringComparison.Ordinal))
