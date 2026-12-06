@@ -27,6 +27,8 @@ internal static class Program
         Run("backend-only existing profile requires the verified recovery plan", BackendOnlyRecoveryGate);
         Run("backend-only apply never installs the WhatBar MSIX", BackendOnlyApply);
         Run("interrupted installation requires recovery", InterruptedRequiresRecovery);
+        Run("completed combined journal does not block new operations", CompletedCombinedJournalDoesNotBlockNewOperations);
+        Run("interrupted combined journal blocks backend-only new operation", InterruptedCombinedJournalBlocksBackendOnly);
         Run("unsupported journal schema is conservative", UnsupportedJournal);
         Run("corrupt journal is conservative and clear is explicit", CorruptJournal);
         Run("recover without a journal does not install", RecoverWithoutJournal);
@@ -63,7 +65,9 @@ internal static class Program
         Run("backend-only recovery refuses a widget journal before changes", BackendOnlyRefusesWidgetJournal);
         Run("backend-only executor refuses a widget-mutation plan before journal", BackendOnlyRefusesWidgetPlan);
         Run("backend-only clear refuses a combined journal", BackendOnlyClearRefusesCombined);
+        Run("backend-only recovery refuses a completed combined journal", BackendOnlyRecoveryRefusesCompletedCombined);
         Run("backend-only clear requires explicit confirmation", BackendOnlyClearRequiresConfirmation);
+        Run("recovery refuses a substituted journal", SubstitutedRecoveryJournalRefused);
         Run("backend-only conflicting uninstall arguments are rejected", BackendOnlyUninstallConflicts);
         Run("backend-only journal action sets are enforced", BackendOnlyJournalActionPolicy);
         Run("combined installer can still resume a combined journal", CombinedJournalStillResumes);
@@ -372,6 +376,54 @@ internal static class Program
         Check(cleared.CanApply && Has(cleared, PlanActionKind.ClearJournal), "clear path discards the journal");
     }
 
+    private static void CompletedCombinedJournalDoesNotBlockNewOperations()
+    {
+        var install = new FakeEnvironment();
+        TestFixtures.CreatePayload(install, TestFixtures.Source, "0.21.3");
+        WriteCompletedCombinedJournal(install);
+        var installPlan = new InstallerPlanner(install).Plan(Request(zapFastOnly: true));
+        Check(installPlan.CanApply, "completed combined journal does not block backend-only install");
+        Check(Has(installPlan, PlanActionKind.InstallZapFast), "backend install is still planned");
+        Check(installPlan.RecoveryJournalFingerprint is null, "new operation is not bound to the completed journal");
+        Check(new InstallerExecutor(install).Execute(installPlan, Request(zapFastOnly: true, apply: true)),
+            "backend-only install applies over the completed journal");
+        Check(install.Journal?.Contains("\"operation\": \"install-backend\"") == true,
+            "new backend journal replaces the completed record");
+
+        var update = new FakeEnvironment();
+        TestFixtures.CreateCompatibility(update, "0.21.3");
+        TestFixtures.CreatePayload(update, TestFixtures.Source, "0.21.4");
+        WriteCompletedCombinedJournal(update);
+        var updatePlan = new InstallerPlanner(update).Plan(Request(zapFastOnly: true, version: "0.21.4"));
+        Check(updatePlan.CanApply, "completed combined journal does not block backend-only update");
+        Check(Has(updatePlan, PlanActionKind.UpdateZapFast), "backend update is still planned");
+
+        var uninstall = new FakeEnvironment();
+        TestFixtures.CreateCompatibility(uninstall);
+        var target = InstallerPaths.ZapFastExecutable(uninstall.LocalAppData);
+        uninstall.RunEntries.Add(new StartupEntry("HKCU Run", InstallerPaths.StartupValueName,
+            $"\"{target}\" --whatbar-bridge --start-hidden", target, "--whatbar-bridge --start-hidden"));
+        WriteCompletedCombinedJournal(uninstall);
+        var uninstallPlan = new InstallerPlanner(uninstall).Plan(
+            Request(uninstall: true, uninstallZapFast: true, zapFastOnly: true));
+        Check(uninstallPlan.CanApply, "completed combined journal does not block backend-only uninstall");
+        Check(Has(uninstallPlan, PlanActionKind.UninstallZapFast), "backend uninstall is still planned");
+    }
+
+    private static void InterruptedCombinedJournalBlocksBackendOnly()
+    {
+        var environment = new FakeEnvironment();
+        TestFixtures.CreatePayload(environment, TestFixtures.Source, "0.21.3");
+        WriteBackendJournal(environment, "combined-block", "install", PlanActionKind.InstallZapFast,
+            "interrupted combined install", status: "failed");
+        var plan = new InstallerPlanner(environment).Plan(Request(zapFastOnly: true));
+        Check(!plan.CanApply, "interrupted combined journal blocks a backend-only new operation");
+        Check(plan.Blockers.Any(blocker => blocker.Contains("original combined installer", StringComparison.OrdinalIgnoreCase)),
+            "blocker directs the interrupted combined journal to the original installer");
+        Check(environment.Journal?.Contains("\"status\": \"failed\"") == true,
+            "planning a new operation does not rewrite the interrupted journal");
+    }
+
     private static void UnsupportedJournal()
     {
         var environment = Base();
@@ -379,8 +431,11 @@ internal static class Program
         var blocked = new InstallerPlanner(environment).Plan(Request(recoverResume: true));
         Check(!blocked.CanApply, "unsupported schema cannot resume");
         Check(blocked.Blockers.Any(blocker => blocker.Contains("unsupported", StringComparison.OrdinalIgnoreCase)), "blocker names schema");
-        var clear = new InstallerPlanner(environment).Plan(Request(recoverClear: true, confirmClear: true));
+        var clearRequest = Request(recoverClear: true, confirmClear: true, apply: true);
+        var clear = new InstallerPlanner(environment).Plan(clearRequest);
         Check(clear.CanApply && Has(clear, PlanActionKind.ClearJournal), "clear remains available");
+        Check(new InstallerExecutor(environment).Execute(clear, clearRequest), "unsupported journal clear applies");
+        Check(environment.Journal is null, "unsupported journal is removed after clear");
     }
 
     private static void CorruptJournal()
@@ -389,18 +444,36 @@ internal static class Program
         environment.Journal = "{not-json";
         var blocked = new InstallerPlanner(environment).Plan(Request(recoverResume: true));
         Check(!blocked.CanApply, "corrupt journal cannot resume");
-        var clear = new InstallerPlanner(environment).Plan(Request(recoverClear: true, confirmClear: true));
+        var clearRequest = Request(recoverClear: true, confirmClear: true, apply: true);
+        var clear = new InstallerPlanner(environment).Plan(clearRequest);
         Check(clear.CanApply, "clear remains available");
         Check(clear.Actions.Any(action => action.Description.Contains("does not restore", StringComparison.OrdinalIgnoreCase)), "clear does not claim restoration");
+        Check(new InstallerExecutor(environment).Execute(clear, clearRequest), "corrupt journal clear applies");
+        Check(environment.Journal is null, "corrupt journal is removed after clear");
     }
 
     private static void RecoverWithoutJournal()
     {
         var environment = Base();
-        var plan = new InstallerPlanner(environment).Plan(Request(recover: true, recoverClear: true));
+        var request = Request(recover: true, recoverClear: true, apply: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
         Check(plan.CanApply, "recover without a journal is not blocked");
         Check(Has(plan, PlanActionKind.Report), "recover reports no journal");
         Check(!Has(plan, PlanActionKind.InstallWhatBar) && !Has(plan, PlanActionKind.InstallZapFast), "recover never installs");
+        Check(new InstallerExecutor(environment).Execute(plan, request), "recover without a journal succeeds");
+        Check(environment.Journal is null, "recover without a journal writes no journal");
+        Check(environment.Logged.Any(line => line.Contains("nothing to recover", StringComparison.OrdinalIgnoreCase)),
+            "recover reports the truthful no-op");
+
+        var appeared = Base();
+        var staleRequest = Request(recover: true);
+        var stalePlan = new InstallerPlanner(appeared).Plan(staleRequest);
+        Check(stalePlan.CanApply, "no-journal recovery plan is available");
+        WriteBackendJournal(appeared, "appeared01", "update-backend", PlanActionKind.UpdateZapFast, "a journal appeared");
+        var appearedJournal = appeared.Journal;
+        Check(!new InstallerExecutor(appeared).Execute(stalePlan, staleRequest with { Apply = true }),
+            "a journal appearing after no-journal review is refused");
+        Check(appeared.Journal == appearedJournal, "appearing journal is neither cleared nor overwritten");
     }
 
     private static void ApplyJournal()
@@ -784,6 +857,65 @@ internal static class Program
         Check(environment.Journal == before, "combined journal is unchanged after refusal");
     }
 
+    private static void BackendOnlyRecoveryRefusesCompletedCombined()
+    {
+        var environment = new FakeEnvironment();
+        WriteCompletedCombinedJournal(environment);
+        var before = environment.Journal;
+        var resume = new InstallerPlanner(environment).Plan(Request(recoverResume: true, zapFastOnly: true));
+        Check(!resume.CanApply, "backend-only resume refuses a completed combined journal");
+        Check(resume.Blockers.Any(blocker => blocker.Contains("combined", StringComparison.OrdinalIgnoreCase)),
+            "resume blocker explains the combined journal refusal");
+        var clear = new InstallerPlanner(environment).Plan(
+            Request(recoverClear: true, confirmClear: true, zapFastOnly: true));
+        Check(!clear.CanApply, "backend-only clear refuses a completed combined journal");
+        Check(clear.Blockers.Any(blocker => blocker.Contains("combined", StringComparison.OrdinalIgnoreCase)),
+            "clear blocker explains the combined journal refusal");
+        Check(environment.Journal == before, "completed combined journal is unchanged after refusals");
+    }
+
+    private static void SubstitutedRecoveryJournalRefused()
+    {
+        var resumeEnvironment = new FakeEnvironment();
+        var resumeRequest = Request(recoverResume: true, zapFastOnly: true);
+        WriteBackendJournal(resumeEnvironment, "resume-a", "update-backend",
+            PlanActionKind.UpdateZapFast, "reviewed resume journal");
+        var resumePlan = new InstallerPlanner(resumeEnvironment).Plan(resumeRequest);
+        Check(resumePlan.CanApply && resumePlan.RecoveryJournalFingerprint is not null,
+            "resume plan is bound to the reviewed journal");
+        WriteBackendJournal(resumeEnvironment, "resume-b", "update-backend",
+            PlanActionKind.UpdateZapFast, "substituted resume journal");
+        var resumeReplacement = resumeEnvironment.Journal;
+        var resumeExecutor = new InstallerExecutor(resumeEnvironment);
+        Check(!resumeExecutor.Execute(resumePlan, resumeRequest with { Apply = true }),
+            "substituted resume journal is refused");
+        Check(resumeEnvironment.Journal == resumeReplacement,
+            "substituted resume journal is not rewritten");
+        Check(new InstallerPlanner(resumeEnvironment).Plan(resumeRequest).CanApply,
+            "substituted journal is independently reviewable");
+
+        var clearEnvironment = new FakeEnvironment();
+        var clearRequest = Request(recoverClear: true, confirmClear: true, zapFastOnly: true);
+        WriteBackendJournal(clearEnvironment, "clear-a", "install-backend",
+            PlanActionKind.InstallZapFast, "reviewed clear journal");
+        var clearPlan = new InstallerPlanner(clearEnvironment).Plan(clearRequest);
+        Check(clearPlan.CanApply && clearPlan.RecoveryJournalFingerprint is not null,
+            "clear plan is bound to the reviewed journal");
+        WriteBackendJournal(clearEnvironment, "clear-b", "install-backend",
+            PlanActionKind.InstallZapFast, "substituted clear journal");
+        var clearReplacement = clearEnvironment.Journal;
+        var clearExecutor = new InstallerExecutor(clearEnvironment);
+        Check(!clearExecutor.Execute(clearPlan, clearRequest with { Apply = true }),
+            "substituted clear journal is refused");
+        Check(clearEnvironment.Journal == clearReplacement,
+            "substituted clear journal is not cleared or rewritten");
+        var freshClear = new InstallerPlanner(clearEnvironment).Plan(clearRequest);
+        Check(freshClear.CanApply, "replacement clear journal is independently reviewable");
+        Check(clearExecutor.Execute(freshClear, clearRequest with { Apply = true }),
+            "fresh review clears the replacement journal");
+        Check(clearEnvironment.Journal is null, "replacement journal is cleared only after fresh review");
+    }
+
     private static void BackendOnlyClearRequiresConfirmation()
     {
         var environment = new RealFileEnvironment(TempRoot("clear-confirmation"));
@@ -928,6 +1060,75 @@ internal static class Program
         Check(environment.Journal?.Contains("\"status\": \"completed\"") == true,
             "combined journal is marked completed");
         Check(environment.InstalledMsix.Count == 0, "completed combined actions are not repeated");
+    }
+
+    private static void WriteCompletedCombinedJournal(IInstallerEnvironment environment)
+    {
+        InstallJournal.Write(environment, new InstallJournal.Record
+        {
+            OperationId = "combined-completed",
+            Operation = "install",
+            Status = "completed",
+            AuthorizedActions =
+            [
+                new InstallJournal.ActionRecord
+                {
+                    Id = "a1",
+                    Kind = nameof(PlanActionKind.InstallWhatBar),
+                    Target = TestFixtures.Msix,
+                    Identity = "msix:combined",
+                    Description = "combined widget install",
+                },
+                new InstallJournal.ActionRecord
+                {
+                    Id = "a2",
+                    Kind = nameof(PlanActionKind.InstallZapFast),
+                    Target = TestFixtures.Source,
+                    Identity = "payload:combined",
+                    Description = "combined backend install",
+                },
+            ],
+            CompletedActions = ["a1", "a2"],
+            Components = new InstallJournal.ComponentRecord
+            {
+                MsixName = InstallerPaths.WhatBarPackageName,
+                MsixVersion = "0.1.0.0",
+                PayloadVersion = "0.21.3",
+            },
+        });
+    }
+
+    private static void WriteBackendJournal(
+        IInstallerEnvironment environment,
+        string operationId,
+        string operation,
+        PlanActionKind actionKind,
+        string description,
+        string status = "failed",
+        string actionId = "a1")
+    {
+        InstallJournal.Write(environment, new InstallJournal.Record
+        {
+            OperationId = operationId,
+            Operation = operation,
+            Status = status,
+            AuthorizedActions =
+            [
+                new InstallJournal.ActionRecord
+                {
+                    Id = actionId,
+                    Kind = actionKind.ToString(),
+                    Target = TestFixtures.Source,
+                    Identity = "payload:reviewed",
+                    Description = description,
+                },
+            ],
+            CompletedActions = [],
+            Components = new InstallJournal.ComponentRecord
+            {
+                PayloadVersion = "0.21.3",
+            },
+        });
     }
 
     private static void CheckBackendActive(CrashScenario scenario)

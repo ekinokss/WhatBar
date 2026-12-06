@@ -134,7 +134,8 @@ public sealed record InstallPlan(
     IReadOnlyList<PlanAction> Actions,
     IReadOnlyList<string> Blockers,
     string StateFingerprint,
-    string Operation);
+    string Operation,
+    string? RecoveryJournalFingerprint = null);
 
 public sealed record InstallRequest
 {
