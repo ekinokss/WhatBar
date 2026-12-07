@@ -22,13 +22,15 @@ Status: review items, not legal advice. No clearance is claimed.
 
 - The Store widget is distributed by Microsoft Store and re-signed by Microsoft
   after certification. The project does not apply the development certificate.
-- The final M7F-F net10 MSIX embeds the WhatBar MIT license,
+- The final M7F-G net10 MSIX (version 1.0.1.0) carries the accepted M7F-F
+  application payload and embeds the WhatBar MIT license,
   `THIRD-PARTY-NOTICES.md`, the exact dependency license texts under
   `Licenses/`, the corrected 25-component release SBOM and a local
   `Licenses/notices.html`. The standalone window has a **Licenses** action that
-  opens the bundled page. The M7F-F package adds the Microsoft Windows SDK
-  license for `Microsoft.Windows.SDK.NET.dll`/`WinRT.Runtime.dll` and the .NET
-  10.0.15 MIT attribution; the earlier M7F-C package is superseded.
+  opens the bundled page. The package adds the Microsoft Windows SDK license for
+  `Microsoft.Windows.SDK.NET.dll`/`WinRT.Runtime.dll` and the .NET 10.0.15 MIT
+  attribution; the earlier M7F-C and M7F-F 1.0.0.0 packages are superseded for
+  submission.
 - The compatible ZapFast backend and its setup/CLI utilities are distributed
   separately and remain **unsigned**. The listing, window and release notes
   disclose this. Checksums are the primary integrity guidance; a GitHub

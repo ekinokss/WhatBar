@@ -17,7 +17,7 @@ links are assigned. The privacy-policy URL is live over HTTPS.
 | Primary language | English (United States) |
 | Supported architecture | x64 |
 | Minimum Windows | Windows 11 22H2 (build 22621) |
-| Package version | `1.0.0.0` |
+| Package version | `1.0.1.0` |
 | Store logo | `assets/StoreLogo-300x300.png` |
 | Screenshots | Four files under `assets/screenshots/` |
 | Support URL | `https://github.com/ekinokss/WhatBar/issues` |
@@ -154,10 +154,11 @@ Up to seven search terms:
 - The replacement icon is original project artwork with no WhatsApp/Meta
   motif. The owner should still obtain trademark advice before submission if
   advised. See `ICON-REVIEW.md` and `LEGAL-REVIEW.md`.
-- Screenshots were recaptured from the final Store-identity package
-  (`ekinoks.WhatBar` 1.0.0.0) in a clean guest. The status image shows WidBar and
-  the backend as **Not found** because that guest did not include them; do not
-  edit the UI text to imply otherwise.
+- Screenshots were recaptured from the Store-identity package
+  (`ekinoks.WhatBar` 1.0.0.0) in a clean guest. The current 1.0.1.0 package
+  reuses the same UI and assets. The status image shows WidBar and the backend
+  as **Not found** because that guest did not include them; do not edit the UI
+  text to imply otherwise.
 - The package embeds the license and notice files, but Microsoft's
   redistributable-code terms still require owner/legal review of end-user terms
   and indemnity. See `REDISTRIBUTION-CHECKLIST.md`.
