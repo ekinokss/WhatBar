@@ -87,7 +87,11 @@ Framework-dependent net10 build of the existing installer source:
 | --- | ---: | --- |
 | `WhatBar-Backend-Setup.exe` | 560,867 | `329DB3BAC4DEF7028ED540A67D5ACA3D5AE9AB17BE53B15E15C1D33115665A88` |
 | `WhatBar-Installer.exe` | 360,144 | `61A78AFFE8972F1E9F02BCD285282720A8B17B62295ECC14AF90ED2571BDB013` |
-| `WhatBar-Backend-0.21.3-m7f-f.zip` | 33,848,827 | `0538D55782A5324056AD3A42019195B4583A73B5FC68544F8D18762ED9D4F466` |
+| `WhatBar-Backend-0.21.3-m7f-f.zip` | 33,848,831 | `8C26CCCD3A955B78346ED81F700353684FA88884B88D9CEE44D050BDF306411D` |
+
+Backend ZIP source commit: `ea3b9c67e5190d9f6ab13766c2f8c31885a2f56a`
+(tree `ee2ef8a066b379ab6e6c5395cd105837e58f1a1f`). This release-record update
+does not change the backend binaries.
 
 The final ZIP has 95 files. It contains the exact qualified ZapFast 0.21.3
 binary, the setup/CLI, backend-specific notices, a backend SBOM, corresponding
