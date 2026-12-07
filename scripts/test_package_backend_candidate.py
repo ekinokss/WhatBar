@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 import zipfile
@@ -93,6 +94,14 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(channel["asset"]["sha256"],
                          hashlib.sha256(self.output.read_bytes()).hexdigest().upper())
         self.assertEqual(channel["tag"], "backend-v0.22.0")
+
+    def test_pre_1980_source_timestamp_is_normalized(self) -> None:
+        old = self.source / "MPL" / "README.md"
+        os.utime(old, (0, 0))
+        self.assertEqual(self.run_package(), 0)
+        with zipfile.ZipFile(self.output) as archive:
+            info = archive.getinfo("corresponding-source/MPL/README.md")
+            self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
 
     def test_missing_source_kit_fails(self) -> None:
         empty = self.root / "empty"

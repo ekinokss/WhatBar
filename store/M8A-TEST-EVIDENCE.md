@@ -17,18 +17,19 @@ python -m unittest discover -s scripts -p 'test_package_backend_candidate.py' -v
 python -m unittest discover -s scripts -p 'test_build_backend_source_kit.py' -v
 ```
 
-Results: 28 tests passed in one discovery run.
+Results: 29 tests passed in one discovery run.
 
 - Backend channel: 18 tests passed.
 - License diff: 5 tests passed.
 - Candidate packaging: 2 tests passed.
-- MPL source kit: 3 tests passed.
+- MPL source kit: 4 tests passed.
 
 Covered cases include no update, newer upstream, same upstream/newer
 compatibility revision, prerelease rejection on stable, withdrawn records,
 exact official release URL and asset identity, incompatible widget versions,
 malformed/missing metadata, corrupt asset, license changes, missing MPL source,
-candidate-specific pins and a candidate compatibility revision.
+bare-name `cargo vendor` packages, candidate-specific pins and a candidate
+compatibility revision.
 
 ## Rust update-notification tests
 
@@ -100,6 +101,37 @@ Result: every probe passed, including:
 - the qualification release host accepts HTTPS and loopback HTTP only;
 - the generated schema-2 payload passes the production installer validator and
   read-only planner.
+
+## VM update and recovery qualification
+
+VM: `DevTest-Win11`, reset from `CLEAN-BASELINE`; synthetic profile at
+`%APPDATA%\zapfast\session` with `archive.db` and `credential-key.bin`; .NET 10
+Desktop Runtime 10.0.15 installed from Microsoft.
+
+The published `backend-v0.21.3` package was installed first with the existing
+`WhatBar-Installer.exe install-zapfast --apply`. The update CLI was then run
+against a loopback release host serving the exact candidate ZIP and channel
+record, so no public release was created.
+
+Results:
+
+- A channel record with a wrong asset SHA-256 was refused; the installed
+  payload tree and journal were unchanged.
+- A channel record with a non-official `release_url` was refused before
+  download.
+- The running-application guard waited for a synthetic `zapfast.exe` process to
+  exit and then completed the update; it never force-closed the process.
+- Killing the update while it waited left the installed payload tree unchanged.
+- The successful update replaced 0.21.3 revision 1 with revision 2 through the
+  existing staged-replacement executor.
+- The automatic recovery backup contained `archive.db` and
+  `credential-key.bin` with hashes identical to the profile, plus a valid
+  `recovery-plan.json`.
+- `recover --resume --apply` recognised the completed journal and made no
+  further changes.
+
+The same sequence is repeated with the exact hosted candidate before
+publication evidence is accepted.
 
 ## Publication dry run
 
