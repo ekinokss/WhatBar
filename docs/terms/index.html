@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WhatBar Application Distribution Terms (proposed)</title>
+<title>WhatBar Application Distribution Terms (final proposed)</title>
 <style>
 :root { color-scheme: light dark; }
 body { max-width: 900px; margin: 0 auto; padding: 44px 24px 96px;
@@ -43,20 +43,20 @@ footer { margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid #d9e0e5;
 </style>
 </head>
 <body>
-<div class="draft"><strong>Proposed terms — not yet effective.</strong>
-This page is a draft for owner and legal review. It is not legal advice, does
-not claim legal clearance and does not create obligations on the owner's
-behalf. Do not link it from the Store listing until the owner adopts the final
-text and acceptance mechanics.</div>
+<div class="draft"><strong>Final proposed terms - awaiting explicit owner adoption.</strong>
+This page is the final proposed text for owner adoption. It is not legal
+advice, does not claim legal clearance and does not create obligations on the
+owner's behalf. The owner has accepted the Microsoft publisher indemnity
+exposure in principle. Do not link it from the Store listing until the owner
+adopts the text.</div>
 <h1 id="whatbar-application-distribution-terms">WhatBar Application Distribution Terms</h1>
-<p><strong>Proposed draft v0.1 — 2026-12-07</strong></p>
+<p><strong>Final proposed text v1.0 - 2026-12-07</strong></p>
 <blockquote>
-<p><strong>Not yet effective. Not legal advice.</strong>
-This is a proposal for owner and legal review. It does not create or accept
-obligations on the owner's behalf, and it does not claim legal clearance.
-The publisher must approve the final text, the governing-law position and the
-acceptance mechanics before these terms are linked from the Store listing or
-a backend release.</p>
+<p><strong>Awaiting explicit owner adoption. Not legal advice.</strong>
+This is the final proposed text for owner adoption. It does not create or
+accept obligations on the owner's behalf, and it does not claim legal
+clearance. These terms become effective only when the owner explicitly adopts
+them and, for Store distribution, links them from the listing.</p>
 </blockquote>
 <h2 id="scope-and-parties">1. Scope and parties</h2>
 <p>These terms are between you and the publisher of WhatBar identified in the
@@ -108,10 +108,10 @@ terms. The components and the committed texts shipped with the package are:</p>
 <td>Microsoft Windows App SDK license terms</td>
 </tr>
 <tr>
-<td>.NET 8.0.33 runtime</td>
+<td>.NET 10.0.15 runtime</td>
 <td><code>coreclr.dll</code>, <code>hostfxr.dll</code>, <code>hostpolicy.dll</code>, <code>clrjit.dll</code>, <code>System.*.dll</code>, <code>Microsoft.CSharp.dll</code>, <code>Microsoft.VisualBasic*.dll</code>, <code>mscordaccore*</code>, <code>mscordbi.dll</code>, <code>Microsoft.DiaSymReader.Native.amd64.dll</code></td>
-<td><code>Licenses/dotnet-runtime-LICENSE.txt</code> and <code>Licenses/dotnet-runtime-ThirdPartyNotices.txt</code></td>
-<td>Microsoft .NET Library license terms</td>
+<td><code>Licenses/dotnet-runtime-LICENSE.txt</code>, <code>Licenses/dotnet-runtime-ThirdPartyNotices.txt</code> and <code>Licenses/dotnet-runtime-MIT.txt</code></td>
+<td>Microsoft .NET Library license terms for <code>coreclr</code>/DiaSymReader/WPF native files; MIT for the apphost and other MIT-licensed .NET files</td>
 </tr>
 <tr>
 <td>WebView2 1.0.3719.77 SDK/loader</td>
@@ -122,8 +122,8 @@ terms. The components and the committed texts shipped with the package are:</p>
 <tr>
 <td>Windows SDK projection 10.0.19041.57</td>
 <td><code>Microsoft.Windows.SDK.NET.dll</code>, <code>WinRT.Runtime.dll</code></td>
-<td><strong>No dedicated text is currently committed.</strong> The package SBOM records MIT; the NuGet targeting-pack metadata points to the <a href="https://aka.ms/WinSDKLicenseURL">Microsoft Windows SDK license</a>.</td>
-<td><strong>Unresolved; see section 2.4</strong></td>
+<td><code>Licenses/Microsoft-WindowsSDK-license.txt</code>; <code>WinRT.Runtime.dll</code> also carries the C#/WinRT MIT attribution</td>
+<td>Microsoft Windows SDK License; the SDK REDIST list permits unmodified redistribution in an application. See section 2.4.</td>
 </tr>
 <tr>
 <td>Windows App Runtime 2.6.4 and Microsoft.VCLibs 14.0</td>
@@ -144,22 +144,18 @@ not remove Microsoft notices, reverse engineer Microsoft components except to
 the extent applicable law or their licenses permit, or use Microsoft names or
 marks to suggest that WhatBar comes from or is endorsed by Microsoft. Microsoft
 does not provide support for WhatBar.</p>
-<h3 id="open-item-windows-sdk-projection-assemblies">2.4 Open item: Windows SDK projection assemblies</h3>
-<p>Before these terms are treated as final, the publisher must resolve the
-licensing of <code>Microsoft.Windows.SDK.NET.dll</code> and <code>WinRT.Runtime.dll</code>:</p>
-<ul>
-<li>the WhatBar SBOM records <code>Microsoft.Windows.SDK.NET</code> as MIT;</li>
-<li>the NuGet targeting pack for <code>Microsoft.Windows.SDK.NET.Ref 10.0.19041.57</code>
-requires license acceptance and points to the Microsoft Windows SDK for
-Windows 10 license; and</li>
-<li>the final package does not contain a dedicated Microsoft Windows SDK license
-text.</li>
-</ul>
-<p>Until that conflict is resolved, these terms do not assert that the projection
-assemblies are MIT, and the publisher must not describe the package's Microsoft
-notices as complete. The likely resolution is to add the exact Windows SDK
-license text (or a confirmed Microsoft clarification) to a future package and
-to the public notices page.</p>
+<h3 id="windows-sdk-projection-assemblies">2.4 Windows SDK projection assemblies</h3>
+<p>The M7F-G package includes <code>Microsoft.Windows.SDK.NET.dll</code> and
+<code>WinRT.Runtime.dll</code> from <code>Microsoft.Windows.SDK.NET.Ref 10.0.19041.57</code>.
+The package metadata and the Windows SDK REDIST list treat them as Windows SDK
+redistributables. The exact Microsoft Windows SDK for Windows 10 license text is
+included as <code>Licenses/Microsoft-WindowsSDK-license.txt</code>.</p>
+<p><code>WinRT.Runtime.dll</code> is the C#/WinRT runtime. Its source repository is
+MIT, and the MIT attribution is retained, while the shipped binary is
+distributed under the Windows SDK terms. The package SBOM records the Windows
+SDK License for both projection files, not MIT.</p>
+<p>This resolves the earlier inventory gap for the exact package. It is a
+technical licensing record, not a legal conclusion or legal clearance.</p>
 <h2 id="license-to-use-whatbar">3. License to use WhatBar</h2>
 <p>Subject to these terms, the <a href="https://www.microsoft.com/en-us/servicesagreement/">Microsoft Store Standard Application License
 Terms</a> (&quot;SALT&quot;) where
@@ -210,12 +206,16 @@ is not included in the Microsoft Store package, and the Store package does not
 install, update or uninstall it. The backend, setup utility and CLI are
 unsigned. Windows may show an unknown-publisher or SmartScreen warning, and
 Smart App Control may block them.</p>
+<p>The setup and CLI are framework-dependent .NET 10 applications. Install the
+official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) separately before
+running them. The runtime is not in the backend ZIP and is not distributed by
+WhatBar; it remains subject to Microsoft's terms.</p>
 <p>Verify the published SHA-256 checksums against the exact files you downloaded
-before running anything. A GitHub artifact attestation is additional provenance
-only when it covers the exact artifact hash; it is not Authenticode or a
-verified Windows publisher identity. Do not disable SmartScreen, Smart App
-Control, certificate validation or execution policy, and do not install a
-self-signed root certificate to make the backend run.</p>
+before running anything. No attestation currently covers the backend release;
+do not claim that one exists. A checksum is not Authenticode or a verified
+Windows publisher identity. Do not disable SmartScreen, Smart App Control,
+certificate validation or execution policy, and do not install a self-signed
+root certificate to make the backend run.</p>
 <p>The backend setup utility can replace program files and create or remove a
 WhatBar-owned startup entry. It is designed to preserve the WhatsApp account,
 session, archive and settings directories. Review its plan, keep backups, and
@@ -285,8 +285,7 @@ user. The Microsoft Store's SALT does not create or discharge this obligation.</
 You are responsible for your own lawful use of WhatBar and for complying with
 WhatsApp, Meta, ZapFast, WidBar and Microsoft terms. If you use WhatBar for an
 organization, that organization is responsible for its own compliance and
-deployment decisions. Any broader end-user indemnity would require separate
-legal review and is not part of this draft.</p>
+deployment decisions. No broader end-user indemnity is imposed by this proposal.</p>
 <h2 id="termination">12. Termination</h2>
 <p>These terms terminate if you materially breach them. On termination you must
 stop using WhatBar and uninstall the relevant components. The MIT License and
@@ -299,9 +298,9 @@ the publisher. These Additional Terms are intended to be read with SALT and do
 not select a different governing law or forum that would remove mandatory
 consumer protections.</p>
 <p>For the backend, to the extent permitted by law, the mandatory consumer law of
-the country in which you reside applies. The publisher must confirm the
-governing-law and forum position with legal review before publishing the
-backend terms. This draft does not make that choice on the publisher's behalf.</p>
+the country in which you reside applies. The publisher's governing-law and forum
+position for the backend remains reserved for explicit owner adoption and legal
+review. This proposal does not select one on the publisher's behalf.</p>
 <h2 id="changes-to-these-terms">14. Changes to these terms</h2>
 <p>The publisher may update these terms. Material changes will be published with a
 new date, and the updated terms will apply prospectively. If you do not agree
@@ -322,12 +321,12 @@ and the rest will remain in effect.</p>
 the Store listing, downloading, installing or using WhatBar through the Store
 is acceptance of SALT and these Additional Terms to the extent permitted by
 law.</p>
-<p><strong>GitHub backend.</strong> A README, release note or download link is <strong>not</strong> by
-itself an acceptance mechanism. The backend release requires an affirmative
-action before installation, such as an installer checkbox, an explicit
-<code>--accept-terms</code> flag or a first-run acceptance screen. Until that mechanism is
-approved and implemented, the backend release remains gated and is not
-published.</p>
+<p><strong>GitHub backend.</strong> The framework-dependent backend is distributed with its own
+notices and licenses. These Additional Terms do not impose a separate
+click-through, an <code>--accept-terms</code> flag, a first-run acceptance screen or an
+end-user indemnity on the backend. Do not add such a gate unless owner/legal
+review determines it is required. Downloading and using the backend remains
+subject to the applicable licenses and notices.</p>
 <h2 id="contact">17. Contact</h2>
 <p>Use the project's GitHub issue tracker for non-sensitive support questions:</p>
 <ul>
