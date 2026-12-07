@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Fixture tests for MPL corresponding-source kit assembly."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import build_backend_source_kit as kit
+
+
+class SourceKitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.metadata = self.root / "metadata.json"
+        self.metadata.write_text(json.dumps({"packages": [
+            {"name": "mplcrate", "version": "1.0.0", "license": "MPL-2.0"},
+            {"name": "mitcrate", "version": "2.0.0", "license": "MIT"},
+        ]}), encoding="utf-8")
+        self.vendor = self.root / "vendor"
+        (self.vendor / "mplcrate-1.0.0").mkdir(parents=True)
+        (self.vendor / "mplcrate-1.0.0" / "src.rs").write_text("mpl", encoding="utf-8")
+        (self.vendor / "mitcrate-2.0.0").mkdir(parents=True)
+        (self.vendor / "mitcrate-2.0.0" / "src.rs").write_text("mit", encoding="utf-8")
+        self.kit = self.root / "kit"
+        (self.kit / "patches").mkdir(parents=True)
+        (self.kit / "scripts").mkdir(parents=True)
+        (self.kit / "assets").mkdir(parents=True)
+        for name in ("upstream.lock", "patch-set.json", "expected-source-manifest.json"):
+            (self.kit / name).write_text("{}", encoding="utf-8")
+        (self.kit / "patches" / "0001.patch").write_text("patch", encoding="utf-8")
+        (self.kit / "scripts" / "reconstruct.ps1").write_text("script", encoding="utf-8")
+        (self.kit / "assets" / "sound.wav").write_bytes(b"wav")
+        self.output = self.root / "source-kit"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_selects_only_mpl_packages(self) -> None:
+        code = kit.main([
+            "--metadata", str(self.metadata),
+            "--vendor-dir", str(self.vendor),
+            "--output", str(self.output),
+            "--kit-root", str(self.kit),
+            "--whatbar-commit", "a" * 40,
+        ])
+        self.assertEqual(code, 0)
+        self.assertTrue((self.output / "MPL" / "mplcrate-1.0.0" / "src.rs").is_file())
+        self.assertFalse((self.output / "MPL" / "mitcrate-2.0.0").exists())
+        manifest = json.loads((self.output / "MANIFEST.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["mpl_packages"][0]["name"], "mplcrate")
+
+    def test_missing_mpl_source_fails(self) -> None:
+        (self.vendor / "mplcrate-1.0.0" / "src.rs").unlink()
+        (self.vendor / "mplcrate-1.0.0").rmdir()
+        with self.assertRaises(SystemExit):
+            kit.main([
+                "--metadata", str(self.metadata),
+                "--vendor-dir", str(self.vendor),
+                "--output", str(self.output),
+                "--kit-root", str(self.kit),
+                "--whatbar-commit", "a" * 40,
+            ])
+
+
+if __name__ == "__main__":
+    unittest.main()

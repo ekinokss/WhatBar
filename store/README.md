@@ -60,6 +60,9 @@ package was not modified. See
 | `M7F-G-STORE-1.0.1.0.md` | Current 1.0.1.0 metadata repackage and payload verification. |
 | `PARTNER-CENTER-IDENTITY.md` | Assigned identity, PFN and development identity. |
 | `M7F-G-BACKEND-RELEASE.md` | Exact draft backend release, tag target and checksums. |
+| `M8A-CERTIFICATION-BASELINE.md` | Submitted 1.0.1.0 package tag and provenance. |
+| `M8A-AUTOMATION.md` | Daily evaluation, channel format, gated publication and runbook. |
+| `M8A-TEST-EVIDENCE.md` | Fixture, Rust notification and dry-run evidence. |
 | `BACKEND-GITHUB-RELEASE.md` | Historical M7E-E backend asset record. |
 | `REDISTRIBUTION-CHECKLIST.md` | Final notices, Microsoft runtime, MPL and SBOM checklist. |
 | `ICON-REVIEW.md` | Replacement identity review; no legal clearance. |

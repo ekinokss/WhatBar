@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Build the corresponding-source kit for a backend candidate.
+
+The source kit contains the exact ZapFast patch kit, the candidate Cargo lock
+and the MPL-licensed crate sources selected from a `cargo vendor` directory.
+The packaging step refuses to run without this kit.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+from pathlib import Path
+
+MPL = "MPL-2.0"
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest().upper()
+
+
+def copy_tree(source: Path, destination: Path) -> None:
+    shutil.copytree(source, destination, dirs_exist_ok=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--metadata", required=True, type=Path)
+    parser.add_argument("--vendor-dir", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--kit-root", required=True, type=Path)
+    parser.add_argument("--whatbar-commit", required=True)
+    parser.add_argument("--source-manifest", type=Path)
+    args = parser.parse_args(argv)
+    if not args.vendor_dir.is_dir():
+        raise SystemExit(f"missing cargo vendor directory: {args.vendor_dir}")
+    metadata = json.loads(args.metadata.read_text(encoding="utf-8"))
+    output = args.output.resolve()
+    if output.exists():
+        shutil.rmtree(output)
+    (output / "MPL").mkdir(parents=True)
+    (output / "ZapFast").mkdir()
+    (output / "WhatBar").mkdir()
+
+    selected = []
+    missing = []
+    for package in metadata.get("packages", []):
+        license_text = package.get("license") or ""
+        if MPL not in license_text:
+            continue
+        name = package.get("name")
+        version = package.get("version")
+        if not name or not version:
+            continue
+        candidate = args.vendor_dir / f"{name}-{version}"
+        if not candidate.is_dir():
+            # Cargo vendor may add a source suffix for duplicate package names.
+            matches = sorted(args.vendor_dir.glob(f"{name}-{version}-*"))
+            candidate = matches[0] if matches else candidate
+        if not candidate.is_dir():
+            missing.append(f"{name}-{version}")
+            continue
+        destination = output / "MPL" / f"{name}-{version}"
+        copy_tree(candidate, destination)
+        selected.append({
+            "name": name,
+            "version": version,
+            "license": license_text,
+            "directory": f"MPL/{name}-{version}",
+        })
+    if missing:
+        raise SystemExit("cargo vendor is missing MPL package(s): " + ", ".join(missing))
+    if not selected:
+        raise SystemExit("no MPL-licensed packages were found; refusing to claim MPL source availability")
+
+    for name in ("upstream.lock", "patch-set.json", "expected-source-manifest.json"):
+        shutil.copy2(args.kit_root / name, output / "ZapFast" / name)
+    copy_tree(args.kit_root / "patches", output / "ZapFast" / "patches")
+    shutil.copy2(args.kit_root / "scripts" / "reconstruct.ps1", output / "ZapFast" / "reconstruct.ps1")
+    copy_tree(args.kit_root / "assets", output / "ZapFast" / "assets")
+    if args.source_manifest and args.source_manifest.is_file():
+        shutil.copy2(args.source_manifest, output / "WhatBar" / "SOURCE-MANIFEST.txt")
+    (output / "WhatBar" / "README.md").write_text(
+        "# WhatBar source reference\n\n"
+        f"- Repository: https://github.com/ekinokss/WhatBar\n"
+        f"- Commit: `{args.whatbar_commit}`\n"
+        "- The WhatBar backend setup/CLI are MIT-licensed.\n",
+        encoding="utf-8",
+    )
+    manifest = {
+        "schema": 1,
+        "mpl_packages": selected,
+        "files": {
+            path.relative_to(output).as_posix(): {
+                "sha256": sha256(path),
+                "size": path.stat().st_size,
+            }
+            for path in sorted(output.rglob("*")) if path.is_file()
+        },
+    }
+    (output / "MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"output": str(output), "mpl_packages": len(selected)}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Fixture tests for backend candidate assembly."""
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import package_backend_candidate as package
+
+
+class PackageTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        (self.repo / "licenses").mkdir(parents=True)
+        (self.repo / "LICENSE").write_text("MIT\n", encoding="utf-8")
+        (self.repo / "licenses" / "MIT.txt").write_text("MIT\n", encoding="utf-8")
+        (self.repo / "licenses" / "MPL-2.0.txt").write_text("MPL\n", encoding="utf-8")
+        self.exe = self.root / "zapfast.exe"
+        self.exe.write_bytes(b"candidate")
+        self.setup = self.root / "setup.exe"
+        self.setup.write_bytes(b"setup")
+        self.cli = self.root / "cli.exe"
+        self.cli.write_bytes(b"cli")
+        self.patch_set = self.root / "patch-set.json"
+        self.patch_set.write_text("{}", encoding="utf-8")
+        self.source = self.root / "source-kit"
+        for name in ("MPL", "ZapFast", "WhatBar"):
+            (self.source / name).mkdir(parents=True)
+            (self.source / name / "README.md").write_text(name, encoding="utf-8")
+        self.metadata = self.root / "metadata.json"
+        self.metadata.write_text(json.dumps({"packages": [
+            {"name": "alpha", "version": "1.0.0", "license": "MIT",
+             "source": "registry+https://crates.io"},
+        ]}), encoding="utf-8")
+        self.output = self.root / "WhatBar-Backend-0.22.0-r1.zip"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_package(self, source: Path | None = None) -> int:
+        return package.main([
+            "--candidate-exe", str(self.exe),
+            "--setup-exe", str(self.setup),
+            "--cli-exe", str(self.cli),
+            "--upstream-version", "0.22.0",
+            "--upstream-tag", "v0.22.0",
+            "--upstream-commit", "a" * 40,
+            "--whatbar-commit", "b" * 40,
+            "--patch-set", str(self.patch_set),
+            "--patch-set-sha256", "C" * 64,
+            "--compatibility-revision", "1",
+            "--channel", "stable",
+            "--supported-widget", "1.0.0.0",
+            "--supported-widget", "1.0.1.0",
+            "--release-url", "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.22.0-r1",
+            "--source-kit", str(source or self.source),
+            "--cargo-metadata", str(self.metadata),
+            "--repo-root", str(self.repo),
+            "--output", str(self.output),
+        ])
+
+    def test_packages_exact_inputs_and_channel(self) -> None:
+        self.assertEqual(self.run_package(), 0)
+        self.assertTrue(self.output.is_file())
+        with zipfile.ZipFile(self.output) as archive:
+            names = set(archive.namelist())
+            self.assertIn("WhatBar-Backend-Setup.exe", names)
+            self.assertIn("WhatBar-Installer.exe", names)
+            self.assertIn("ZapFast-0.22.0-whatbar-compat/zapfast.exe", names)
+            self.assertNotIn("backend-channel.json", names,
+                             "the channel record is external because it hashes the ZIP")
+            self.assertIn("corresponding-source/MPL/README.md", names)
+            self.assertIn("SBOM/zapfast-0.22.0-windows-x64.cdx.json", names)
+            self.assertIn("SHA256SUMS.txt", names)
+            payload = json.loads(archive.read("ZapFast-0.22.0-whatbar-compat/whatbar-payload.json"))
+            self.assertEqual(payload["files"][0]["sha256"],
+                             hashlib.sha256(self.exe.read_bytes()).hexdigest().upper())
+        channel_path = self.output.with_suffix(".channel.json")
+        channel = json.loads(channel_path.read_text(encoding="utf-8"))
+        self.assertEqual(channel["asset"]["sha256"],
+                         hashlib.sha256(self.output.read_bytes()).hexdigest().upper())
+        self.assertEqual(channel["tag"], "backend-v0.22.0")
+
+    def test_missing_source_kit_fails(self) -> None:
+        empty = self.root / "empty"
+        empty.mkdir()
+        with self.assertRaises(SystemExit):
+            self.run_package(empty)
+
+
+if __name__ == "__main__":
+    unittest.main()

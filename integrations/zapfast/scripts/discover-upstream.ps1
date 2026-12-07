@@ -15,15 +15,30 @@ newer upstream source instead of repeatedly rebuilding the pin.
 [CmdletBinding()]
 param(
     [string]$LockFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'upstream.lock'),
+    [string]$EvaluatedFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'evaluated-upstream.json'),
     [string]$Repository,
-    [string]$ManualRef
+    [string]$ManualRef,
+    [switch]$IncludeHead
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $lock = Get-Content -LiteralPath $LockFile -Raw | ConvertFrom-Json
+$evaluated = Get-Content -LiteralPath $EvaluatedFile -Raw | ConvertFrom-Json
 $repo = if ($Repository) { $Repository } else { $lock.repository }
+$evaluatedTags = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$evaluatedCommits = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+if ($evaluated.accepted) {
+    [void]$evaluatedTags.Add([string]$evaluated.accepted.tag)
+    [void]$evaluatedCommits.Add([string]$evaluated.accepted.commit)
+}
+foreach ($entry in @($evaluated.evaluated)) {
+    if ($entry.tag) { [void]$evaluatedTags.Add([string]$entry.tag) }
+    if ($entry.commit) { [void]$evaluatedCommits.Add([string]$entry.commit) }
+}
+[void]$evaluatedTags.Add([string]$lock.tag)
+[void]$evaluatedCommits.Add([string]$lock.commit)
 $manual = $null
 if ($ManualRef) {
     $manual = $ManualRef.Trim()
@@ -40,17 +55,26 @@ $output = [ordered]@{
     pinned_commit = $lock.commit
     latest_tag = $null
     latest_tag_commit = $null
+    latest_unevaluated_tag = $null
+    latest_unevaluated_commit = $null
+    skipped_evaluated_tags = @()
     head_commit = $null
     candidate_ref = $null
     candidate_commit = $null
+    candidate_tag = $null
     candidate_kind = $null
 }
 if ($manual) {
     $output.has_candidate = $true
     $output.candidate_ref = $manual
     $output.candidate_commit = if ($manual -match '^[0-9a-f]{40}$') { $manual } else { $null }
-    $output.candidate_kind = 'manual'
-    $output | ConvertTo-Json -Depth 5
+    if ($manual -match '^[vV]?\d+\.\d+\.\d+$') {
+        $output.candidate_tag = $manual
+        $output.candidate_kind = 'tag'
+    } else {
+        $output.candidate_kind = 'manual'
+    }
+    $output | ConvertTo-Json -Depth 8
     return
 }
 
@@ -78,23 +102,42 @@ foreach ($tag in $tags.Keys) {
         $parsed += [pscustomobject]@{ Tag = $tag; Version = $version; Commit = $tags[$tag] }
     }
 }
-$latest = $parsed | Sort-Object Version -Descending | Select-Object -First 1
+$pinnedVersion = $null
+[void][version]::TryParse(([string]$lock.tag).TrimStart('v', 'V'), [ref]$pinnedVersion)
+$allOrdered = @($parsed | Sort-Object Version -Descending)
+$ordered = @($allOrdered | Where-Object { $pinnedVersion -and $_.Version -gt $pinnedVersion })
+$latest = $allOrdered | Select-Object -First 1
 if ($latest) {
     $output.latest_tag = $latest.Tag
     $output.latest_tag_commit = $latest.Commit
 }
+$unevaluated = @($ordered | Where-Object {
+        -not $evaluatedTags.Contains($_.Tag) -and
+        -not $evaluatedCommits.Contains($_.Commit)
+    })
+$next = $unevaluated | Select-Object -First 1
+if ($next) {
+    $output.latest_unevaluated_tag = $next.Tag
+    $output.latest_unevaluated_commit = $next.Commit
+}
+$output.skipped_evaluated_tags = @($ordered | Where-Object {
+        $evaluatedTags.Contains($_.Tag) -or $evaluatedCommits.Contains($_.Commit)
+    } | ForEach-Object { $_.Tag })
 
 $headLine = & git ls-remote $repo HEAD 2>$null
 if ($LASTEXITCODE -eq 0 -and $headLine -match '^([0-9a-f]{40})\s+HEAD$') {
     $output.head_commit = $Matches[1]
 }
 
-if ($latest -and $latest.Commit -ne $lock.commit) {
+if ($next) {
     $output.has_candidate = $true
-    $output.candidate_ref = $latest.Tag
-    $output.candidate_commit = $latest.Commit
+    $output.candidate_ref = $next.Tag
+    $output.candidate_commit = $next.Commit
+    $output.candidate_tag = $next.Tag
     $output.candidate_kind = 'tag'
-} elseif ($output.head_commit -and $output.head_commit -ne $lock.commit) {
+} elseif ($IncludeHead -and $output.head_commit -and
+    -not $evaluatedCommits.Contains($output.head_commit) -and
+    $output.head_commit -ne $lock.commit) {
     $output.has_candidate = $true
     $output.candidate_ref = $output.head_commit
     $output.candidate_commit = $output.head_commit

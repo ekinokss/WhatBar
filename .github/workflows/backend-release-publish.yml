@@ -1,0 +1,251 @@
+name: backend-release-publish
+
+# Gated publication of an exact candidate produced by
+# upstream-compatibility-evaluation. The verify/dry-run jobs are read-only.
+# Only the publish job receives contents/attestation write permission and the
+# protected `backend-release` environment. Publication is never automatic
+# unless the owner sets WHATBAR_BACKEND_AUTO_PUBLISH=true and approves the
+# environment gate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: Run ID of a successful upstream-compatibility-evaluation run
+        required: true
+        type: string
+      confirm:
+        description: Verify-only dry run or publish the exact candidate
+        required: true
+        type: choice
+        default: dry-run
+        options: [dry-run, publish]
+      channel:
+        description: Release channel
+        required: true
+        type: choice
+        default: prerelease
+        options: [stable, prerelease]
+  workflow_run:
+    workflows: [upstream-compatibility-evaluation]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: backend-release-publish
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       vars.WHATBAR_BACKEND_AUTO_PUBLISH == 'true')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      run_id: ${{ steps.context.outputs.run_id }}
+      channel: ${{ steps.context.outputs.channel }}
+      publish: ${{ steps.context.outputs.publish }}
+    steps:
+      - name: Resolve publication context
+        id: context
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MANUAL_RUN_ID: ${{ inputs.candidate_run_id }}
+          MANUAL_CONFIRM: ${{ inputs.confirm }}
+          MANUAL_CHANNEL: ${{ inputs.channel }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+          AUTO_CHANNEL: ${{ vars.WHATBAR_BACKEND_CHANNEL }}
+        run: |
+          if ($env:EVENT_NAME -eq 'workflow_run') {
+            $runId = $env:WORKFLOW_RUN_ID
+            $channel = if ($env:AUTO_CHANNEL) { $env:AUTO_CHANNEL } else { 'prerelease' }
+            $publish = 'true'
+          } else {
+            $runId = $env:MANUAL_RUN_ID
+            $channel = $env:MANUAL_CHANNEL
+            $publish = if ($env:MANUAL_CONFIRM -eq 'publish') { 'true' } else { 'false' }
+          }
+          if ($channel -notin @('stable', 'prerelease')) { throw "Invalid channel: $channel" }
+          "run_id=$runId" >> $env:GITHUB_OUTPUT
+          "channel=$channel" >> $env:GITHUB_OUTPUT
+          "publish=$publish" >> $env:GITHUB_OUTPUT
+
+      - name: Checkout verification tools
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Download candidate artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.context.outputs.run_id }}
+        run: |
+          New-Item -ItemType Directory -Force -Path candidate | Out-Null
+          gh run download $env:RUN_ID --repo ${{ github.repository }} --name backend-candidate --dir candidate
+          Get-ChildItem candidate -Recurse -File | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Verify exact candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem candidate -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
+          $channel = Get-ChildItem candidate -Filter 'WhatBar-Backend-*.channel.json' | Select-Object -First 1
+          $sums = Get-ChildItem candidate -Filter 'WhatBar-Backend-*.sha256.txt' | Select-Object -First 1
+          $license = Get-ChildItem candidate -Filter 'license-diff.json' | Select-Object -First 1
+          if (-not $zip -or -not $channel -or -not $sums -or -not $license) {
+            throw 'Candidate bundle is incomplete.'
+          }
+          python scripts/backend_channel.py validate $channel.FullName
+          python scripts/backend_channel.py verify-asset $zip.FullName $channel.FullName
+          $diff = Get-Content $license.FullName -Raw | ConvertFrom-Json
+          if ($diff.result -ne 'PASS') { throw 'Dependency license diff did not pass.' }
+          $record = Get-Content $channel.FullName -Raw | ConvertFrom-Json
+          $expected = (Get-Content $sums.FullName -Raw).Trim().Split(' ')[0]
+          $actual = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash
+          if ($expected -ne $actual) { throw 'Outer checksum does not match the candidate ZIP.' }
+          New-Item -ItemType Directory -Force -Path verified | Out-Null
+          Copy-Item $zip, $channel, $sums, $license -Destination verified
+          Copy-Item candidate/candidate-metadata.json -Destination verified
+          $record | ConvertTo-Json -Depth 10 | Set-Content verified/backend-channel.json -Encoding utf8
+
+      - name: Upload verified candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verified-backend-release
+          path: verified
+          if-no-files-found: error
+          retention-days: 7
+
+  dry-run:
+    needs: verify
+    if: needs.verify.outputs.publish != 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Download verified candidate
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: verified-backend-release
+          path: verified
+
+      - name: Print dry-run plan
+        shell: pwsh
+        run: |
+          $record = Get-Content verified/backend-channel.json -Raw | ConvertFrom-Json
+          $tag = $record.tag
+          $asset = $record.asset.name
+          $sha = $record.asset.sha256
+          Add-Content $env:GITHUB_STEP_SUMMARY '### Backend publication dry run'
+          Add-Content $env:GITHUB_STEP_SUMMARY "No tag or release was created."
+          Add-Content $env:GITHUB_STEP_SUMMARY "- Tag: ``$tag``"
+          Add-Content $env:GITHUB_STEP_SUMMARY "- Asset: ``$asset``"
+          Add-Content $env:GITHUB_STEP_SUMMARY "- SHA-256: ``$sha``"
+          Add-Content $env:GITHUB_STEP_SUMMARY "- Channel: ``$($record.channel)``"
+          Write-Host "DRY RUN: would create $tag with $asset ($sha)"
+
+  publish:
+    needs: verify
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: windows-latest
+    environment: backend-release
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      attestations: write
+    timeout-minutes: 30
+    steps:
+      - name: Checkout tag target
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download verified candidate
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: verified-backend-release
+          path: verified
+
+      - name: Promote channel record
+        shell: pwsh
+        env:
+          CHANNEL: ${{ needs.verify.outputs.channel }}
+        run: |
+          python scripts/backend_channel.py promote verified/backend-channel.json `
+            --channel $env:CHANNEL `
+            --output verified/backend-channel.json
+          python scripts/backend_channel.py validate verified/backend-channel.json
+          python scripts/backend_channel.py embed verified/backend-channel.json --output verified/channel-block.txt
+
+      - name: Refuse existing tag or release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $record = Get-Content verified/backend-channel.json -Raw | ConvertFrom-Json
+          $tag = $record.tag
+          $existingTag = git ls-remote --tags origin "refs/tags/$tag"
+          if ($existingTag) { throw "Tag already exists: $tag" }
+          $existingRelease = gh release view $tag --repo ${{ github.repository }} 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "Release already exists: $tag" }
+
+      - name: Attest exact ZIP
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: verified/WhatBar-Backend-*-m8a.zip
+
+      - name: Create release from exact artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $record = Get-Content verified/backend-channel.json -Raw | ConvertFrom-Json
+          $tag = $record.tag
+          $zip = Get-ChildItem verified -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
+          $channel = Get-Item verified/backend-channel.json
+          $sums = Get-ChildItem verified -Filter 'WhatBar-Backend-*.sha256.txt' | Select-Object -First 1
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          @"
+          # WhatBar Backend $($record.upstream_version)
+
+          Status: **published unsigned $($record.channel) backend release.**
+
+          - Upstream: ZapFast $($record.upstream_version)
+          - Compatibility revision: $($record.compatibility_revision)
+          - Tag: ``$tag``
+          - SHA-256: ``$($record.asset.sha256)``
+          - Runtime prerequisite: Microsoft .NET 10 Desktop Runtime 10.0.x (x64)
+          - Attestation: GitHub build provenance covers the exact ZIP.
+
+          Install the official .NET 10 Desktop Runtime, verify the ZIP against the
+          attached checksum, extract it, and run ``WhatBar-Backend-Setup.exe``.
+          Do not overwrite an existing compatible installation outside the
+          WhatBar installer, and do not disable SmartScreen or Smart App Control.
+
+          The exact notices, SBOM and MPL corresponding source are inside the ZIP.
+
+          "@
+          Get-Content verified/channel-block.txt -Raw | Add-Content $notes
+          $arguments = @(
+            'release', 'create', $tag,
+            '--repo', '${{ github.repository }}',
+            '--target', $record.source.whatbar_commit,
+            '--title', "WhatBar Backend $($record.upstream_version)",
+            '--notes-file', $notes,
+            $zip.FullName, $channel.FullName, $sums.FullName
+          )
+          if ($record.channel -eq 'prerelease') { $arguments += '--prerelease' }
+          & gh @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
+
+
+
