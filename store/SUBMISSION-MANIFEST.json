@@ -1,13 +1,14 @@
 {
-  "schema": 1,
+  "schema": 2,
   "product": "WhatBar",
-  "milestone": "M7F-C",
-  "status": "FINAL_UNSIGNED_STORE_PACKAGE_PREPARED",
+  "milestone": "M7F-G",
+  "status": "FINAL_UNSIGNED_STORE_PACKAGE_REPACKAGED_VERSION_1.0.1.0",
   "source": {
-    "accepted_main": "82e07121d3c641fc70953e272043c491f3561d97",
-    "store_preparation_branch": "m7f-c/branding-closeout",
-    "store_preparation_commit": null,
-    "note": "The Store identity was substituted only in the isolated build worktree; the tracked development manifest was restored."
+    "accepted_store_payload": "M7F-F",
+    "m7f_f_source_commit": "8bc199cab0b9c450ca4beb0036155bbed2b82c78",
+    "m7f_f_package_sha256": "CD68A8E9B0043EF854F67BAD02AA1FE198C88F92827786B6FE63A4BC8494CEEB",
+    "m7f_g_repackage": "metadata-only version change; no application recompilation",
+    "note": "The Store identity was applied only in isolated packaging layouts; the tracked development manifest remains unchanged."
   },
   "store_identity": {
     "identity_name": "ekinoks.WhatBar",
@@ -20,23 +21,43 @@
     "widbar_plugin_id": "com.ekin.whatbar"
   },
   "package": {
-    "file": "WhatBar-1.0.0.0-x64-store.msixupload",
-    "size": 44934561,
-    "sha256": "BFB0FA36B976DFA36C6736BBA51533AE3FE70624CAA08B9B9B28E9FF97C2B4C0",
-    "bundle_sha256": "401A5605DB1E23F1DE35372F6825ABA05F46D17B0DA6FCD4D2ADCE4E05509662",
-    "app_msix_sha256": "16CC6C7C173BCE8DF7222008FA707408C91A41EA40ADAC4704860132D1D79B16",
-    "version": "1.0.0.0",
+    "file": "WhatBar-1.0.1.0-x64-store.msixupload",
+    "size": 46931569,
+    "sha256": "187E1EF93B21D1AC3F0F089243D1AAF40E6E1E64AE8D880AA4F17D9AE6F87623",
+    "bundle_file": "WhatBar-1.0.1.0-x64.msixbundle",
+    "bundle_size": 47447424,
+    "bundle_sha256": "9E5E77EA25A2C7753383B38C14BFCBF074C2CE4A0DDE1748B0375BE8EA2C7E6A",
+    "bundle_version": "2026.1207.506.0",
+    "app_msix_file": "WhatBar-1.0.1.0-x64-net10.msix",
+    "app_msix_size": 47445636,
+    "app_msix_sha256": "11AAAA65CDAA4E41697C100EE322A1A064B54A4BE97611FA02EF0BA109416219",
+    "version": "1.0.1.0",
     "architecture": "x64",
     "signed": false,
-    "files_total": 288,
-    "bundle_files_total": 332,
-    "unpacked_bytes_total": 114070307,
-    "bundle_unpacked_bytes_total": 114507200,
+    "files_total": 323,
+    "license_file_count": 47,
+    "payload_equal_to_m7f_f": true,
+    "payload_entry_count": 323,
+    "payload_hash_mismatches": [],
+    "resources_pri_sha256": "40DD4F22EC68E3E16BB12640B8B4AEB3DC353E6E8EAE790097D7CAA5FE043B1D",
+    "plugin_json_sha256": "60CEFA1F92E35754C1FAF611EC89765A29E190DD46A9F4E08A74A6B5846A41A1",
+    "widget_exe_sha256": "B0D6EC75C9BD9FFE6C5CCE9FBFD839E0D57AD852F060DB563E2470DB8FA11497",
     "capabilities": ["runFullTrust"],
+    "dependencies": [
+      "Microsoft.WindowsAppRuntime.2 2.6.4.0",
+      "Microsoft.VCLibs.140.00.UWPDesktop 14.0.33728.0",
+      "Microsoft.VCLibs.140.00 14.0.33519.0"
+    ],
     "trimmed": true,
     "licenses_included": true,
-    "license_file_count": 45,
     "in_app_notices_action": true
+  },
+  "supersedes": {
+    "m7f_c_package": "WhatBar-1.0.0.0-x64-store.msixupload",
+    "m7f_c_sha256": "BFB0FA36B976DFA36C6736BBA51533AE3FE70624CAA08B9B9B28E9FF97C2B4C0",
+    "m7f_f_package": "WhatBar-1.0.0.0-x64-net10.msix",
+    "m7f_f_sha256": "CD68A8E9B0043EF854F67BAD02AA1FE198C88F92827786B6FE63A4BC8494CEEB",
+    "reason": "Partner Center requires a new package version for changed contents under the same identity."
   },
   "listing": {
     "title": "WhatBar",
@@ -60,11 +81,11 @@
     "checksums": "assets/SHA256SUMS.txt"
   },
   "blockers": [
-    "Microsoft end-user-terms and indemnity gap requires owner/legal resolution.",
-    "Trademark/legal review of the replacement mark and descriptive names is outstanding.",
-    "Age-rating questionnaire and certification are not complete.",
+    "Owner acceptance in principle of the Microsoft indemnity exposure is recorded; the Store distribution terms still require explicit owner adoption.",
+    "Trademark/legal review of the replacement mark and descriptive names remains an owner action.",
+    "Age-rating questionnaire and Store certification are not complete.",
     "Store submission has not been made.",
     "WidBar Showcase catalog PR must wait until the Store listing is public.",
-    "Backend public release requires separate owner approval."
+    "Backend public release requires separate owner approval; a draft release is prepared only."
   ]
 }

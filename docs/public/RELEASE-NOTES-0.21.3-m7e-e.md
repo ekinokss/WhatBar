@@ -1,6 +1,12 @@
-# WhatBar backend 0.21.3 — release notes
+# WhatBar backend 0.21.3 - release notes (historical M7E-E candidate)
 
-Status: **unpublished unsigned release candidate.** Not a public release.
+> **Historical candidate.** The current backend release candidate is the
+> framework-dependent M7F-F ZIP documented in
+> [`RELEASE-NOTES-0.21.3.md`](RELEASE-NOTES-0.21.3.md). This M7E-E
+> self-contained candidate is not the current download.
+
+Status: **historical unpublished unsigned release candidate.** Not a public
+release.
 
 ## Recommended download
 

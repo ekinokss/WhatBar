@@ -12,7 +12,8 @@ legal steps.
       `ekinoks`.
 - [x] Package family name verified: `ekinoks.WhatBar_02zscfqw94596`.
 - [x] Store ID: `9NFQV9LL7GX1`.
-- [x] Final unsigned x64 `.msixupload` built with version `1.0.0.0`.
+- [x] Final unsigned x64 `.msixupload` built with version `1.0.1.0` for the
+      Store version-collision correction.
 - [x] Replacement original WhatBar W identity across the package, Store tile
       and Showcase icon.
 - [x] MIT license, third-party notices, exact dependency texts and a local
@@ -27,13 +28,16 @@ legal steps.
 
 ## Final package
 
-- File: `WhatBar-1.0.0.0-x64-store.msixupload`
-- Size: 44,934,561 bytes
-- SHA-256: `BFB0FA36B976DFA36C6736BBA51533AE3FE70624CAA08B9B9B28E9FF97C2B4C0`
+- File: `WhatBar-1.0.1.0-x64-store.msixupload`
+- Size: 46,931,569 bytes
+- SHA-256: `187E1EF93B21D1AC3F0F089243D1AAF40E6E1E64AE8D880AA4F17D9AE6F87623`
+- Bundle SHA-256: `9E5E77EA25A2C7753383B38C14BFCBF074C2CE4A0DDE1748B0375BE8EA2C7E6A`
+- Inner x64 MSIX SHA-256: `11AAAA65CDAA4E41697C100EE322A1A064B54A4BE97611FA02EF0BA109416219`
 - Archived at
-  `D:\Backups\WhatBar\m7f-c-branding-2026-12-07\WhatBar-1.0.0.0-x64-store.msixupload`
-  and
-  `Dev-Backups/WhatBar/releases/m7f-c-branding-1.0.0.0-2026-12-07/WhatBar-1.0.0.0-x64-store.msixupload`
+  `D:\Backups\WhatBar\m7f-g-store-1.0.1.0-2026-12-07\WhatBar-1.0.1.0-x64-store.msixupload`
+  and the matching `Dev-Backups/WhatBar/releases/m7f-g-store-1.0.1.0-2026-12-07/`
+  folder.
+- This package supersedes the uploaded `1.0.0.0` package for Partner Center.
 - Do not sign it with the development certificate.
 
 ## Remaining owner actions
@@ -48,7 +52,7 @@ legal steps.
 
 2. **Upload the package.**
    - Open the Partner Center submission for Store ID `9NFQV9LL7GX1`.
-   - Upload `WhatBar-1.0.0.0-x64-store.msixupload`.
+   - Upload `WhatBar-1.0.1.0-x64-store.msixupload`.
    - Resolve identity/dependency validation errors; do not invent values.
 
 3. **Complete the listing.**
@@ -76,15 +80,20 @@ legal steps.
      public Store listing.
 
 6. **Backend release (separate approval).**
-   - Review `BACKEND-GITHUB-RELEASE.md`.
+   - Review `M7F-G-BACKEND-RELEASE.md` and
+     `docs/public/RELEASE-NOTES-0.21.3.md`.
    - Proposed title `WhatBar Backend 0.21.3`, tag `backend-v0.21.3`.
-   - Recommended ordinary-user download:
-     `WhatBar-Backend-0.21.3-m7e-e-rc.zip`.
-   - Verify the exact M7E-E assets and hashes.
+   - Primary ordinary-user download:
+     `WhatBar-Backend-0.21.3-m7f-f.zip`
+     SHA-256 `8C26CCCD3A955B78346ED81F700353684FA88884B88D9CEE44D050BDF306411D`.
+   - Install the official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) first;
+     the setup/CLI are framework-dependent and the ZIP does not redistribute
+     the runtime.
    - Keep the backend and utilities unsigned and clearly disclosed.
    - Checksums are the primary guidance; no attestation exists for the archived
-     assets, and an attestation applies only to an exact attested hash.
-   - Approve public distribution separately before creating a GitHub Release.
+     asset, and do not claim that one does.
+   - The GitHub Release is prepared as a draft only. Approve public distribution
+     separately before publishing it.
 
 ## Recommended Partner Center settings
 
@@ -98,10 +107,13 @@ legal steps.
 
 ## Remaining blockers
 
-- Legal review of the replacement mark, descriptive names and Microsoft terms
-  is outstanding.
+- The owner has accepted the Microsoft publisher indemnity exposure in
+  principle; explicit adoption of the finalized Store terms in PR #8 is still
+  required.
+- Legal review of the replacement mark and descriptive names is outstanding.
 - Certification and Store publication have not happened.
-- Backend public release requires separate owner approval.
+- Backend public release requires separate owner approval; the draft release is
+  prepared only.
 - WidBar catalog submission must wait until the Store listing is public.
 
 Do not claim certification or public availability until Microsoft issues the

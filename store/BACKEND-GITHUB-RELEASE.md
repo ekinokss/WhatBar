@@ -1,7 +1,14 @@
-# GitHub backend release assets
+# GitHub backend release assets (historical M7E-E)
 
-Status: unpublished release candidate prepared. Not published. The owner must
-approve public binary distribution separately.
+> **Historical record.** The current backend release candidate is
+> `WhatBar-Backend-0.21.3-m7f-f.zip` with SHA-256
+> `8C26CCCD3A955B78346ED81F700353684FA88884B88D9CEE44D050BDF306411D`.
+> See [`M7F-G-BACKEND-RELEASE.md`](M7F-G-BACKEND-RELEASE.md) and
+> [`docs/public/RELEASE-NOTES-0.21.3.md`](../docs/public/RELEASE-NOTES-0.21.3.md).
+> The M7E-E assets below are superseded and are not the current download.
+
+Status: historical unpublished release candidate record. Not published. The
+owner must approve public binary distribution separately.
 
 ## Proposed GitHub Release
 

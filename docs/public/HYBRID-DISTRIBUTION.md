@@ -28,6 +28,11 @@ not install, register, update or uninstall the Store widget. Either component
 can be installed, updated or removed without changing the other, except that
 the widget shows missing-backend guidance when the backend is absent.
 
+The backend setup and CLI are framework-dependent .NET 10 applications. The
+official **Microsoft .NET 10 Desktop Runtime 10.0.x (x64)** must be installed
+separately before running them. The runtime is not included in the backend ZIP
+and is not distributed by WhatBar.
+
 ## Runtime flow
 
 ```text
@@ -43,12 +48,16 @@ Microsoft Store MSIX (WhatBar)
         |  authenticated local named pipe (WHATBAR/1 + token)
         v
 GitHub Releases (compatible ZapFast)
-  WhatBar-Backend-Setup.exe
-  ZapFast-<version>-whatbar-compat.zip
-    zapfast.exe
-    whatbar-payload.json
-    whatbar-build.json
+  WhatBar-Backend-0.21.3-m7f-f.zip
+    WhatBar-Backend-Setup.exe
+    WhatBar-Installer.exe
+    ZapFast-0.21.3-whatbar-compat\
+      zapfast.exe
+      whatbar-payload.json
+      whatbar-build.json
     SHA256SUMS.txt
+    licenses\
+    corresponding-source\
         |
         v
 %LOCALAPPDATA%\Programs\WhatBar\ZapFast\
@@ -98,6 +107,11 @@ The live widget always uses the authenticated ZapFast source. The old
 environment-variable mock override is removed from the production widget.
 
 ## Backend setup utility
+
+The primary download is `WhatBar-Backend-0.21.3-m7f-f.zip`; it carries the setup
+utility, CLI, exact payload, notices, SBOM and corresponding source together.
+Install the official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) before
+running the setup or CLI. The ZIP does not include the runtime.
 
 `WhatBar-Backend-Setup.exe` is a thin WinForms front end over the qualified
 installer engine. It exposes a backend-only operation:

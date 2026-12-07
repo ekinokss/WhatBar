@@ -3,6 +3,19 @@
 Status: release design. The compatible ZapFast backend is unsigned and is not
 published yet.
 
+## Runtime prerequisite
+
+The setup and CLI are framework-dependent .NET 10 applications. Install the
+official **Microsoft .NET 10 Desktop Runtime 10.0.x (x64)** first:
+
+<https://dotnet.microsoft.com/download/dotnet/10.0>
+
+The runtime is not included in the backend ZIP and is not distributed by
+WhatBar. If it is missing, the apphost shows the standard "You must install
+.NET" message and the Microsoft download link. Framework-dependent deployment
+does not eliminate Microsoft's terms for the apphost or any other Microsoft
+component.
+
 Offline qualification: backend-only install, update, uninstall, running-client
 refusal and packaged discovery were exercised in `DevTest-Win11` with the
 accepted ZapFast 0.21.3 binary. Nothing was published. See
@@ -16,32 +29,32 @@ setup utility was exercised at 125% scale through the actual GUI.
 
 ## What is distributed
 
-Each backend release contains:
+The primary ordinary-user download is the complete backend ZIP:
 
 ```text
-ZapFast-<version>-whatbar-compat.zip
-  zapfast.exe
-  whatbar-payload.json          schema 2
-  whatbar-build.json            source, patch series, toolchain, binary hash
+WhatBar-Backend-0.21.3-m7f-f.zip
+  WhatBar-Backend-Setup.exe     unsigned framework-dependent setup utility
+  WhatBar-Installer.exe         unsigned framework-dependent CLI
+  ZapFast-0.21.3-whatbar-compat/
+    zapfast.exe
+    whatbar-payload.json        schema 2
+    whatbar-build.json          source, patch series, toolchain, binary hash
   SHA256SUMS.txt
   THIRD-PARTY-NOTICES.md
-  LICENSE
-  README.md
-
-WhatBar-Backend-Setup.exe       unsigned setup utility
-SBOM/
-  zapfast-<version>-windows-x64.cdx.json
-corresponding-source/
-  upstream.lock
-  patch-set.json
-  patches/
-  Cargo.lock
-  reconstruct.ps1
-  MPL crates and MANIFEST.json
+  licenses/
+  SBOM/
+  corresponding-source/
+  docs/
 ```
 
-The release does not contain the WhatBar Store package and does not modify the
-Store widget.
+The ZIP carries the exact ZapFast 0.21.3 payload, notices, SBOM and
+corresponding-source material. It does not contain the WhatBar Store package,
+the .NET runtime, or any Microsoft runtime binaries. The release does not
+modify the Store widget.
+
+Advanced users may also find the setup/CLI as individual GitHub Release assets,
+but the full ZIP is the recommended download because it keeps the adjacent
+payload folder and notices together.
 
 ## Build provenance
 
@@ -51,8 +64,8 @@ Store widget.
 - Generate the schema-2 payload manifest and build provenance from the exact
   binary.
 - Generate the CycloneDX SBOM and checksums.
-- Publish an immutable GitHub Release with an artifact attestation.
-- Keep the corresponding-source kit attached to the release.
+- Keep the corresponding-source kit inside the release ZIP.
+- Do not claim an attestation unless one covers the exact released hash.
 
 Useful references:
 
@@ -62,70 +75,28 @@ Useful references:
 
 ## Verification
 
-Users should verify the downloaded ZIP and the setup utility before running
-them:
+Users should verify the downloaded ZIP before running anything:
 
 ```powershell
-Get-FileHash .\ZapFast-<version>-whatbar-compat.zip -Algorithm SHA256
-Get-FileHash .\WhatBar-Backend-Setup.exe -Algorithm SHA256
+Get-FileHash .\WhatBar-Backend-0.21.3-m7f-f.zip -Algorithm SHA256
 ```
 
-Compare with the release's `SHA256SUMS.txt` and the checksum in the release
-notes. If, and only if, the release publishes a GitHub attestation for that
-exact artifact hash, verify it against the repository:
-
-```powershell
-gh attestation verify .\ZapFast-<version>-whatbar-compat.zip -R ekinokss/WhatBar
-```
-
-Attestations prove that GitHub Actions produced the artifact from the recorded
-workflow and source. They cover only the exact subject digest recorded in the
-attestation; a rebuilt installer or reassembled ZIP is a different artifact and
-is not covered. They are **not** Authenticode and do not create a Windows
+Compare with the release record and the ZIP's internal `SHA256SUMS.txt`. The
+current release candidate has no GitHub artifact attestation. Do not claim that
+one exists. A checksum is not Authenticode and does not create a Windows
 publisher identity.
 
-## GitHub artifact attestation preparation
+## Artifact attestation
 
-A manual-only workflow is prepared at
-`.github/workflows/backend-release-attest.yml`. It builds and attests the
-source-built setup/CLI and uploads them as a short-retention repository Actions
-artifact for owner assembly. On a public repository, Actions artifacts are
-publicly downloadable. The workflow requires explicit publication approval and
-must not be dispatched before that approval. It does not create a release or
-rebuild ZapFast.
+**No attestation has been issued for the M7F-F backend ZIP or its setup/CLI.**
+Do not describe those exact files as attested. A checksum in the release record
+or inside the ZIP is not an attestation.
 
-No attestation has been issued for the archived M7E-E candidate. Do not describe
-its exact files as attested until a workflow run produces attestations for those
-exact hashes.
-
-Before publishing, a release workflow must run on the exact frozen source
-commit and declare `id-token: write` and `attestations: write`. Build the setup
-utility, CLI and full release ZIP from that commit, then attest the exact
-subjects:
-
-```yaml
-- name: Attest release candidate
-  uses: actions/attest-build-provenance@v2
-  with:
-    subject-path: |
-      release/WhatBar-Backend-Setup.exe
-      release/WhatBar-Installer.exe
-      release/WhatBar-Backend-<version>-rc.zip
-```
-
-The full ZIP must carry the exact ZapFast payload, manifests, SBOMs, notices
-and corresponding-source kit. The ZapFast binary is the accepted qualified
-artifact; its provenance is the pinned source/patch manifest and binary hash,
-not a new Rust build.
-
-After publication, verify each subject:
-
-```powershell
-gh attestation verify .\WhatBar-Backend-Setup.exe -R ekinokss/WhatBar
-gh attestation verify .\WhatBar-Backend-<version>-rc.zip -R ekinokss/WhatBar
-```
-
-An attestation is provenance, not Authenticode or a Windows publisher identity.
+A future attestation would have to run on the exact frozen source commit and
+cover the exact released hashes. It would not be Authenticode or a Windows
+publisher identity. The manual workflow at
+`.github/workflows/backend-release-attest.yml` is not approval to dispatch it;
+publication and attestation remain separate owner decisions.
 
 ## Unsigned status
 
@@ -142,17 +113,20 @@ build from source or wait for a future distribution decision.
 
 ## Installation
 
-1. Download the release ZIP and the setup utility from the same GitHub Release.
-2. Verify the SHA-256 values.
-3. Extract the ZIP.
-4. Run `WhatBar-Backend-Setup.exe`.
-5. Review the read-only plan.
-6. Close ZapFast if it is running.
-7. If an existing WhatsApp profile is detected, provide the verified recovery
+1. Install the official **Microsoft .NET 10 Desktop Runtime 10.0.x (x64)**:
+   <https://dotnet.microsoft.com/download/dotnet/10.0>.
+2. Download `WhatBar-Backend-0.21.3-m7f-f.zip` from the GitHub Release.
+3. Verify the ZIP SHA-256 against the release record.
+4. Extract the ZIP.
+5. Run `WhatBar-Backend-Setup.exe` from the extracted folder. It auto-detects
+   the adjacent `ZapFast-0.21.3-whatbar-compat` folder.
+6. Review the read-only plan.
+7. Close ZapFast if it is running.
+8. If an existing WhatsApp profile is detected, provide the verified recovery
    plan required by the installer.
-8. Choose **Install** or **Update** only after reviewing the plan.
-9. Start ZapFast with the WhatBar bridge when ready. The installer never starts
-   it.
+9. Choose **Install** or **Update** only after reviewing the plan.
+10. Start ZapFast with the WhatBar bridge when ready. The installer never starts
+    it.
 
 The setup utility writes the backend under
 `%LOCALAPPDATA%\Programs\WhatBar\ZapFast` and can create the WhatBar-owned

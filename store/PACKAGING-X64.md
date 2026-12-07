@@ -1,7 +1,13 @@
 # x64 Store package build record
 
-Status: **completed**. The final unsigned `.msixupload` uses the assigned Store
-identity and package version `1.0.0.0`.
+> **Historical M7F-C record.** The accepted M7F-F net10 payload was repackaged
+> as Store version `1.0.1.0` in M7F-G. The current submission package is
+> `WhatBar-1.0.1.0-x64-store.msixupload`; see
+> [`M7F-G-STORE-1.0.1.0.md`](M7F-G-STORE-1.0.1.0.md). This file remains the
+> M7F-C build record for the original `1.0.0.0` package.
+
+Status: **historical M7F-C record**. The M7F-C unsigned `.msixupload` used the
+assigned Store identity and package version `1.0.0.0`.
 
 ## Identity used for the Store build
 

@@ -1,53 +1,53 @@
 # Final redistribution checklist
 
-Status: review record for the exact M7F-C Store package and M7E-E backend
-candidate. This is not legal advice and does not claim clearance.
+Status: review record for the exact M7F-G Store package (1.0.1.0) and M7F-F
+backend release ZIP. This is not legal advice and does not claim clearance.
 
 ## Exact artifacts reviewed
 
-- Store package: `WhatBar-1.0.0.0-x64-store.msixupload`
-  - SHA-256 `BFB0FA36B976DFA36C6736BBA51533AE3FE70624CAA08B9B9B28E9FF97C2B4C0`
-- Backend release candidate:
-  `WhatBar-Backend-0.21.3-m7e-e-rc.zip`
-  - SHA-256 `17D9CBA745A8805045378B327CDCB5B3FD6EA2A0219F66601A66CF3B6B954035`
+- Store package: `WhatBar-1.0.1.0-x64-store.msixupload`
+  - SHA-256 `187E1EF93B21D1AC3F0F089243D1AAF40E6E1E64AE8D880AA4F17D9AE6F87623`
+  - Application payload is byte-identical to the accepted M7F-F 1.0.0.0
+    package; only the package version changed.
+- Backend release: `WhatBar-Backend-0.21.3-m7f-f.zip`
+  - SHA-256 `8C26CCCD3A955B78346ED81F700353684FA88884B88D9CEE44D050BDF306411D`
 
 ## Store package contents
 
 Verified from the exact `.msixupload`:
 
-- [x] 288 files in the x64 application package; 114,070,307 bytes unpacked.
-      The bundle totals 332 files and 114,507,200 bytes across the application
-      and four scale resource packages.
+- [x] 323 files in the x64 application package; the bundle contains one x64
+      application MSIX.
 - [x] Contains WinUI, WebView2, .NET runtime, Windows App Runtime bootstrap and
       the WhatBar widget executable.
 - [x] Only `runFullTrust`; Windows App Runtime 2.6.4 and VCLibs dependencies.
 - [x] No ONNX, DirectML, Windows ML or Tensors payload.
 - [x] `Licenses/LICENSE.txt`, `Licenses/THIRD-PARTY-NOTICES.md` and
       `Licenses/notices.html` are inside the MSIX.
-- [x] 45 license, notice, SBOM and reference files are under `Licenses/`,
-      including MPL-2.0, the Microsoft Windows App SDK/WebView2/.NET texts, the
-      WhatBar/ZapFast/WidBar texts and both release SBOMs.
+- [x] 47 license, notice, SBOM and reference files are under `Licenses/`,
+      including MPL-2.0, the Microsoft Windows App SDK/WebView2/.NET/Windows SDK
+      texts, the WhatBar/ZapFast/WidBar texts and both release SBOMs.
 - [x] The standalone window has a **Licenses** action that opens the bundled
       notices page; the action was exercised in the disposable guest.
 - [x] Repository `THIRD-PARTY-NOTICES.md` and `licenses/` contain the Microsoft
       Windows App SDK, WebView2, .NET runtime and related notices, plus the
       WhatBar/ZapFast/WidBar license texts.
-- [x] The WhatBar MSIX SBOM identifies the 21-component package graph.
-- [x] The build emits non-fatal PRI249 warnings for license filenames that look
-      like MRT qualifiers. The actual files are packaged and readable; this is
-      not a certification result.
+- [x] The WhatBar MSIX SBOM identifies the corrected 25-component package graph.
+- [x] The M7F-F build emits non-fatal PRI249 warnings for license filenames that
+      look like MRT qualifiers. The actual files are packaged and readable; this
+      is not a certification result.
 
 The package does not contain ZapFast or MPL-linked Rust code. MPL corresponding
 source therefore applies to the separate backend, not the Store MSIX.
 
 ## Backend release contents
 
-Verified from the exact 103-file release ZIP:
+Verified from the exact 95-file release ZIP:
 
-- [x] 39 files under `licenses/`, including Microsoft Windows App SDK, WebView2,
-      .NET runtime, Rust dependency, font and icon texts.
+- [x] The backend-specific OSS/Rust/font/icon license set is present, including
+      the .NET apphost MIT text and the runtime prerequisite notice.
 - [x] `THIRD-PARTY-NOTICES.md` present.
-- [x] Three SBOM files: WhatBar, ZapFast and MPL component inventory.
+- [x] Three SBOM files: WhatBar backend, ZapFast and MPL component inventory.
 - [x] `corresponding-source/MPL/` contains 12 MPL `.crate` archives plus
       `MANIFEST.json`.
 - [x] `corresponding-source/ZapFast/` contains the upstream lock, patch set,
@@ -55,10 +55,11 @@ Verified from the exact 103-file release ZIP:
 - [x] `corresponding-source/WhatBar/` contains the exact source reference and
       `git ls-tree -r` manifest.
 - [x] Exact ZapFast payload and schema-2 build provenance.
-- [x] Setup/CLI are unsigned and the release notes disclose that.
+- [x] Setup/CLI are framework-dependent, unsigned, and the release notes
+      disclose that. The official .NET 10 Desktop Runtime x64 is a separately
+      installed prerequisite and is not in the ZIP.
 - [x] No public attestation is claimed for these exact files. Checksums are the
-      primary guidance; refer to an attestation only if one covers the exact
-      hash.
+      primary guidance; do not claim an attestation exists.
 
 ## Microsoft runtime terms
 

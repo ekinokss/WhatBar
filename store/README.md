@@ -18,33 +18,33 @@ Status: **final unsigned Store package prepared; not submitted.**
 
 ## Final package
 
-- File: `WhatBar-1.0.0.0-x64-store.msixupload`
-- Size: 44,934,561 bytes
-- SHA-256: `BFB0FA36B976DFA36C6736BBA51533AE3FE70624CAA08B9B9B28E9FF97C2B4C0`
+- File: `WhatBar-1.0.1.0-x64-store.msixupload`
+- Size: 46,931,569 bytes
+- SHA-256: `187E1EF93B21D1AC3F0F089243D1AAF40E6E1E64AE8D880AA4F17D9AE6F87623`
 - Bundle SHA-256:
-  `401A5605DB1E23F1DE35372F6825ABA05F46D17B0DA6FCD4D2ADCE4E05509662`
+  `9E5E77EA25A2C7753383B38C14BFCBF074C2CE4A0DDE1748B0375BE8EA2C7E6A`
 - Inner x64 application MSIX SHA-256:
-  `16CC6C7C173BCE8DF7222008FA707408C91A41EA40ADAC4704860132D1D79B16`
+  `11AAAA65CDAA4E41697C100EE322A1A064B54A4BE97611FA02EF0BA109416219`
 - Archived at
-  `Dev-Backups/WhatBar/releases/m7f-c-branding-1.0.0.0-2026-12-07/` and
-  `D:\Backups\WhatBar\m7f-c-branding-2026-12-07\`.
-- Version: `1.0.0.0`
+  `D:\Backups\WhatBar\m7f-g-store-1.0.1.0-2026-12-07\` and the matching
+  `Dev-Backups/WhatBar/releases/m7f-g-store-1.0.1.0-2026-12-07/` folder.
+- Version: `1.0.1.0`
 - Architecture: x64
 - Signature: unsigned; no development certificate applied
-- 288 files in the x64 application package, 114,070,307 bytes unpacked; the
-  bundle totals 332 files and 114,507,200 bytes across the application and four
-  scale resource packages
+- 323 files in the x64 application package; 47 license/notice/SBOM files
 - No ONNX, DirectML, Windows ML or Tensors payload
 - Only `runFullTrust` is declared
 - Dependencies: Windows App Runtime 2.6.4, VCLibs UWPDesktop 14.0.33728.0,
   VCLibs 14.0.33519.0
-- 45 license, notice, SBOM and reference files under `Licenses/`, including the
-  local `notices.html` opened by the standalone **Licenses** action
+- The application payload is byte-identical to the accepted M7F-F net10
+  package; only the package version changed for the Store version collision.
 
-Source: M7F-C branch `m7f-c/branding-closeout`, based on main
-`82e07121d3c641fc70953e272043c491f3561d97`. The Store identity was applied only
-to the disposable build worktree; the tracked development manifest was restored
-byte-for-byte and the registered production package was not modified.
+Source: M7F-F source commit
+`8bc199cab0b9c450ca4beb0036155bbed2b82c78`, repackaged as `1.0.1.0` by
+M7F-G. The Store identity was applied only to isolated packaging layouts; the
+tracked development manifest remains unchanged and the registered production
+package was not modified. See
+[`M7F-G-STORE-1.0.1.0.md`](M7F-G-STORE-1.0.1.0.md).
 
 ## Contents
 
@@ -56,9 +56,11 @@ byte-for-byte and the registered production package was not modified.
 | `GITHUB-PAGES.md` | Live GitHub Pages URL and verification record. |
 | `CERTIFICATION-NOTES.md` | Notes for certification and account-free demo steps. |
 | `RUNFULLTRUST.md` | Restricted-capability justification. |
-| `PACKAGING-X64.md` | Final package build record and verification. |
+| `PACKAGING-X64.md` | Historical M7F-C package build record. |
+| `M7F-G-STORE-1.0.1.0.md` | Current 1.0.1.0 metadata repackage and payload verification. |
 | `PARTNER-CENTER-IDENTITY.md` | Assigned identity, PFN and development identity. |
-| `BACKEND-GITHUB-RELEASE.md` | Exact unpublished backend release assets and guarded attestation plan. |
+| `M7F-G-BACKEND-RELEASE.md` | Exact draft backend release, tag target and checksums. |
+| `BACKEND-GITHUB-RELEASE.md` | Historical M7E-E backend asset record. |
 | `REDISTRIBUTION-CHECKLIST.md` | Final notices, Microsoft runtime, MPL and SBOM checklist. |
 | `ICON-REVIEW.md` | Replacement identity review; no legal clearance. |
 | `SUBMISSION-MANIFEST.json` | Machine-readable identity, package and blocker manifest. |
@@ -82,16 +84,18 @@ byte-for-byte and the registered production package was not modified.
 - Privacy policy source, HTML and a live verified HTTPS URL.
 - Certification notes, demo path and `runFullTrust` justification.
 - Owner handover, exact package hash and source provenance.
-- Unpublished backend release assets and a guarded attestation workflow; no
-  attestation has been issued for the archived candidate.
+- Exact M7F-F backend release ZIP and draft release preparation; no attestation
+  has been issued for the candidate.
 
 ## Remaining owner actions
 
-- Resolve the Microsoft end-user-terms/indemnity gap identified in
-  `REDISTRIBUTION-CHECKLIST.md`, or obtain legal advice.
+- Adopt the finalized proposed Store distribution terms in draft PR #8. The
+  owner accepted the Microsoft publisher indemnity exposure in principle; this
+  record does not adopt the terms on the owner's behalf.
 - Complete the age-rating questionnaire and legal/trademark review.
-- Upload the `.msixupload`, complete the listing and submit for certification.
-- Approve any public backend release separately.
+- Upload `WhatBar-1.0.1.0-x64-store.msixupload`, complete the listing and submit
+  for certification.
+- Review and publish the draft backend release separately.
 - Update the WidBar Showcase entry only after the Store listing is public.
 
 Do not claim Store certification or public availability until Microsoft issues

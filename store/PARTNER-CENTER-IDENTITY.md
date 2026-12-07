@@ -20,6 +20,10 @@ values. The development identity remains unchanged in Git and on the host.
 The PFN was independently derived from the identity name and publisher and
 matches the assigned value exactly.
 
+The current submission package is version `1.0.1.0` (M7F-G). The earlier
+`1.0.0.0` package was uploaded as M7F-C and must not be reused under the same
+identity with different contents.
+
 ## Package SID and seller details
 
 The Package SID is not written into the manifest and is not needed for the

@@ -6,6 +6,12 @@ Status: **Store package and backend release ZIP built and qualified; not
 published, not submitted, not signed for release.** No live account, no paid
 signing and no WidBar catalog PR.
 
+> **Submission note (M7F-G):** the M7F-F Store payload was repackaged as
+> version `1.0.1.0` after Partner Center rejected reusing `1.0.0.0` with
+> different contents. The M7F-F binary hashes below remain the accepted payload
+> record. See [`M7F-G-STORE-1.0.1.0.md`](M7F-G-STORE-1.0.1.0.md) for the
+> current submission package.
+
 Accepted baseline: `d409090dc6391d5a32fc728440e11ed0d6b58fd2`
 
 M7F-E local commit `55a1f4b` remains preserved on `m7f-e/distribution-blockers`.
