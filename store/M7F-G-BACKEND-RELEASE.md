@@ -42,13 +42,13 @@ prerequisite and is not in the ZIP.
 | Attestation | None; do not claim one exists |
 | Primary asset | `WhatBar-Backend-0.21.3-m7f-f.zip` |
 | Supporting assets | `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.md`, `RC-MANIFEST.json` |
-| Draft URL | `https://github.com/ekinokss/WhatBar/releases/tag/untagged-5690f23758d402573ae7` |
 
 The draft release body is
 [`docs/public/RELEASE-NOTES-0.21.3.md`](../docs/public/RELEASE-NOTES-0.21.3.md).
 
-The draft release was created on 2026-12-07 and remains unpublished. Uploaded
-asset digests:
+The draft release was created on 2026-12-07 and remains unpublished. Draft URLs
+are ephemeral; use `gh release view backend-v0.21.3 --repo ekinokss/WhatBar` to
+get the current one. Uploaded asset digests:
 
 | Asset | Size | SHA-256 |
 | --- | ---: | --- |
