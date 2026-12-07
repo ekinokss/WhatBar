@@ -2,9 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- WidBar.SDK 2.3.0 targets net8.0; the installed .NET SDK can build it
-         without requiring the newer SDK the upstream template uses. -->
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <!-- WidBar.SDK 2.3.0 targets net8.0; .NET 10 can consume the net8
+         assembly while the widget targets the supported .NET 10 runtime. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
