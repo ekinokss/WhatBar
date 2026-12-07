@@ -28,8 +28,25 @@ public static class BackendUpdateService
         string ReleaseUrl,
         IReadOnlyList<string> SupportedWidgetVersions);
 
+    public const string OfficialRepositoryBase = "https://github.com/ekinokss/WhatBar";
+
+    public static string NormalizeRepositoryBase(string value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps
+                && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
+        {
+            throw new ArgumentException(
+                "The release base must be HTTPS, or HTTP on a loopback address for qualification.");
+        }
+        return uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+    }
+
     public static async Task<Release> GetReleaseAsync(
-        string tag, Version? installedWidgetVersion, CancellationToken cancellationToken)
+        string tag,
+        Version? installedWidgetVersion,
+        string repositoryBase,
+        CancellationToken cancellationToken)
     {
         if (tag.Length is 0 or > 100 || tag.Any(character =>
                 !(char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_')))
@@ -37,7 +54,7 @@ public static class BackendUpdateService
             throw new ArgumentException("Release tag contains unsupported characters.");
         }
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        var url = $"https://github.com/{Repository}/releases/download/{tag}/backend-channel.json";
+        var url = $"{repositoryBase}/releases/download/{tag}/backend-channel.json";
         var text = await client.GetStringAsync(url, cancellationToken);
         using var document = JsonDocument.Parse(text);
         var root = document.RootElement;
@@ -86,6 +103,7 @@ public static class BackendUpdateService
 
     public static async Task<string> DownloadAsync(
         Release release,
+        string repositoryBase,
         string destinationDirectory,
         IProgress<double>? progress,
         CancellationToken cancellationToken)
@@ -93,7 +111,7 @@ public static class BackendUpdateService
         Directory.CreateDirectory(destinationDirectory);
         var destination = Path.Combine(destinationDirectory, release.AssetName);
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        var url = $"https://github.com/{Repository}/releases/download/{release.Tag}/{release.AssetName}";
+        var url = $"{repositoryBase}/releases/download/{release.Tag}/{release.AssetName}";
         await using (var source = await client.GetStreamAsync(url, cancellationToken))
         await using (var target = File.Create(destination))
         {

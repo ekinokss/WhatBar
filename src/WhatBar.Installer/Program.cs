@@ -144,6 +144,9 @@ static void PrintHelp()
           --tag TAG                    Approved WhatBar backend release tag for update
           --backup-dir PATH            Folder containing archive.db and
                                        credential-key.bin for an existing profile
+          --release-base-url URL       Release host; defaults to the official
+                                       WhatBar repository. Loopback HTTP is
+                                       allowed only for qualification.
           --yes                        Skip the interactive update confirmation
           --apply                      Execute the plan; without it only prints
           --help                       This help
@@ -166,9 +169,10 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
     try
     {
         var state = new InstallationDetector(environment).Detect();
+        var repositoryBase = BackendUpdateService.NormalizeRepositoryBase(options.ReleaseBaseUrl);
         Console.WriteLine($"Checking approved WhatBar release {options.UpdateTag}...");
         var release = await BackendUpdateService.GetReleaseAsync(
-            options.UpdateTag, state.WhatBar.Version, CancellationToken.None);
+            options.UpdateTag, state.WhatBar.Version, repositoryBase, CancellationToken.None);
         Console.WriteLine($"Available: ZapFast {release.UpstreamVersion}, compatibility revision {release.CompatibilityRevision}, {release.Channel}.");
         Console.WriteLine(release.ReleaseUrl);
         if (state.ProfileDirectories.Count > 0)
@@ -203,7 +207,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             }
         });
         var zip = await BackendUpdateService.DownloadAsync(
-            release, temporary, progress, CancellationToken.None);
+            release, repositoryBase, temporary, progress, CancellationToken.None);
         var extracted = Path.Combine(temporary, "extracted");
         BackendUpdateService.ExtractSafely(zip, extracted);
         var payload = Directory.GetDirectories(extracted, "ZapFast-*-whatbar-compat", SearchOption.TopDirectoryOnly)
@@ -278,6 +282,7 @@ internal sealed record CommandOptions
     public string? RecoveryPlan { get; private init; }
     public string? UpdateTag { get; private init; }
     public string? BackupDirectory { get; private init; }
+    public string ReleaseBaseUrl { get; private init; } = BackendUpdateService.OfficialRepositoryBase;
     public bool Yes { get; private init; }
 
     public static CommandOptions Parse(string[] args)
@@ -343,6 +348,9 @@ internal sealed record CommandOptions
                     break;
                 case "--backup-dir":
                     options = options with { BackupDirectory = Next(args, ref index, argument) };
+                    break;
+                case "--release-base-url":
+                    options = options with { ReleaseBaseUrl = Next(args, ref index, argument) };
                     break;
                 case "--yes":
                     options = options with { Yes = true };
