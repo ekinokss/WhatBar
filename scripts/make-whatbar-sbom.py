@@ -65,7 +65,9 @@ def main() -> None:
         packages[key] = (name, version, entry)
         ref = f"pkg:nuget/{name}@{version}"
         refs[key] = ref
-        if name in MICROSOFT:
+        if name == "Microsoft.Web.WebView2":
+            licenses = [{"expression": "BSD-3-Clause"}]
+        elif name in MICROSOFT:
             licenses = [{"license": {"name": "Microsoft Software License Terms"}}]
         elif name in {"WidBar.SDK", "System.Numerics.Tensors"}:
             licenses = [{"expression": "MIT"}]
@@ -79,6 +81,11 @@ def main() -> None:
             "purl": ref,
             "licenses": licenses,
         }
+        if name == "Microsoft.Web.WebView2":
+            component["properties"] = [{
+                "name": "whatbar:license-note",
+                "value": "The committed WebView2 SDK/loader text is BSD-3-Clause; the WebView2 Runtime is a Windows/system component and is not included in the MSIX.",
+            }]
         if entry.get("sha512"):
             component["hashes"] = [{
                 "alg": "SHA-512",
@@ -91,11 +98,11 @@ def main() -> None:
         ("Microsoft.WindowsAppRuntime.2", "2.6.4", "framework", "Microsoft Software License Terms"),
         ("Microsoft.VCLibs.140.00", "14.0.33519.0", "framework", "Microsoft Software License Terms"),
         ("Microsoft.VCLibs.140.00.UWPDesktop", "14.0.33728.0", "framework", "Microsoft Software License Terms"),
-        ("Microsoft.NETCore.App", "8.0.33", "framework", "MIT"),
-        ("Microsoft.Windows.SDK.NET", "10.0.19041.57", "framework", "MIT"),
+        ("Microsoft.NETCore.App", "10.0.15", "framework", "MIT"),
+        ("Microsoft.Windows.SDK.NET", "10.0.19041.57", "framework", "Microsoft Windows SDK License"),
     ]:
         ref = f"pkg:generic/{name}@{version}"
-        components.append({
+        component = {
             "type": component_type,
             "bom-ref": ref,
             "name": name,
@@ -104,7 +111,44 @@ def main() -> None:
             "licenses": [{"expression": license_name}]
             if license_name == "MIT"
             else [{"license": {"name": license_name}}],
-        })
+        }
+        if name == "Microsoft.NETCore.App":
+            component["properties"] = [{
+                "name": "whatbar:license-note",
+                "value": "The Microsoft.NETCore.App runtime pack is MIT, but coreclr.dll and Microsoft.DiaSymReader.Native.amd64.dll are under the Microsoft .NET Library License. Other runtime files are MIT per dotnet/core license-information-windows.md.",
+            }]
+        elif name == "Microsoft.Windows.SDK.NET":
+            component["properties"] = [{
+                "name": "whatbar:license-note",
+                "value": "Microsoft.Windows.SDK.NET.dll and WinRT.Runtime.dll come from Microsoft.Windows.SDK.NET.Ref 10.0.19041.57 and are under the Microsoft Windows SDK License; the Windows SDK REDIST list permits unmodified redistribution as part of the application.",
+            }]
+        components.append(component)
+
+    for name, version, license_name, source_package in [
+        ("coreclr.dll", "10.0.15", "Microsoft .NET Library License", "Microsoft.NETCore.App.Runtime.win-x64 10.0.15"),
+        ("Microsoft.DiaSymReader.Native.amd64.dll", "10.0.15", "Microsoft .NET Library License", "Microsoft.NETCore.App.Runtime.win-x64 10.0.15"),
+        ("Microsoft.Windows.SDK.NET.dll", "10.0.19041.57", "Microsoft Windows SDK License", "Microsoft.Windows.SDK.NET.Ref 10.0.19041.57"),
+        ("WinRT.Runtime.dll", "10.0.19041.57", "Microsoft Windows SDK License", "Microsoft.Windows.SDK.NET.Ref 10.0.19041.57"),
+    ]:
+        ref = f"pkg:generic/{name}@{version}"
+        component = {
+            "type": "file",
+            "bom-ref": ref,
+            "name": name,
+            "version": version,
+            "purl": ref,
+            "licenses": [{"license": {"name": license_name}}],
+            "properties": [{
+                "name": "whatbar:source-package",
+                "value": source_package,
+            }],
+        }
+        if name == "WinRT.Runtime.dll":
+            component["properties"].append({
+                "name": "whatbar:source-license",
+                "value": "The C#/WinRT source repository is MIT; this shipped binary is in Microsoft.Windows.SDK.NET.Ref and listed in the Windows SDK REDIST list, so the Windows SDK terms are retained for the binary and the MIT attribution is retained for the source.",
+            })
+        components.append(component)
 
     edges = []
     for key, (name, version, _entry) in packages.items():
@@ -152,7 +196,7 @@ def main() -> None:
                     {"name": "whatbar:msix-size", "value": str(msix.stat().st_size)},
                     {"name": "whatbar:file-count", "value": str(len(files))},
                     {"name": "whatbar:unpacked-size", "value": str(unpacked)},
-                    {"name": "whatbar:target", "value": "x64; net8.0-windows10.0.19041; self-contained .NET 8.0.33"},
+                    {"name": "whatbar:target", "value": "x64; net10.0-windows10.0.19041; self-contained .NET 10.0.15"},
                 ],
             },
         },

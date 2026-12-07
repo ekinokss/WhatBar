@@ -11,6 +11,8 @@ snapshot.
   graph.
 
 See `release-sbom/README.md` for the exact source, hashes and limitations.
+The corrected SBOM is embedded in the M7F-F package; the accepted M7F-C
+package is superseded.
 
 ## WhatBar, ZapFast and the patch kit
 
@@ -34,13 +36,35 @@ Exact texts from the packages used by the current WhatBar build:
 - `Microsoft-WebView2-1.0.3719.77-NOTICE.txt`
 - `Microsoft-WindowsML-2.4.89-license.txt`
 - `Microsoft-WindowsML-2.4.89-ThirdPartyNotices.txt`
-- `dotnet-runtime-LICENSE.txt` — .NET 8.0.33 host
-- `dotnet-runtime-ThirdPartyNotices.txt` — .NET 8.0.33 host
+- `dotnet-runtime-LICENSE.txt` - exact .NET 10.0.15 installer text for
+  `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` and the WPF native
+  files. It contains no unmodified-code indemnity exception.
+- `dotnet-runtime-ThirdPartyNotices.txt` - .NET 10.0.15 third-party notices.
+- `dotnet-runtime-MIT.txt` - MIT license for the .NET runtime pack, apphost and
+  other MIT-licensed .NET files.
+- `Microsoft-WindowsSDK-license.txt` - Microsoft Windows SDK for Windows 10
+  license, including the Distributable Code terms for
+  `Microsoft.Windows.SDK.NET.dll` and `WinRT.Runtime.dll`. `WinRT.Runtime.dll`
+  is the C#/WinRT runtime; its source repository is MIT, but the shipped binary
+  is in `Microsoft.Windows.SDK.NET.Ref` and listed in the Windows SDK REDIST
+  list, so the Windows SDK terms are retained for the binary and the MIT
+  attribution is retained for the source.
 
-These are **not** MIT. Microsoft Windows App SDK, Windows App Runtime, VCLibs,
-WebView2, Windows ML/ONNX Runtime, DirectML and other Microsoft redistributables
-retain their own terms. The package texts are included so an installer/release
-can carry them with the exact binary; this is not a legal clearance.
+These are **not all MIT**. The .NET Windows distribution is mixed: per
+`dotnet/core/license-information-windows.md`, `coreclr.dll`,
+`Microsoft.DiaSymReader.Native.amd64.dll`, the WPF native files and single-file
+runtime hosts are under the .NET Library License; `D3DCompiler_47_cor3.dll` is
+under the Windows SDK License; all other .NET binaries are MIT. The exact
+.NET 10.0.15 installer text is the archived `dotnet-runtime-LICENSE.txt`; the
+current online .NET Library License contains a later unmodified-code exception
+that is not assumed to apply retroactively to 10.0.15.
+
+Microsoft Windows App SDK, Windows App Runtime, VCLibs, WebView2, Windows
+ML/ONNX Runtime, DirectML and other Microsoft redistributables retain their own
+terms. The WebView2 SDK/loader text is BSD 3-Clause; the WebView2 Runtime is a
+system component and is not included. The package texts are included so an
+installer/release can carry them with the exact binary; this is not a legal
+clearance.
 
 ## Rust dependencies
 

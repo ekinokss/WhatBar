@@ -36,21 +36,43 @@ License. See [`licenses/WidBar-SDK-MIT.txt`](licenses/WidBar-SDK-MIT.txt).
 
 The exact release-graph SBOMs are in
 [`licenses/release-sbom`](licenses/release-sbom/): 555 Rust components for the
-ZapFast compatibility build and 21 components for the WhatBar MSIX. They are
+ZapFast compatibility build and 25 components for the WhatBar 1.0.0.0 net10 MSIX. They are
 source-graph inventories, not a byte-for-byte binary analysis.
 
 ## Microsoft components
 
 The WhatBar MSIX uses Microsoft Windows App SDK 2.6.4 and declares framework
 dependencies on Windows App Runtime 2.6.4 and Microsoft.VCLibs 14.0. The
-package contains binplaced Windows App SDK, WebView2, WinUI and related runtime
-files. The untrimmed build graph can also reference Windows ML/ONNX Runtime and
-DirectML, but this Store package is trimmed and does not carry their binaries.
-These components are **not** MIT.
+package contains binplaced Windows App SDK, WebView2 SDK/loader, WinUI, .NET
+runtime and Windows SDK projection files. The untrimmed build graph can also
+reference Windows ML/ONNX Runtime and DirectML, but this Store package is
+trimmed and does not carry their binaries.
+
+The Microsoft components are **not all MIT**:
+
+- Most .NET 10.0.15 binaries, including the apphost and runtime pack, are MIT.
+- `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll`, the WPF native
+  files and single-file runtime hosts are under the Microsoft .NET Library
+  License. The exact .NET 10.0.15 installer text is
+  [`licenses/dotnet-runtime-LICENSE.txt`](licenses/dotnet-runtime-LICENSE.txt);
+  the current online license contains a later unmodified-code exception that is
+  not assumed to apply retroactively to 10.0.15.
+- `Microsoft.Windows.SDK.NET.dll` and `WinRT.Runtime.dll` come from
+  `Microsoft.Windows.SDK.NET.Ref 10.0.19041.57`; the package metadata and the
+  Windows SDK REDIST list treat them as Windows SDK redistributables. The
+  Windows SDK REDIST list explicitly permits their unmodified redistribution as
+  part of an application. `WinRT.Runtime.dll` is the C#/WinRT runtime, whose
+  source repository is MIT; the shipped binary is retained under the Windows SDK
+  terms with the MIT attribution also retained. See
+  [`licenses/Microsoft-WindowsSDK-license.txt`](licenses/Microsoft-WindowsSDK-license.txt).
+- The WebView2 SDK/loader text is BSD 3-Clause. The WebView2 Runtime is a
+  Windows/system component and is not included in this package.
+- Windows App SDK, Windows App Runtime, VCLibs and Windows ML retain Microsoft's
+  own terms. Windows ML/ONNX/DirectML binaries are not in the trimmed package.
 
 The license and notice files below are the exact texts shipped in the
 corresponding NuGet packages (Windows App SDK 2.6.4, WebView2 1.0.3719.77 and
-Windows ML Runtime 2.4.89) and the .NET 8.0.33 runtime host. They replace the
+Windows ML Runtime 2.4.89) and the .NET 10.0.15 runtime host. They replace the
 older Microsoft texts previously committed here.
 
 - Windows App SDK 2.6.4 license: [`licenses/Microsoft-WindowsAppSDK-license.txt`](licenses/Microsoft-WindowsAppSDK-license.txt)
@@ -59,20 +81,35 @@ older Microsoft texts previously committed here.
 - WebView2 1.0.3719.77 notice: [`licenses/Microsoft-WebView2-1.0.3719.77-NOTICE.txt`](licenses/Microsoft-WebView2-1.0.3719.77-NOTICE.txt)
 - Windows ML Runtime 2.4.89 license: [`licenses/Microsoft-WindowsML-2.4.89-license.txt`](licenses/Microsoft-WindowsML-2.4.89-license.txt)
 - Windows ML Runtime 2.4.89 third-party notices: [`licenses/Microsoft-WindowsML-2.4.89-ThirdPartyNotices.txt`](licenses/Microsoft-WindowsML-2.4.89-ThirdPartyNotices.txt)
-- .NET 8.0.33 runtime license: [`licenses/dotnet-runtime-LICENSE.txt`](licenses/dotnet-runtime-LICENSE.txt)
-- .NET 8.0.33 third-party notices: [`licenses/dotnet-runtime-ThirdPartyNotices.txt`](licenses/dotnet-runtime-ThirdPartyNotices.txt)
+- .NET 10.0.15 runtime license: [`licenses/dotnet-runtime-LICENSE.txt`](licenses/dotnet-runtime-LICENSE.txt)
+- .NET 10.0.15 third-party notices: [`licenses/dotnet-runtime-ThirdPartyNotices.txt`](licenses/dotnet-runtime-ThirdPartyNotices.txt)
+- .NET 10.0.15 MIT license: [`licenses/dotnet-runtime-MIT.txt`](licenses/dotnet-runtime-MIT.txt)
+- Microsoft Windows SDK license: [`licenses/Microsoft-WindowsSDK-license.txt`](licenses/Microsoft-WindowsSDK-license.txt)
 
-Microsoft's terms govern distribution of binplaced Windows App SDK files.
-The Microsoft redistributable-code terms require the distributed application to
-add significant primary functionality, to be licensed to end users under terms
-at least as protective as Microsoft's, and to carry an indemnity for Microsoft.
+Microsoft's terms govern distribution of binplaced Microsoft components. The
+Windows App SDK, .NET Library and Windows SDK texts each require the
+distributor to add significant primary functionality, require protective
+end-user terms and indemnify Microsoft; the Windows SDK and .NET Library texts
+also require a valid copyright notice. The .NET 10.0.15 installer text has no
+unmodified-code indemnity exception; the current online .NET Library License
+contains a later exception that is not assumed to apply retroactively.
+
+The Windows SDK REDIST list explicitly permits
+`Microsoft.Windows.SDK.NET.dll` and `WinRT.Runtime.dll` to be distributed
+unmodified as part of an application. The WebView2 SDK/loader is BSD 3-Clause;
+the WebView2 Runtime is not included.
+
 WhatBar currently ships under the MIT License and has no separate end-user
-licence or indemnity flow. That gap is an unresolved distributor obligation and
-is recorded in `store/LEGAL-REVIEW.md` and
+licence or indemnity flow. That gap is recorded in `store/LEGAL-REVIEW.md` and
 `store/REDISTRIBUTION-CHECKLIST.md`; these notices alone do not grant
 redistribution rights. Microsoft VCLibs and Windows App Runtime are framework
 dependencies; they are not relicensed by WhatBar. No Microsoft certificate,
 trusted-root workaround or security-policy change is included.
+
+The M7F-F package embeds the corrected SBOM mapping: WebView2 BSD-3-Clause,
+Windows SDK projection under the Windows SDK License, and
+coreclr/DiaSymReader under the .NET Library License. The superseded M7F-C
+package carried the earlier labels.
 
 See [`docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md`](docs/public/SOURCE-AND-BINARY-OBLIGATIONS.md)
 for the separate source-publication and binary-distribution checklists.
