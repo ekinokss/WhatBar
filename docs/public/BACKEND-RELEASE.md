@@ -16,6 +16,10 @@ WhatBar. If it is missing, the apphost shows the standard "You must install
 does not eliminate Microsoft's terms for the apphost or any other Microsoft
 component.
 
+The current candidate is `WhatBar-Backend-0.21.3-m7f-f.zip` (33,848,831 bytes,
+SHA-256 `8C26CCCD3A955B78346ED81F700353684FA88884B88D9CEE44D050BDF306411D`).
+The GitHub Release is prepared as a draft only and has not been published.
+
 Offline qualification: backend-only install, update, uninstall, running-client
 refusal and packaged discovery were exercised in `DevTest-Win11` with the
 accepted ZapFast 0.21.3 binary. Nothing was published. See

@@ -42,9 +42,23 @@ prerequisite and is not in the ZIP.
 | Attestation | None; do not claim one exists |
 | Primary asset | `WhatBar-Backend-0.21.3-m7f-f.zip` |
 | Supporting assets | `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.md`, `RC-MANIFEST.json` |
+| Draft URL | `https://github.com/ekinokss/WhatBar/releases/tag/untagged-5690f23758d402573ae7` |
 
 The draft release body is
 [`docs/public/RELEASE-NOTES-0.21.3.md`](../docs/public/RELEASE-NOTES-0.21.3.md).
+
+The draft release was created on 2026-12-07 and remains unpublished. Uploaded
+asset digests:
+
+| Asset | Size | SHA-256 |
+| --- | ---: | --- |
+| `WhatBar-Backend-0.21.3-m7f-f.zip` | 33,848,831 | `8C26CCCD3A955B78346ED81F700353684FA88884B88D9CEE44D050BDF306411D` |
+| `SHA256SUMS.txt` | 100 | `1D96DEDAD2726885542F9EE3F3ACA515701C535A8F122F88EE71A20AD8BC9044` |
+| `THIRD-PARTY-NOTICES.md` | 1,570 | `A238E71B1836A816440AC70A3EC4BA97E46F3BAD14A4478083B13BE2C118CFC5` |
+| `RC-MANIFEST.json` | 2,503 | `38B844940A5837E39189911A741B13F2285850BFBB6D8841D9D539ED925CB4A3` |
+
+The tag object is `964559bc632fcb7120a19f37fdff0addc5312936`; it points to
+commit `ea3b9c67e5190d9f6ab13766c2f8c31885a2f56a`.
 
 ## Release asset checksums
 

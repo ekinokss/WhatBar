@@ -23,8 +23,8 @@ legal steps.
 - [x] Listing copy, privacy policy, certification notes, `runFullTrust`
       justification, logo and refreshed screenshots prepared.
 - [x] Privacy policy live over HTTPS from `main` / `/docs`.
-- [x] Unpublished backend release candidate and guarded attestation workflow
-      prepared; no attestation has been issued.
+- [x] Backend release candidate, tag target and draft GitHub Release prepared;
+      no attestation has been issued.
 
 ## Final package
 

@@ -1,7 +1,8 @@
 # WhatBar backend 0.21.3 release notes
 
 Status: **unpublished unsigned framework-dependent candidate. Not a public
-release and not a Store submission.**
+release and not a Store submission.** Proposed tag: `backend-v0.21.3` at
+`ea3b9c67e5190d9f6ab13766c2f8c31885a2f56a`. The GitHub Release is a draft only.
 
 ## Recommended download
 
