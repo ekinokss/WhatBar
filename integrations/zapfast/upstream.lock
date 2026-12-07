@@ -8,8 +8,8 @@
   "cargo_lock_sha256": "4B4F1BCEC84928DDA1A5A2C0208C1954FCFE9E664A4E675C190055281CFF843A",
   "patch_set": "patch-set.json",
   "expected_source_manifest": "expected-source-manifest.json",
-  "accepted_source_commit": "25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19",
-  "accepted_production_binary_sha256": "9B81FD059B8BE86E021E09894E6FC13D67A76A66FA6A30CC88B8987BFA9F76B9",
+  "accepted_source_commit": "a6f0f624a4a82dbdc5b0b08e721794fbe943348a",
+  "accepted_production_binary_sha256": "9CB2A6D2396D5E915B7D0AFB9030277A4ABF87C0FB9B0F079396EEEE74515724",
   "build": {
     "command": "cargo build --release --locked --bin zapfast",
     "features": []
@@ -36,5 +36,6 @@
         "size": 1076
       }
     ]
-  }
+  },
+  "compatibility_revision": 1
 }

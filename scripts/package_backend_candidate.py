@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Assemble a WhatBar backend release candidate from exact qualified inputs.
+
+This script packages; it does not build or test. Inputs must already have been
+qualified by the evaluation workflow. It refuses to package without a
+corresponding-source kit.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+import tempfile
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import backend_channel
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest().upper()
+
+
+def write_json(path: Path, value: dict) -> None:
+    path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def require_file(path: Path, label: str) -> None:
+    if not path.is_file():
+        raise SystemExit(f"missing {label}: {path}")
+
+
+def build_notices(root: Path) -> str:
+    return """# Third-party notices - WhatBar backend
+
+WhatBar-owned backend setup/CLI source is MIT-licensed. The compatible ZapFast
+binary is built from the pinned upstream source and the WhatBar patch series
+and is MIT-licensed. The binary links MPL-2.0 components whose exact source is
+in `corresponding-source/MPL/`. The remaining Rust, font and icon dependencies
+retain their own licenses; the exact texts are under `licenses/`.
+
+## Microsoft .NET 10 Desktop Runtime
+
+The setup and CLI are framework-dependent .NET 10 applications. The official
+Microsoft .NET 10 Desktop Runtime 10.0.x (x64) is a separately installed
+prerequisite and is **not** included in this ZIP or redistributed by WhatBar.
+It remains under Microsoft's .NET Library terms. See
+`licenses/PREREQUISITES.md`.
+
+Framework-dependent deployment removes the Microsoft runtime binaries from this
+ZIP, but it does not eliminate Microsoft's terms for the apphost or any other
+Microsoft component. It is not a legal clearance.
+
+## WhatBar and ZapFast
+
+- WhatBar MIT: `LICENSE`.
+- ZapFast MIT: `licenses/ZapFast-MIT.txt`.
+- MPL-2.0: `licenses/MPL-2.0.txt` and `corresponding-source/MPL/`.
+- Rust/font/icon notices: `licenses/` and `licenses/rust-dependencies.csv`.
+
+This notice is not legal advice or a legal clearance.
+"""
+
+
+def build_sbom(name: str, version: str, binary: Path, metadata: Path | None) -> dict:
+    components = [{
+        "type": "application",
+        "bom-ref": f"pkg:generic/ZapFast@{version}",
+        "name": "ZapFast",
+        "version": version,
+        "licenses": [{"expression": "MIT"}],
+        "hashes": [{"alg": "SHA-256", "content": sha256(binary)}],
+    }]
+    if metadata and metadata.is_file():
+        data = json.loads(metadata.read_text(encoding="utf-8"))
+        for package in data.get("packages", []):
+            if package.get("source") is None:
+                continue
+            components.append({
+                "type": "library",
+                "bom-ref": f"pkg:cargo/{package.get('name')}@{package.get('version')}",
+                "name": package.get("name"),
+                "version": package.get("version"),
+                "licenses": [{"expression": package.get("license") or "UNKNOWN"}],
+            })
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "serialNumber": "urn:uuid:6f4a1c2e-2f3b-5c4d-8e9f-0a1b2c3d4e5f",
+        "version": 1,
+        "metadata": {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "tools": [{"vendor": "WhatBar", "name": "package_backend_candidate.py", "version": "1"}],
+            "component": {
+                "type": "application",
+                "bom-ref": f"pkg:generic/WhatBar.Backend@{version}",
+                "name": "WhatBar.Backend",
+                "version": version,
+            },
+        },
+        "components": components,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate-exe", required=True, type=Path)
+    parser.add_argument("--setup-exe", required=True, type=Path)
+    parser.add_argument("--cli-exe", required=True, type=Path)
+    parser.add_argument("--upstream-version", required=True)
+    parser.add_argument("--upstream-tag", required=True)
+    parser.add_argument("--upstream-commit", required=True)
+    parser.add_argument("--whatbar-commit", required=True)
+    parser.add_argument("--patch-set", required=True, type=Path)
+    parser.add_argument("--patch-set-sha256", required=True)
+    parser.add_argument("--compatibility-revision", required=True, type=int)
+    parser.add_argument("--channel", choices=("stable", "prerelease"), required=True)
+    parser.add_argument("--supported-widget", action="append", required=True)
+    parser.add_argument("--release-url", required=True)
+    parser.add_argument("--source-kit", required=True, type=Path)
+    parser.add_argument("--cargo-metadata", type=Path)
+    parser.add_argument("--repo-root", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--toolchain", default="rustc 1.98.0 / cargo 1.98.0")
+    args = parser.parse_args(argv)
+
+    for path, label in (
+        (args.candidate_exe, "candidate executable"),
+        (args.setup_exe, "setup executable"),
+        (args.cli_exe, "CLI executable"),
+        (args.patch_set, "patch set"),
+    ):
+        require_file(path, label)
+    if not args.source_kit.is_dir():
+        raise SystemExit(f"missing corresponding-source kit: {args.source_kit}")
+    for required in ("MPL", "ZapFast", "WhatBar"):
+        if not (args.source_kit / required).is_dir():
+            raise SystemExit(f"source kit lacks {required}/")
+
+    version = args.upstream_version
+    tag = f"backend-v{version}"
+    if args.compatibility_revision > 1:
+        tag = f"{tag}-r{args.compatibility_revision}"
+    output = args.output.resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="whatbar-backend-candidate-") as temp:
+        root = Path(temp)
+        payload = root / f"ZapFast-{version}-whatbar-compat"
+        payload.mkdir()
+        shutil.copy2(args.candidate_exe, payload / "zapfast.exe")
+        write_json(payload / "whatbar-payload.json", {
+            "schema": 2,
+            "component": "zapfast",
+            "version": version,
+            "files": [{
+                "path": "zapfast.exe",
+                "size": (payload / "zapfast.exe").stat().st_size,
+                "sha256": sha256(payload / "zapfast.exe"),
+            }],
+        })
+        write_json(payload / "whatbar-build.json", {
+            "schema": 1,
+            "component": "zapfast",
+            "version": version,
+            "upstream_tag": args.upstream_tag,
+            "upstream_commit": args.upstream_commit,
+            "whatbar_commit": args.whatbar_commit,
+            "compatibility_revision": args.compatibility_revision,
+            "toolchain": args.toolchain,
+            "build_profile": "release",
+            "patch_set_sha256": args.patch_set_sha256.upper(),
+            "binary_sha256": sha256(payload / "zapfast.exe"),
+            "build_command": "cargo build --release --locked --bin zapfast",
+        })
+        shutil.copy2(args.setup_exe, root / "WhatBar-Backend-Setup.exe")
+        shutil.copy2(args.cli_exe, root / "WhatBar-Installer.exe")
+        shutil.copy2(args.repo_root / "LICENSE", root / "LICENSE")
+        (root / "THIRD-PARTY-NOTICES.md").write_text(build_notices(args.repo_root), encoding="utf-8")
+        licenses = root / "licenses"
+        shutil.copytree(args.repo_root / "licenses", licenses, dirs_exist_ok=True)
+        (licenses / "PREREQUISITES.md").write_text(
+            "# Runtime prerequisite\n\n"
+            "The WhatBar backend setup and CLI are framework-dependent .NET 10 applications.\n"
+            "Install the official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) before running them:\n\n"
+            "- https://dotnet.microsoft.com/download/dotnet/10.0\n\n"
+            "The runtime is not included in this ZIP and is not distributed by WhatBar. It is\n"
+            "governed by Microsoft's .NET Library terms. Framework-dependent deployment does not\n"
+            "eliminate Microsoft's terms for the apphost or any other Microsoft component.\n",
+            encoding="utf-8",
+        )
+        shutil.copytree(args.source_kit, root / "corresponding-source", dirs_exist_ok=True)
+        shutil.copy2(args.patch_set, root / "corresponding-source" / "ZapFast" / "patch-set.json")
+        sbom = root / "SBOM"
+        sbom.mkdir()
+        write_json(sbom / f"zapfast-{version}-windows-x64.cdx.json",
+                   build_sbom("zapfast", version, payload / "zapfast.exe", args.cargo_metadata))
+        write_json(sbom / "mpl-components.json", {
+            "schema": 1,
+            "note": "MPL source is under corresponding-source/MPL/",
+        })
+        (root / "README.md").write_text(
+            f"# WhatBar backend {version}\n\n"
+            "Unsigned framework-dependent backend candidate. Verify the release SHA-256 before\n"
+            "running. Install the official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) first.\n"
+            "See `THIRD-PARTY-NOTICES.md`, `licenses/` and `corresponding-source/`.\n",
+            encoding="utf-8",
+        )
+        sums = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.name == "SHA256SUMS.txt":
+                continue
+            sums.append(f"{sha256(path)}  {path.relative_to(root).as_posix()}")
+        (root / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
+
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+            for path in sorted(root.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(root).as_posix())
+
+    channel = {
+        "schema": 1,
+        "product": "WhatBar.Backend",
+        "channel": args.channel,
+        "status": "active",
+        "tag": tag,
+        "upstream_version": version,
+        "compatibility_revision": args.compatibility_revision,
+        "asset": {
+            "name": output.name,
+            "size": output.stat().st_size,
+            "sha256": sha256(output),
+        },
+        "release_url": args.release_url,
+        "notes_url": args.release_url,
+        "published_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "supported_widget_versions": args.supported_widget,
+        "minimum_widget_version": args.supported_widget[0],
+        "source": {
+            "upstream_repository": "https://github.com/crmne/zapfast.git",
+            "upstream_tag": args.upstream_tag,
+            "upstream_commit": args.upstream_commit,
+            "whatbar_commit": args.whatbar_commit,
+            "patch_set_sha256": args.patch_set_sha256.upper(),
+        },
+        "runtime": {
+            "name": "Microsoft.WindowsDesktop.App",
+            "version": "10.0.15",
+            "architecture": "x64",
+            "redistributed": False,
+            "download": "https://dotnet.microsoft.com/download/dotnet/10.0",
+        },
+        "attestation": {"status": "none"},
+    }
+    backend_channel.validate(channel)
+    channel_path = output.with_suffix(".channel.json")
+    write_json(channel_path, channel)
+    backend_channel.verify_asset(output, channel)
+    (output.with_suffix(".sha256.txt")).write_text(
+        f"{channel['asset']['sha256']}  {output.name}\n", encoding="ascii"
+    )
+    print(json.dumps({
+        "zip": str(output),
+        "size": output.stat().st_size,
+        "sha256": channel["asset"]["sha256"],
+        "channel": str(channel_path),
+    }, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

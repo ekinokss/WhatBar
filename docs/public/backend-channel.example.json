@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "product": "WhatBar.Backend",
+  "channel": "prerelease",
+  "status": "active",
+  "tag": "backend-v0.21.3",
+  "upstream_version": "0.21.3",
+  "compatibility_revision": 1,
+  "asset": {
+    "name": "WhatBar-Backend-0.21.3-m7f-f.zip",
+    "size": 33848831,
+    "sha256": "8C26CCCD3A955B78346ED81F700353684FA88884B88D9CEE44D050BDF306411D"
+  },
+  "release_url": "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3",
+  "notes_url": "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3",
+  "published_at": "2026-12-07T05:33:19Z",
+  "supported_widget_versions": ["1.0.0.0", "1.0.1.0"],
+  "minimum_widget_version": "1.0.0.0",
+  "source": {
+    "upstream_repository": "https://github.com/crmne/zapfast.git",
+    "upstream_tag": "v0.21.3",
+    "upstream_commit": "a6f0f624a4a82dbdc5b0b08e721794fbe943348a",
+    "whatbar_commit": "ea3b9c67e5190d9f6ab13766c2f8c31885a2f56a",
+    "patch_set_sha256": "049E26A20790B2BB0CF68979E6F14AEA25FFC86669016DE34C696F8F0B783ADD"
+  },
+  "runtime": {
+    "name": "Microsoft.WindowsDesktop.App",
+    "version": "10.0.15",
+    "architecture": "x64",
+    "redistributed": false,
+    "download": "https://dotnet.microsoft.com/download/dotnet/10.0"
+  },
+  "attestation": {
+    "status": "none"
+  }
+}

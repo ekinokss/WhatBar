@@ -1,0 +1,398 @@
+diff --git a/src/app.rs b/src/app.rs
+index 324bedd..d3e2dc3 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -7131,6 +7131,7 @@ impl App {
+ 
+     fn tick(&mut self, ctx: &egui::Context) {
+         let now = Instant::now();
++        crate::whatbar_update::tick(ctx);
+         self.tick_call(ctx);
+         if self.composing
+             && let Some(last) = self.last_keystroke
+diff --git a/src/lib.rs b/src/lib.rs
+index 7c28603..cd05e87 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -65,3 +65,4 @@ pub mod video_rate;
+ pub mod voice;
+ pub mod wallpaper;
+ pub mod whatbar;
++pub mod whatbar_update;
+diff --git a/src/ui/settings.rs b/src/ui/settings.rs
+index cfbb1e8..13ac9f5 100644
+--- a/src/ui/settings.rs
++++ b/src/ui/settings.rs
+@@ -710,13 +710,20 @@ fn sections(app: &App) -> Vec<Section> {
+         );
+     }
+     if crate::updates::MANAGED_BY_WHATBAR {
++        let description = crate::whatbar_update::status_text();
++        let action = crate::whatbar_update::action_url();
++        let button_label = crate::i18n::gettext(locale, "Open WhatBar release");
+         system.row(
+             translated(locale, "Updates"),
+-            translated(
+-                locale,
+-                "WhatBar manages updates for this compatible ZapFast build.",
+-            ),
+-            |_, _| {},
++            Text::from(description),
++            move |ui, _| {
++                crate::whatbar_update::tick(ui.ctx());
++                if let Some(url) = &action
++                    && ui.button(button_label).clicked()
++                {
++                    ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
++                }
++            },
+         );
+     } else {
+         system.toggle(
+diff --git a/src/whatbar_update.rs b/src/whatbar_update.rs
+new file mode 100644
+index 0000000..c7c4e7c
+--- /dev/null
++++ b/src/whatbar_update.rs
+@@ -0,0 +1,341 @@
++//! WhatBar-managed backend update notification.
++//!
++//! The compatibility build never uses ZapFast's upstream updater. This module
++//! reads the approved WhatBar backend release channel from GitHub Releases,
++//! shows whether a newer compatible backend exists, and links the user to the
++//! exact WhatBar release page. Installation, verification, replacement,
++//! restart and recovery remain the existing WhatBar installer's job.
++//!
++//! The check sends only a GitHub Releases GET request. It never sends account,
++//! conversation, credential or profile data.
++
++use serde::Deserialize;
++use std::sync::{Mutex, OnceLock};
++use std::time::{Duration, Instant};
++
++/// Bumped whenever WhatBar republishes the same upstream version with a new
++/// compatibility fix. Keep this in sync with the backend channel record.
++pub const COMPATIBILITY_REVISION: u32 = 1;
++
++const RELEASES_URL: &str = "https://api.github.com/repos/ekinokss/WhatBar/releases?per_page=30";
++const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
++const BASE_BACKOFF: Duration = Duration::from_secs(15 * 60);
++const MAX_BACKOFF: Duration = Duration::from_secs(6 * 60 * 60);
++const BLOCK_START: &str = "<!-- whatbar-channel";
++const BLOCK_END: &str = "-->";
++
++#[derive(Clone, Debug, Default)]
++pub struct State {
++    checking: bool,
++    available: Option<Available>,
++    last_error: Option<String>,
++    next_check: Option<Instant>,
++    failures: u32,
++}
++
++#[derive(Clone, Debug)]
++pub struct Available {
++    pub tag: String,
++    pub upstream_version: String,
++    pub compatibility_revision: u32,
++    pub channel: String,
++    pub url: String,
++}
++
++#[derive(Deserialize)]
++struct GhRelease {
++    tag_name: String,
++    prerelease: bool,
++    draft: bool,
++    html_url: String,
++    body: Option<String>,
++}
++
++#[derive(Deserialize)]
++struct ChannelRecord {
++    schema: u32,
++    product: String,
++    channel: String,
++    status: String,
++    tag: String,
++    upstream_version: String,
++    compatibility_revision: u32,
++    asset: ChannelAsset,
++    release_url: String,
++    supported_widget_versions: Vec<String>,
++}
++
++#[derive(Deserialize)]
++struct ChannelAsset {
++    name: String,
++    size: u64,
++    sha256: String,
++}
++
++static STATE: OnceLock<Mutex<State>> = OnceLock::new();
++
++fn state() -> &'static Mutex<State> {
++    STATE.get_or_init(|| Mutex::new(State::default()))
++}
++
++fn lock_state() -> std::sync::MutexGuard<'static, State> {
++    state()
++        .lock()
++        .unwrap_or_else(|poisoned| poisoned.into_inner())
++}
++
++/// The current notification state. Cheap enough for a settings frame.
++pub fn status() -> State {
++    lock_state().clone()
++}
++
++/// Human-readable status for the Settings row.
++pub fn status_text() -> String {
++    let state = status();
++    if state.checking {
++        return "Checking the WhatBar backend release channel...".into();
++    }
++    if let Some(available) = state.available {
++        let label = if available.channel == "prerelease" {
++            "prerelease"
++        } else {
++            "release"
++        };
++        return format!(
++            "WhatBar backend {} {} (compatibility revision {}) is available.",
++            available.upstream_version, label, available.compatibility_revision
++        );
++    }
++    if state.last_error.is_some() {
++        return "Could not check the WhatBar backend release channel; it will retry later.".into();
++    }
++    "No newer compatible WhatBar backend is available.".into()
++}
++
++/// The release page for the available build, if any.
++pub fn action_url() -> Option<String> {
++    status().available.map(|available| available.url)
++}
++
++fn backoff(failures: u32) -> Duration {
++    let exponent = failures.saturating_sub(1).min(4);
++    let scaled = BASE_BACKOFF.saturating_mul(1u32 << exponent);
++    scaled.min(MAX_BACKOFF)
++}
++
++/// Start a check if one is due. Safe to call from every frame and from the
++/// settings row; only one background request can run at a time.
++pub fn tick(ctx: &egui::Context) {
++    let now = Instant::now();
++    {
++        let mut state = lock_state();
++        if state.checking || state.next_check.is_some_and(|at| at > now) {
++            return;
++        }
++        state.checking = true;
++    }
++    let ctx = ctx.clone();
++    std::thread::spawn(move || {
++        let outcome = fetch();
++        let mut state = lock_state();
++        state.checking = false;
++        match outcome {
++            Ok(available) => {
++                state.available = available;
++                state.last_error = None;
++                state.failures = 0;
++                state.next_check = Some(Instant::now() + CHECK_INTERVAL);
++            }
++            Err(error) => {
++                state.available = None;
++                state.last_error = Some(error);
++                state.failures = state.failures.saturating_add(1);
++                state.next_check = Some(Instant::now() + backoff(state.failures));
++            }
++        }
++        drop(state);
++        ctx.request_repaint();
++    });
++}
++
++fn fetch() -> Result<Option<Available>, String> {
++    let mut builder = reqwest::blocking::Client::builder()
++        .timeout(Duration::from_secs(10))
++        .user_agent("WhatBar-Backend-Updater/1");
++    if let Some(proxy) = crate::proxy::reqwest_proxy() {
++        builder = builder.proxy(proxy);
++    }
++    let client = builder.build().map_err(|error| error.to_string())?;
++    let response = client
++        .get(RELEASES_URL)
++        .header("Accept", "application/vnd.github+json")
++        .send()
++        .map_err(|error| error.to_string())?;
++    if !response.status().is_success() {
++        return Err(format!("GitHub Releases returned {}", response.status()));
++    }
++    let text = response.text().map_err(|error| error.to_string())?;
++    let releases: Vec<GhRelease> =
++        serde_json::from_str(&text).map_err(|error| error.to_string())?;
++    let current = semver(env!("CARGO_PKG_VERSION"))
++        .ok_or_else(|| "the build version is not semantic".to_string())?;
++    let mut best: Option<(u64, u64, u64, u32, Available)> = None;
++    let mut invalid = 0usize;
++    for release in releases {
++        if release.draft {
++            continue;
++        }
++        let Some(body) = release.body.as_deref() else {
++            continue;
++        };
++        let Some(record) = parse_record(body) else {
++            continue;
++        };
++        if record.schema != 1
++            || record.product != "WhatBar.Backend"
++            || record.status != "active"
++            || record.channel == "withdrawn"
++            || record.tag != release.tag_name
++            || parse_record_target(&record).is_none()
++        {
++            invalid += 1;
++            continue;
++        }
++        if record.channel == "prerelease" && !release.prerelease {
++            invalid += 1;
++            continue;
++        }
++        if record.channel == "stable" && release.prerelease {
++            invalid += 1;
++            continue;
++        }
++        let Some(version) = semver(&record.upstream_version) else {
++            invalid += 1;
++            continue;
++        };
++        let Some(record_version) = parse_record_target(&record) else {
++            invalid += 1;
++            continue;
++        };
++        if record_version != version {
++            invalid += 1;
++            continue;
++        }
++        if record.asset.sha256.len() != 64
++            || !record.asset.sha256.chars().all(|c| c.is_ascii_hexdigit())
++            || record.asset.name.is_empty()
++            || record.asset.size == 0
++            || record.supported_widget_versions.is_empty()
++            || !record.release_url.starts_with("https://")
++        {
++            invalid += 1;
++            continue;
++        }
++        let newer = version > current
++            || (version == current && record.compatibility_revision > COMPATIBILITY_REVISION);
++        if !newer {
++            continue;
++        }
++        let candidate = Available {
++            tag: record.tag,
++            upstream_version: record.upstream_version,
++            compatibility_revision: record.compatibility_revision,
++            channel: record.channel,
++            url: record.release_url,
++        };
++        let rank = (
++            version.0,
++            version.1,
++            version.2,
++            record.compatibility_revision,
++        );
++        if best
++            .as_ref()
++            .is_none_or(|(major, minor, patch, revision, _)| {
++                rank > (*major, *minor, *patch, *revision)
++            })
++        {
++            best = Some((rank.0, rank.1, rank.2, rank.3, candidate));
++        }
++    }
++    if best.is_none() && invalid > 0 {
++        return Err(format!("{invalid} invalid WhatBar release record(s)"));
++    }
++    Ok(best.map(|(_, _, _, _, available)| available))
++}
++
++fn parse_record(body: &str) -> Option<ChannelRecord> {
++    let start = body.find(BLOCK_START)? + BLOCK_START.len();
++    let end = body[start..].find(BLOCK_END)? + start;
++    serde_json::from_str(body[start..end].trim()).ok()
++}
++
++fn parse_record_target(record: &ChannelRecord) -> Option<(u64, u64, u64)> {
++    let value = record.tag.strip_prefix("backend-v")?;
++    let (version, revision) = match value.split_once("-r") {
++        Some((version, revision)) => (version, revision.parse::<u32>().ok()?),
++        None => (value, 1),
++    };
++    if revision != record.compatibility_revision {
++        return None;
++    }
++    semver(version)
++}
++
++fn semver(value: &str) -> Option<(u64, u64, u64)> {
++    let mut parts = value.split('.');
++    let major = parts.next()?.parse().ok()?;
++    let minor = parts.next()?.parse().ok()?;
++    let patch = parts.next()?.parse().ok()?;
++    if parts.next().is_some() {
++        return None;
++    }
++    Some((major, minor, patch))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn record(tag: &str, version: &str, revision: u32, channel: &str, status: &str) -> String {
++        format!(
++            "{BLOCK_START}\n{{\n  \"schema\": 1,\n  \"product\": \"WhatBar.Backend\",\n  \"channel\": \"{channel}\",\n  \"status\": \"{status}\",\n  \"tag\": \"{tag}\",\n  \"upstream_version\": \"{version}\",\n  \"compatibility_revision\": {revision},\n  \"asset\": {{\"name\": \"WhatBar-Backend-{version}-r{revision}.zip\", \"size\": 1, \"sha256\": \"{}\"}},\n  \"release_url\": \"https://github.com/ekinokss/WhatBar/releases/tag/{tag}\",\n  \"supported_widget_versions\": [\"1.0.0.0\", \"1.0.1.0\"]\n}}\n{BLOCK_END}",
++            "A".repeat(64)
++        )
++    }
++
++    #[test]
++    fn parses_a_valid_record() {
++        let text = record("backend-v0.22.0", "0.22.0", 1, "stable", "active");
++        let parsed = parse_record(&text).unwrap();
++        assert_eq!(parsed.tag, "backend-v0.22.0");
++        assert_eq!(parsed.compatibility_revision, 1);
++        assert_eq!(parse_record_target(&parsed), Some((0, 22, 0)));
++    }
++
++    #[test]
++    fn rejects_revision_mismatch() {
++        let text = record("backend-v0.22.0-r2", "0.22.0", 1, "stable", "active");
++        let parsed = parse_record(&text).unwrap();
++        assert_eq!(parse_record_target(&parsed), None);
++    }
++
++    #[test]
++    fn rejects_malformed_block() {
++        assert!(parse_record("no channel block").is_none());
++        assert!(parse_record("<!-- whatbar-channel\nnot json\n-->").is_none());
++    }
++
++    #[test]
++    fn version_comparison_distinguishes_upstream_and_revision() {
++        assert!((0, 22, 0) > (0, 21, 3));
++        assert!((0, 21, 3) == (0, 21, 3));
++        assert!(!((0, 21, 2) > (0, 21, 3)));
++    }
++
++    #[test]
++    fn backoff_is_bounded() {
++        assert_eq!(backoff(1), BASE_BACKOFF);
++        assert!(backoff(10) <= MAX_BACKOFF);
++    }
++}

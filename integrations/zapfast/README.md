@@ -16,8 +16,8 @@ files in this directory.
 | Upstream repository | `https://github.com/crmne/zapfast.git` |
 | Upstream tag | `v0.21.3` |
 | Upstream commit | `a6f0f624a4a82dbdc5b0b08e721794fbe943348a` |
-| Expected source | 20 files verified by `expected-source-manifest.json` |
-| Last accepted production baseline | ZapFast `v0.21.1` source `25e0c84f0a78c2ba4c819dc3b2cbffdb21119e19`, binary `9B81FD059B8BE86E021E09894E6FC13D67A76A66FA6A30CC88B8987BFA9F76B9` (not this candidate) |
+| Expected source | 21 files verified by `expected-source-manifest.json` |
+| Accepted production baseline | ZapFast `v0.21.3` source `a6f0f624a4a82dbdc5b0b08e721794fbe943348a`, published binary `9CB2A6D2396D5E915B7D0AFB9030277A4ABF87C0FB9B0F079396EEEE74515724` |
 | Rust toolchain | repository `rust-toolchain.toml`, currently `1.98.0` |
 | Build | `cargo build --release --locked --bin zapfast` with no extra features |
 
@@ -34,6 +34,7 @@ upstream carries its own locked dependency graph.
 integrations/zapfast/
   README.md
   upstream.lock
+  evaluated-upstream.json
   patch-set.json
   expected-source-manifest.json
   patches/
@@ -117,6 +118,7 @@ WhatBar compatibility build.
 | `0005-backend-lifecycle.patch` | `src/autostart.rs`, `src/updates.rs`, `src/main.rs`, `src/app.rs`, `src/ui/settings.rs`, `src/archive.rs`, `src/backend/worker.rs` | WhatBar-owned startup, disabled upstream updater, managed-update UI, debug invariant pinning global reads outside runtime-event batches |
 | `0006-upgrade-safety.patch` | `src/archive.rs` | Synthetic encrypted old-schema fixture proving forward archive migration keeps rows; no backward executable guarantee |
 | `0007-read-batch-guard.patch` | `src/archive.rs`, `src/backend/worker.rs` | Runtime refusal of a global read while an outer archive batch is open; release-safe regression test |
+| `0008-whatbar-update-notification.patch` | `src/whatbar_update.rs`, `src/lib.rs`, `src/app.rs`, `src/ui/settings.rs` | Approved WhatBar release-channel check, bounded timeout/backoff, stable/prerelease/withdrawn handling and a Settings notification linking to the exact WhatBar release page |
 
 ### Backend lifecycle
 
@@ -127,6 +129,16 @@ entry with `--whatbar-bridge --start-hidden`. The upstream self-updater is
 refused, no official update helper runs, and Settings says that WhatBar manages
 updates. The patch also adds a debug-only assertion and regression test that a
 global read never executes inside a runtime-event batch.
+
+`0008` replaces the static managed-update row with a WhatBar-channel check. It
+reads only the `whatbar-channel` records embedded in published WhatBar releases,
+checks every six hours with a 10-second request timeout and bounded exponential
+backoff, and never offers a withdrawn build. The row shows the available
+upstream version, compatibility revision and channel, and opens the exact
+WhatBar release page. Installation, checksum verification, replacement,
+restart and recovery remain the existing WhatBar backend installer's job. The
+check sends only the GitHub Releases GET request; it never sends account,
+conversation, credential or profile data.
 
 The sound WAVs are a deterministic asset overlay, not a binary patch. The
 original upstream `assets/sounds/alert.wav` and `receive.wav` are replaced
@@ -148,12 +160,12 @@ machine-specific deployment notes/scripts, a machine-specific production
 diagnostic and WhatBar-owned build-isolation tooling.
 
 `upstream.lock` keeps `accepted_source_commit` and
-`accepted_production_binary_sha256` as the last accepted production baseline
-for reporting only. The `v0.21.3` pin is a review candidate: it has not been
-accepted, deployed or compared byte-for-byte with that binary. A reconstruction
-therefore reports `binary_equivalent=false`, and it differs from the accepted
-source by the upstream `v0.21.1..v0.21.3` delta as well as the excluded private
-paths. The replacement notification assets and the notice change described
+`accepted_production_binary_sha256` as the accepted published baseline for
+reporting only. The `v0.21.3` source and binary are the published
+`backend-v0.21.3` prerelease. A local reconstruction reports whether the built
+bytes equal the published binary; a false result means the build environment or
+non-reproducible upstream inputs changed the bytes, not that the source pin is
+wrong. The replacement notification assets and the notice change described
 above are separate, documented differences.
 
 ## Maintenance hotspots
@@ -175,6 +187,11 @@ tag and re-running source equivalence and tests rather than resolving patches
 by hand in production.
 
 ## Updating the pin
+
+The daily `upstream-compatibility-evaluation` workflow performs steps 1-6 in a
+read-only candidate workspace and opens/updates a failure issue when a patch,
+test, license or packaging gate fails. `evaluated-upstream.json` is the
+reviewed list of tags/commits that the daily discovery may skip.
 
 1. Choose the upstream tag and commit and verify it with `git ls-remote`.
 2. Update `upstream.lock` and `patch-set.json`.

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "accepted": {
+    "tag": "v0.21.3",
+    "commit": "a6f0f624a4a82dbdc5b0b08e721794fbe943348a",
+    "compatibility_revision": 1,
+    "backend_tag": "backend-v0.21.3"
+  },
+  "evaluated": [
+    {
+      "tag": "v0.21.3",
+      "commit": "a6f0f624a4a82dbdc5b0b08e721794fbe943348a",
+      "result": "ACCEPTED",
+      "recorded": "2026-12-07"
+    }
+  ]
+}
