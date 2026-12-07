@@ -1,15 +1,11 @@
 # WhatBar Application Distribution Terms
 
-**Final proposed text v1.0 - 2026-12-07**
+**Version 1.0 - 2026-12-07**
 
-> **Awaiting explicit owner adoption. Not legal advice.**
-> This is the final proposed text for owner adoption. It does not create or
-> accept obligations on the owner's behalf, and it does not claim legal
-> clearance. The owner has accepted the Microsoft publisher indemnity exposure
-> in principle. These terms become effective only when the owner explicitly
-> adopts them and, for Store distribution, links them from the listing.
-> Do not describe them as adopted, effective or legally cleared before that
-> decision.
+These terms apply to the WhatBar application for Windows and, where expressly
+stated, the separate WhatBar-compatible backend distributed through GitHub
+Releases. They are intended to be read with the Microsoft Store Standard
+Application License Terms where applicable.
 
 ## 1. Scope and parties
 
@@ -30,12 +26,16 @@ services have their own terms.
 
 ## 2. Relationship to other licenses
 
-### 2.1 WhatBar-owned source code
+### 2.1 WhatBar-owned source code and compiled binaries
 
-WhatBar-owned source code is licensed under the MIT License in the repository's
-`LICENSE` file. These terms do not change, reduce or replace your rights under
-the MIT License for that source code. If you received WhatBar source code, the
-MIT License controls that source code.
+WhatBar-owned source code and WhatBar-owned compiled binaries are licensed
+under the MIT License in the repository's `LICENSE` file. The MIT License
+permits use, copy, modification, merger, publication, distribution,
+sublicensing and/or sale of WhatBar-owned source and compiled binaries. These
+terms do not change, reduce or replace those rights. If you received
+WhatBar-owned source or compiled binaries under the MIT License, the MIT
+License controls that material. This does not relicense Microsoft or
+third-party components that may be included in a package.
 
 ### 2.2 Third-party open-source components
 
@@ -62,15 +62,17 @@ terms. The components and the committed texts shipped with the package are:
 | Windows App Runtime 2.6.4 and Microsoft.VCLibs 14.0 | Framework package dependencies; not binplaced by the publisher | Microsoft framework terms | Supplied by the Microsoft Store/Windows; not distributed by the publisher |
 | Windows ML 2.4.89 / ONNX Runtime / DirectML | **No binaries in the final trimmed package** | Microsoft Windows ML texts are retained under `Licenses/` for build-graph completeness | Not distributed in this package |
 
-Your use of Microsoft components is governed by Microsoft's terms. You must
-not remove Microsoft notices, reverse engineer Microsoft components except to
-the extent applicable law or their licenses permit, or use Microsoft names or
-marks to suggest that WhatBar comes from or is endorsed by Microsoft. Microsoft
-does not provide support for WhatBar.
+Your use of Microsoft components is governed by Microsoft's terms. With
+respect to Microsoft components only, you must not remove Microsoft notices,
+reverse engineer Microsoft components except to the extent applicable law or
+their licenses permit, or use Microsoft names or marks to suggest that WhatBar
+comes from or is endorsed by Microsoft. These restrictions do not apply to
+WhatBar-owned MIT material or third-party open-source components, which remain
+governed by their own licenses. Microsoft does not provide support for WhatBar.
 
 ### 2.4 Windows SDK projection assemblies
 
-The M7F-G package includes `Microsoft.Windows.SDK.NET.dll` and
+The WhatBar package includes `Microsoft.Windows.SDK.NET.dll` and
 `WinRT.Runtime.dll` from `Microsoft.Windows.SDK.NET.Ref 10.0.19041.57`. The
 package metadata and the Windows SDK REDIST list treat them as Windows SDK
 redistributables. The exact Microsoft Windows SDK for Windows 10 license text is
@@ -81,30 +83,50 @@ the MIT attribution is retained, while the shipped binary is distributed under
 the Windows SDK terms. The package SBOM records the Windows SDK License for both
 projection files, not MIT.
 
-This resolves the earlier inventory gap for the exact package. It is a
-technical licensing record, not a legal conclusion or legal clearance.
+This mapping applies only to the Microsoft components identified above. It does
+not relicense WhatBar-owned MIT material or any third-party open-source
+component.
 
 ## 3. License to use WhatBar
 
+### 3.1 Store package license
+
 Subject to these terms, the [Microsoft Store Standard Application License
 Terms](https://www.microsoft.com/en-us/servicesagreement/) ("SALT") where
-applicable, and Microsoft's Usage Rules, the publisher grants
-you a limited, non-exclusive, non-transferable, revocable license to install
-and use WhatBar on Windows devices that you own or control, for your personal
-use or internal business use.
+applicable, and Microsoft's Usage Rules, the publisher grants you a limited,
+non-exclusive, non-transferable, revocable license to install and use the
+Store-distributed WhatBar application package on Windows devices that you own
+or control, for your personal use or internal business use. This license
+applies only to the Store package and its Microsoft components. It does not
+limit any right you have under the MIT License or a third-party open-source
+license.
 
-This license does not give you the right to:
+### 3.2 WhatBar-owned MIT material
 
-- redistribute, sublicense, rent, lease, lend or make WhatBar available to
-  others as a service;
-- reverse engineer, decompile or disassemble WhatBar except to the extent
-  applicable law or a third-party license expressly permits;
-- remove or alter copyright, license or attribution notices; or
+WhatBar-owned source code and WhatBar-owned compiled binaries are licensed
+under the MIT License. Nothing in these terms restricts your right to use,
+copy, modify, merge, publish, distribute, sublicense and/or sell WhatBar-owned
+source or compiled binaries under the MIT License. If you received WhatBar-owned
+material under the MIT License, that license controls.
+
+### 3.3 Restrictions scoped to the Store package and Microsoft components
+
+Except for WhatBar-owned MIT material and third-party open-source components,
+and only to the extent permitted by applicable law, the Store package license
+does not give you the right to:
+
+- redistribute, sublicense, rent, lease, lend or make the Store-distributed
+  WhatBar package available to others as a service;
+- reverse engineer, decompile or disassemble any Microsoft component except to
+  the extent applicable law or Microsoft's license expressly permits;
+- remove or alter Microsoft or third-party copyright, license or attribution
+  notices; or
 - use the WhatBar name or logo in a way that suggests endorsement or
   affiliation.
 
-WhatBar is licensed as object code. Source-code rights are governed by the MIT
-License. No trademark rights are granted.
+No trademark rights are granted. These restrictions do not apply to
+WhatBar-owned MIT material, and they do not limit rights granted by a
+third-party open-source license.
 
 ## 4. Mandatory consumer rights
 
@@ -112,7 +134,8 @@ Nothing in these terms excludes, restricts or waives any right you have under
 mandatory consumer-protection law. For Store distribution, SALT's "Legal
 Effect" and regional consumer-rights provisions apply. You may have rights
 against the party from whom you acquired the application that are separate
-from your relationship with the publisher.
+from your relationship with the publisher. Nothing in Sections 3, 9, 10, 11 or
+12 limits any mandatory consumer right.
 
 If any provision of these terms is found unenforceable, it will be limited or
 removed only to the minimum extent required, and the remaining provisions will
@@ -152,9 +175,9 @@ running them. The runtime is not in the backend ZIP and is not distributed by
 WhatBar; it remains subject to Microsoft's terms.
 
 Verify the published SHA-256 checksums against the exact files you downloaded
-before running anything. No attestation currently covers the backend release;
-do not claim that one exists. A checksum is not Authenticode or a verified
-Windows publisher identity. Do not disable SmartScreen, Smart App Control,
+before running anything. No attestation is currently published for the backend
+release. A checksum is not Authenticode or a verified Windows publisher
+identity. Do not disable SmartScreen, Smart App Control,
 certificate validation or execution policy, and do not install a self-signed
 root certificate to make the backend run.
 
@@ -245,13 +268,17 @@ These terms do **not** require you to indemnify Microsoft or the publisher.
 You are responsible for your own lawful use of WhatBar and for complying with
 WhatsApp, Meta, ZapFast, WidBar and Microsoft terms. If you use WhatBar for an
 organization, that organization is responsible for its own compliance and
-deployment decisions. No broader end-user indemnity is imposed by this proposal.
+deployment decisions. No broader end-user indemnity is imposed by these terms.
 
 ## 12. Termination
 
 These terms terminate if you materially breach them. On termination you must
-stop using WhatBar and uninstall the relevant components. The MIT License and
-third-party licenses continue according to their terms. Sections that by their
+stop using the Store-distributed WhatBar package and uninstall the relevant
+components. Termination does not terminate, limit or revoke the MIT License for
+WhatBar-owned source code or WhatBar-owned compiled binaries. The MIT License
+continues according to its terms, including the rights to use, copy, modify,
+merge, publish, distribute, sublicense and/or sell MIT-licensed material.
+Third-party licenses continue according to their terms. Sections that by their
 nature should survive—including consumer rights, disclaimers, liability,
 indemnity, governing law and entire agreement—survive termination.
 
@@ -263,9 +290,8 @@ not select a different governing law or forum that would remove mandatory
 consumer protections.
 
 For the backend, to the extent permitted by law, the mandatory consumer law of
-the country in which you reside applies. The publisher's governing-law and forum
-position for the backend remains reserved for explicit owner adoption and legal
-review. This proposal does not select one on the publisher's behalf.
+the country in which you reside applies. These terms do not select a governing
+law or forum that would remove mandatory consumer protections.
 
 ## 14. Changes to these terms
 
@@ -289,16 +315,14 @@ and the rest will remain in effect.
 
 ## 16. Acceptance
 
-**Microsoft Store.** When these Additional Terms are adopted and linked from
-the Store listing, downloading, installing or using WhatBar through the Store
-is acceptance of SALT and these Additional Terms to the extent permitted by
-law.
+**Microsoft Store.** Downloading, installing or using WhatBar through the
+Microsoft Store is acceptance of SALT and these Additional Terms to the extent
+permitted by law.
 
 **GitHub backend.** The framework-dependent backend is distributed with its own
 notices and licenses. These Additional Terms do not impose a separate
 click-through, an `--accept-terms` flag, a first-run acceptance screen or an
-end-user indemnity on the backend. Do not add such a gate unless owner/legal
-review determines it is required. Downloading and using the backend remains
+end-user indemnity on the backend. Downloading and using the backend remains
 subject to the applicable licenses and notices.
 
 ## 17. Contact
