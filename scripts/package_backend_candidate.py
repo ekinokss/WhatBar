@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import stat
 import sys
 import tempfile
 import zipfile
@@ -31,6 +32,22 @@ def write_json(path: Path, value: dict) -> None:
 def require_file(path: Path, label: str) -> None:
     if not path.is_file():
         raise SystemExit(f"missing {label}: {path}")
+
+
+def add_zip_file(archive: zipfile.ZipFile, path: Path, root: Path) -> None:
+    """Add a file with a fixed valid timestamp.
+
+    Vendored crate sources can carry pre-1980 modification times, which the ZIP
+    format cannot represent. A fixed timestamp also keeps the candidate bytes
+    reproducible between runners.
+    """
+    relative = path.relative_to(root).as_posix()
+    info = zipfile.ZipInfo(relative, date_time=(1980, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    executable = path.suffix.lower() in {".exe", ".ps1", ".bat", ".cmd"}
+    info.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
+    with path.open("rb") as source, archive.open(info, "w") as target:
+        shutil.copyfileobj(source, target)
 
 
 def build_notices(root: Path) -> str:
@@ -232,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for path in sorted(root.rglob("*")):
                 if path.is_file():
-                    archive.write(path, path.relative_to(root).as_posix())
+                    add_zip_file(archive, path, root)
 
     channel = {
         "schema": 1,
