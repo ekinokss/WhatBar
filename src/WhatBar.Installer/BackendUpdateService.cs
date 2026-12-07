@@ -133,8 +133,11 @@ public static class BackendUpdateService
         {
             throw new InvalidOperationException("The downloaded release size does not match the channel record.");
         }
-        await using var stream = File.OpenRead(destination);
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
+        string hash;
+        await using (var stream = File.OpenRead(destination))
+        {
+            hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
+        }
         if (!hash.Equals(release.AssetSha256, StringComparison.OrdinalIgnoreCase))
         {
             File.Delete(destination);

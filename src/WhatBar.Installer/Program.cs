@@ -200,7 +200,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         var progress = new Progress<double>(value =>
         {
             var percent = (int)Math.Round(value * 100);
-            if (percent >= reported + 5 || percent == 100)
+            if (percent >= reported + 5 || (percent == 100 && reported < 100))
             {
                 reported = percent;
                 Console.WriteLine($"  downloaded {percent}%");

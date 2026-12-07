@@ -17,17 +17,18 @@ python -m unittest discover -s scripts -p 'test_package_backend_candidate.py' -v
 python -m unittest discover -s scripts -p 'test_build_backend_source_kit.py' -v
 ```
 
-Results:
+Results: 28 tests passed in one discovery run.
 
-- Backend channel: 15 tests passed.
+- Backend channel: 18 tests passed.
 - License diff: 5 tests passed.
 - Candidate packaging: 2 tests passed.
-- MPL source kit: 2 tests passed.
+- MPL source kit: 3 tests passed.
 
 Covered cases include no update, newer upstream, same upstream/newer
 compatibility revision, prerelease rejection on stable, withdrawn records,
-incompatible widget versions, malformed/missing metadata, corrupt asset,
-license changes, missing MPL source and candidate assembly.
+exact official release URL and asset identity, incompatible widget versions,
+malformed/missing metadata, corrupt asset, license changes, missing MPL source,
+candidate-specific pins and a candidate compatibility revision.
 
 ## Rust update-notification tests
 
@@ -40,13 +41,14 @@ cargo +1.98.0 test --lib whatbar_update --locked
 Result:
 
 ```text
-running 5 tests
+running 6 tests
 test whatbar_update::tests::parses_a_valid_record ... ok
 test whatbar_update::tests::rejects_malformed_block ... ok
 test whatbar_update::tests::rejects_revision_mismatch ... ok
 test whatbar_update::tests::version_comparison_distinguishes_upstream_and_revision ... ok
+test whatbar_update::tests::embedded_compatibility_revision_is_valid ... ok
 test whatbar_update::tests::backoff_is_bounded ... ok
-test result: ok. 5 passed; 0 failed
+test result: ok. 6 passed; 0 failed
 ```
 
 ## Patch-kit reconstruction
@@ -61,8 +63,9 @@ pwsh -NoProfile -File integrations/zapfast/scripts/reconstruct.ps1 ^
 Result:
 
 - all 8 patches applied with `git apply --check` first;
-- 21 production files matched the regenerated expected-source manifest;
-- reconstruction succeeded with no source repair.
+- 23 production files matched the regenerated expected-source manifest;
+- reconstruction succeeded with no source repair;
+- the reconstructed source built and passed the six `whatbar_update` tests.
 
 ## Candidate pin generation
 
@@ -77,7 +80,26 @@ pwsh -NoProfile -File integrations/zapfast/scripts/prepare-candidate.ps1 ^
   -CompatibilityRevision 2
 ```
 
-Result: `candidate=backend-v0.21.3-r2 files=21`.
+Result: `candidate=backend-v0.21.3-r2 files=23`.
+
+## Installer and update-flow probe
+
+Command:
+
+```text
+dotnet build tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -c Release -p:Platform=x64
+WhatBar.InstallerProbe.exe
+WhatBar.InstallerProbe.exe --release-zip <fixture>.zip
+```
+
+Result: every probe passed, including:
+
+- automatic update recovery copies `archive.db` and `credential-key.bin` to a
+  backup outside the profile and builds a valid recovery plan;
+- the extractor rejects ZIP path traversal;
+- the qualification release host accepts HTTPS and loopback HTTP only;
+- the generated schema-2 payload passes the production installer validator and
+  read-only planner.
 
 ## Publication dry run
 
