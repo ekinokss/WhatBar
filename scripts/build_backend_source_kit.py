@@ -58,7 +58,10 @@ def main(argv: list[str] | None = None) -> int:
             continue
         candidate = args.vendor_dir / f"{name}-{version}"
         if not candidate.is_dir():
-            # Cargo vendor may add a source suffix for duplicate package names.
+            # A unique package is vendored as its bare name; duplicate names
+            # get a version suffix, and some cargo versions add a source suffix.
+            candidate = args.vendor_dir / name
+        if not candidate.is_dir():
             matches = sorted(args.vendor_dir.glob(f"{name}-{version}-*"))
             candidate = matches[0] if matches else candidate
         if not candidate.is_dir():

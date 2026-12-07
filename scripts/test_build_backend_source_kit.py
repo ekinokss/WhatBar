@@ -52,6 +52,20 @@ class SourceKitTests(unittest.TestCase):
         manifest = json.loads((self.output / "MANIFEST.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["mpl_packages"][0]["name"], "mplcrate")
 
+    def test_unique_package_may_be_vendored_by_bare_name(self) -> None:
+        bare = self.root / "vendor-bare"
+        (bare / "mplcrate").mkdir(parents=True)
+        (bare / "mplcrate" / "src.rs").write_text("mpl", encoding="utf-8")
+        code = kit.main([
+            "--metadata", str(self.metadata),
+            "--vendor-dir", str(bare),
+            "--output", str(self.output),
+            "--kit-root", str(self.kit),
+            "--whatbar-commit", "a" * 40,
+        ])
+        self.assertEqual(code, 0)
+        self.assertTrue((self.output / "MPL" / "mplcrate-1.0.0" / "src.rs").is_file())
+
     def test_candidate_files_and_revision_are_used(self) -> None:
         candidate = self.root / "candidate"
         candidate.mkdir()

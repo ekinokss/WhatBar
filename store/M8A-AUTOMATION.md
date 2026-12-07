@@ -87,10 +87,10 @@ never overwritten or moved.
 
 Workflow: `.github/workflows/backend-release-publish.yml`
 
-- `verify` and `dry-run` jobs are read-only.
-- The `publish` job receives `contents: write`, `id-token: write` and
-  `attestations: write` only after run identity, trusted-branch, immutable
-  commit, qualification and exact-digest verification.
+- The `verify`/dry-run path is read-only.
+- Only the `publish` job receives `contents: write`, `id-token: write` and
+  `attestations: write`; it first verifies run identity, trusted branch,
+  immutable commit, qualification and the exact digest.
 - The exact candidate artifact from the evaluation run is downloaded and
   re-uploaded; it is never rebuilt between qualification and publication.
 - An already-published exact release is an idempotent no-op; a differing
@@ -178,9 +178,10 @@ digest verification, the recovery backup or the running-application guard.
 4. **Dry-run publication.** Run the publish workflow with `confirm=dry-run`.
    Confirm tag, asset name, size, SHA-256, channel and supported widget
    versions.
-5. **Publish.** An owner approves the `backend-release` environment and the
-   workflow publishes the exact verified artifact. Update
-   `evaluated-upstream.json` and the accepted pin through a reviewed change.
+5. **Publish.** An owner dispatches the workflow with `confirm=publish` (or
+   opts into automatic publication once) and the workflow publishes the exact
+   verified artifact. Update `evaluated-upstream.json` and the accepted pin
+   through a reviewed change.
 6. **Withdrawal.** If a published build must be withdrawn, edit only the
    release body channel record to `channel: withdrawn` and `status: withdrawn`
    with a reason. Do not delete or overwrite assets and do not move the tag.
@@ -194,5 +195,6 @@ digest verification, the recovery backup or the running-application guard.
 - No new backend release was published.
 - No production deployment, Store submission change, VM qualification or
   additional Rust release build was performed for M8A.
-- The updater notification links to the approved release page; the existing
-  installer remains the only replacement engine.
+- The update button runs the installed WhatBar update CLI, which delegates all
+  mutations to the existing installer planner/executor. When the CLI is absent,
+  the button opens the approved release page instead.
