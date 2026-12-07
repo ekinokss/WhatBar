@@ -1,13 +1,15 @@
 # WhatBar Application Distribution Terms
 
-**Proposed draft v0.1 — 2026-12-07**
+**Final proposed text v1.0 - 2026-12-07**
 
-> **Not yet effective. Not legal advice.**
-> This is a proposal for owner and legal review. It does not create or accept
-> obligations on the owner's behalf, and it does not claim legal clearance.
-> The publisher must approve the final text, the governing-law position and the
-> acceptance mechanics before these terms are linked from the Store listing or
-> a backend release.
+> **Awaiting explicit owner adoption. Not legal advice.**
+> This is the final proposed text for owner adoption. It does not create or
+> accept obligations on the owner's behalf, and it does not claim legal
+> clearance. The owner has accepted the Microsoft publisher indemnity exposure
+> in principle. These terms become effective only when the owner explicitly
+> adopts them and, for Store distribution, links them from the listing.
+> Do not describe them as adopted, effective or legally cleared before that
+> decision.
 
 ## 1. Scope and parties
 
@@ -54,9 +56,9 @@ terms. The components and the committed texts shipped with the package are:
 | Component | Files in the package | Committed text | Governing terms |
 | --- | --- | --- | --- |
 | Windows App SDK 2.6.4 | `Microsoft.WinUI.dll`, Windows App SDK projections, `Microsoft.WindowsAppRuntime.Bootstrap*.dll` | `Licenses/Microsoft-WindowsAppSDK-license.txt` and `Licenses/Microsoft-WindowsAppSDK-NOTICE.txt` | Microsoft Windows App SDK license terms |
-| .NET 8.0.33 runtime | `coreclr.dll`, `hostfxr.dll`, `hostpolicy.dll`, `clrjit.dll`, `System.*.dll`, `Microsoft.CSharp.dll`, `Microsoft.VisualBasic*.dll`, `mscordaccore*`, `mscordbi.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` | `Licenses/dotnet-runtime-LICENSE.txt` and `Licenses/dotnet-runtime-ThirdPartyNotices.txt` | Microsoft .NET Library license terms |
+| .NET 10.0.15 runtime | `coreclr.dll`, `hostfxr.dll`, `hostpolicy.dll`, `clrjit.dll`, `System.*.dll`, `Microsoft.CSharp.dll`, `Microsoft.VisualBasic*.dll`, `mscordaccore*`, `mscordbi.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` | `Licenses/dotnet-runtime-LICENSE.txt`, `Licenses/dotnet-runtime-ThirdPartyNotices.txt` and `Licenses/dotnet-runtime-MIT.txt` | Microsoft .NET Library license terms for `coreclr`/DiaSymReader/WPF native files; MIT for the apphost and other MIT-licensed .NET files |
 | WebView2 1.0.3719.77 SDK/loader | `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.Core.Projection.dll`, `WebView2Loader.dll` | `Licenses/Microsoft-WebView2-1.0.3719.77-LICENSE.txt` and `...-NOTICE.txt` | BSD 3-Clause for the SDK/loader; the WebView2 Runtime itself is a Windows/system component and is not distributed in this package |
-| Windows SDK projection 10.0.19041.57 | `Microsoft.Windows.SDK.NET.dll`, `WinRT.Runtime.dll` | **No dedicated text is currently committed.** The package SBOM records MIT; the NuGet targeting-pack metadata points to the [Microsoft Windows SDK license](https://aka.ms/WinSDKLicenseURL). | **Unresolved; see section 2.4** |
+| Windows SDK projection 10.0.19041.57 | `Microsoft.Windows.SDK.NET.dll`, `WinRT.Runtime.dll` | `Licenses/Microsoft-WindowsSDK-license.txt`; `WinRT.Runtime.dll` also carries the C#/WinRT MIT attribution | Microsoft Windows SDK License; the SDK REDIST list permits unmodified redistribution in an application. See section 2.4. |
 | Windows App Runtime 2.6.4 and Microsoft.VCLibs 14.0 | Framework package dependencies; not binplaced by the publisher | Microsoft framework terms | Supplied by the Microsoft Store/Windows; not distributed by the publisher |
 | Windows ML 2.4.89 / ONNX Runtime / DirectML | **No binaries in the final trimmed package** | Microsoft Windows ML texts are retained under `Licenses/` for build-graph completeness | Not distributed in this package |
 
@@ -66,23 +68,21 @@ the extent applicable law or their licenses permit, or use Microsoft names or
 marks to suggest that WhatBar comes from or is endorsed by Microsoft. Microsoft
 does not provide support for WhatBar.
 
-### 2.4 Open item: Windows SDK projection assemblies
+### 2.4 Windows SDK projection assemblies
 
-Before these terms are treated as final, the publisher must resolve the
-licensing of `Microsoft.Windows.SDK.NET.dll` and `WinRT.Runtime.dll`:
+The M7F-G package includes `Microsoft.Windows.SDK.NET.dll` and
+`WinRT.Runtime.dll` from `Microsoft.Windows.SDK.NET.Ref 10.0.19041.57`. The
+package metadata and the Windows SDK REDIST list treat them as Windows SDK
+redistributables. The exact Microsoft Windows SDK for Windows 10 license text is
+included as `Licenses/Microsoft-WindowsSDK-license.txt`.
 
-- the WhatBar SBOM records `Microsoft.Windows.SDK.NET` as MIT;
-- the NuGet targeting pack for `Microsoft.Windows.SDK.NET.Ref 10.0.19041.57`
-  requires license acceptance and points to the Microsoft Windows SDK for
-  Windows 10 license; and
-- the final package does not contain a dedicated Microsoft Windows SDK license
-  text.
+`WinRT.Runtime.dll` is the C#/WinRT runtime. Its source repository is MIT, and
+the MIT attribution is retained, while the shipped binary is distributed under
+the Windows SDK terms. The package SBOM records the Windows SDK License for both
+projection files, not MIT.
 
-Until that conflict is resolved, these terms do not assert that the projection
-assemblies are MIT, and the publisher must not describe the package's Microsoft
-notices as complete. The likely resolution is to add the exact Windows SDK
-license text (or a confirmed Microsoft clarification) to a future package and
-to the public notices page.
+This resolves the earlier inventory gap for the exact package. It is a
+technical licensing record, not a legal conclusion or legal clearance.
 
 ## 3. License to use WhatBar
 
@@ -146,12 +146,17 @@ install, update or uninstall it. The backend, setup utility and CLI are
 unsigned. Windows may show an unknown-publisher or SmartScreen warning, and
 Smart App Control may block them.
 
+The setup and CLI are framework-dependent .NET 10 applications. Install the
+official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) separately before
+running them. The runtime is not in the backend ZIP and is not distributed by
+WhatBar; it remains subject to Microsoft's terms.
+
 Verify the published SHA-256 checksums against the exact files you downloaded
-before running anything. A GitHub artifact attestation is additional provenance
-only when it covers the exact artifact hash; it is not Authenticode or a
-verified Windows publisher identity. Do not disable SmartScreen, Smart App
-Control, certificate validation or execution policy, and do not install a
-self-signed root certificate to make the backend run.
+before running anything. No attestation currently covers the backend release;
+do not claim that one exists. A checksum is not Authenticode or a verified
+Windows publisher identity. Do not disable SmartScreen, Smart App Control,
+certificate validation or execution policy, and do not install a self-signed
+root certificate to make the backend run.
 
 The backend setup utility can replace program files and create or remove a
 WhatBar-owned startup entry. It is designed to preserve the WhatsApp account,
@@ -240,8 +245,7 @@ These terms do **not** require you to indemnify Microsoft or the publisher.
 You are responsible for your own lawful use of WhatBar and for complying with
 WhatsApp, Meta, ZapFast, WidBar and Microsoft terms. If you use WhatBar for an
 organization, that organization is responsible for its own compliance and
-deployment decisions. Any broader end-user indemnity would require separate
-legal review and is not part of this draft.
+deployment decisions. No broader end-user indemnity is imposed by this proposal.
 
 ## 12. Termination
 
@@ -259,9 +263,9 @@ not select a different governing law or forum that would remove mandatory
 consumer protections.
 
 For the backend, to the extent permitted by law, the mandatory consumer law of
-the country in which you reside applies. The publisher must confirm the
-governing-law and forum position with legal review before publishing the
-backend terms. This draft does not make that choice on the publisher's behalf.
+the country in which you reside applies. The publisher's governing-law and forum
+position for the backend remains reserved for explicit owner adoption and legal
+review. This proposal does not select one on the publisher's behalf.
 
 ## 14. Changes to these terms
 
@@ -290,12 +294,12 @@ the Store listing, downloading, installing or using WhatBar through the Store
 is acceptance of SALT and these Additional Terms to the extent permitted by
 law.
 
-**GitHub backend.** A README, release note or download link is **not** by
-itself an acceptance mechanism. The backend release requires an affirmative
-action before installation, such as an installer checkbox, an explicit
-`--accept-terms` flag or a first-run acceptance screen. Until that mechanism is
-approved and implemented, the backend release remains gated and is not
-published.
+**GitHub backend.** The framework-dependent backend is distributed with its own
+notices and licenses. These Additional Terms do not impose a separate
+click-through, an `--accept-terms` flag, a first-run acceptance screen or an
+end-user indemnity on the backend. Do not add such a gate unless owner/legal
+review determines it is required. Downloading and using the backend remains
+subject to the applicable licenses and notices.
 
 ## 17. Contact
 
