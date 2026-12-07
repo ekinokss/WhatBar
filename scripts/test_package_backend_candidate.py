@@ -58,7 +58,7 @@ class PackageTests(unittest.TestCase):
             "--channel", "stable",
             "--supported-widget", "1.0.0.0",
             "--supported-widget", "1.0.1.0",
-            "--release-url", "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.22.0-r1",
+            "--release-url", "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.22.0",
             "--source-kit", str(source or self.source),
             "--cargo-metadata", str(self.metadata),
             "--repo-root", str(self.repo),
@@ -79,7 +79,14 @@ class PackageTests(unittest.TestCase):
             self.assertIn("SBOM/zapfast-0.22.0-windows-x64.cdx.json", names)
             self.assertIn("SHA256SUMS.txt", names)
             payload = json.loads(archive.read("ZapFast-0.22.0-whatbar-compat/whatbar-payload.json"))
-            self.assertEqual(payload["files"][0]["sha256"],
+            self.assertEqual(payload["schema"], 2)
+            self.assertEqual(payload["build_provenance"], "whatbar-build.json")
+            paths = {item["path"] for item in payload["files"]}
+            self.assertEqual(paths, {"zapfast.exe", "whatbar-build.json"})
+            build = json.loads(archive.read("ZapFast-0.22.0-whatbar-compat/whatbar-build.json"))
+            self.assertEqual(build["source_tag"], "v0.22.0")
+            self.assertEqual(build["source_commit"], "a" * 40)
+            self.assertEqual(build["binary_sha256"],
                              hashlib.sha256(self.exe.read_bytes()).hexdigest().upper())
         channel_path = self.output.with_suffix(".channel.json")
         channel = json.loads(channel_path.read_text(encoding="utf-8"))

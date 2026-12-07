@@ -139,6 +139,7 @@ jobs:
             CandidateRef    = $env:CANDIDATE_REF
             WorkspacePath   = $workspace
             OutputDirectory = $report
+            CompatibilityRevision = [int]$env:COMPATIBILITY_REVISION
             RetainArtifact  = $true
           }
           if ($env:CANDIDATE_COMMIT) { $params.CandidateCommit = $env:CANDIDATE_COMMIT }
@@ -206,6 +207,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
           $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-candidate'
+          git ls-tree -r --name-only HEAD | Set-Content (Join-Path $report 'whatbar-source-manifest.txt') -Encoding utf8
           Push-Location (Join-Path $workspace 'source')
           try {
             cargo +1.98.0 vendor --locked (Join-Path $env:RUNNER_TEMP 'zapfast-vendor') | Out-Null
@@ -218,6 +220,9 @@ jobs:
             --vendor-dir (Join-Path $env:RUNNER_TEMP 'zapfast-vendor') `
             --output (Join-Path $env:RUNNER_TEMP 'zapfast-source-kit') `
             --kit-root integrations/zapfast `
+            --candidate-dir $report `
+            --compatibility-revision ([int]$env:COMPATIBILITY_REVISION) `
+            --source-manifest (Join-Path $report 'whatbar-source-manifest.txt') `
             --whatbar-commit ${{ github.sha }}
           if ($LASTEXITCODE -ne 0) { throw 'corresponding-source kit failed' }
 
@@ -240,7 +245,7 @@ jobs:
             --upstream-tag $metadata.upstream_tag `
             --upstream-commit $metadata.upstream_commit `
             --whatbar-commit ${{ github.sha }} `
-            --patch-set integrations/zapfast/patch-set.json `
+            --patch-set (Join-Path $report 'candidate-patch-set.json') `
             --patch-set-sha256 ((Get-Content (Join-Path $report 'candidate-patch-set.json') -Raw | ConvertFrom-Json).series_sha256) `
             --compatibility-revision $metadata.compatibility_revision `
             --channel prerelease `
@@ -248,10 +253,72 @@ jobs:
             --supported-widget 1.0.1.0 `
             --release-url $releaseUrl `
             --source-kit (Join-Path $env:RUNNER_TEMP 'zapfast-source-kit') `
+            --source-manifest (Join-Path $report 'candidate-expected-source-manifest.json') `
             --cargo-metadata (Join-Path $report 'cargo-metadata.json') `
             --repo-root . `
             --output (Join-Path $report "WhatBar-Backend-$version-m8a.zip")
           if ($LASTEXITCODE -ne 0) { throw 'candidate packaging failed' }
+
+      - name: Validate candidate through installer contract
+        if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          dotnet build tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj `
+            -c Release -p:Platform=x64 -v:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'installer probe build failed' }
+          $zip = Get-ChildItem $report -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
+          & tests\WhatBar.InstallerProbe\bin\x64\Release\net10.0-windows\WhatBar.InstallerProbe.exe --release-zip $zip.FullName 2>&1 |
+            Tee-Object -FilePath (Join-Path $report 'installer-release-probe.log')
+          if ($LASTEXITCODE -ne 0) { throw 'generated candidate failed installer validation' }
+
+      - name: Run BridgeProbe and fail-closed gates
+        if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          dotnet build tests\WhatBar.BridgeProbe\WhatBar.BridgeProbe.csproj `
+            -c Release -p:Platform=x64 -v:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'BridgeProbe build failed' }
+          & tests\WhatBar.BridgeProbe\bin\x64\Release\net10.0\WhatBar.BridgeProbe.exe selftest 2>&1 |
+            Tee-Object -FilePath (Join-Path $report 'bridgeprobe-selftest.log')
+          if ($LASTEXITCODE -ne 0) { throw 'BridgeProbe selftest failed' }
+          $failClosedRoot = Join-Path $env:RUNNER_TEMP 'zapfast-failclosed'
+          if (Test-Path $failClosedRoot) { Remove-Item $failClosedRoot -Recurse -Force }
+          ./integrations/zapfast/tests/test-fail-closed.ps1 -WorkRoot $failClosedRoot 2>&1 |
+            Tee-Object -FilePath (Join-Path $report 'fail-closed.log')
+          if ($LASTEXITCODE -ne 0) { throw 'fail-closed checks failed' }
+
+      - name: Write qualification evidence
+        if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          $zip = Get-ChildItem $report -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
+          $channel = Get-ChildItem $report -Filter 'WhatBar-Backend-*.channel.json' | Select-Object -First 1
+          $record = Get-Content $channel.FullName -Raw | ConvertFrom-Json
+          $evidence = [ordered]@{
+            schema = 1
+            result = 'PASS'
+            upstream_tag = $record.upstream_version
+            compatibility_revision = $record.compatibility_revision
+            asset = $record.asset
+            gates = [ordered]@{
+              evaluation = 'PASS'
+              license_diff = 'PASS'
+              source_kit = 'PASS'
+              installer_validator = 'PASS'
+              installer_planner = 'PASS'
+              bridgeprobe = 'PASS'
+              fail_closed = 'PASS'
+            }
+          }
+          $evidence | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $report 'qualification.json') -Encoding utf8
+          python scripts/backend_channel.py verify-asset $zip.FullName $channel.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'packaged candidate failed channel asset verification' }
 
       - name: Collect candidate diagnostics
         if: always()
@@ -301,7 +368,7 @@ jobs:
           ./scripts/write-ci-outcome.ps1 -Kind upstream -ReportDirectory $report -PhasesJson $phases
 
       - name: Upload candidate bundle
-        if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
+        if: success() && steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: backend-candidate
@@ -310,17 +377,38 @@ jobs:
             ${{ runner.temp }}/zapfast-candidate-report/WhatBar-Backend-*.channel.json
             ${{ runner.temp }}/zapfast-candidate-report/WhatBar-Backend-*.sha256.txt
             ${{ runner.temp }}/zapfast-candidate-report/candidate-*.json
+            ${{ runner.temp }}/zapfast-candidate-report/qualification.json
             ${{ runner.temp }}/zapfast-candidate-report/license-diff.json
             ${{ runner.temp }}/zapfast-candidate-report/cargo-metadata.json
+            ${{ runner.temp }}/zapfast-candidate-report/installer-release-probe.log
+            ${{ runner.temp }}/zapfast-candidate-report/bridgeprobe-selftest.log
+            ${{ runner.temp }}/zapfast-candidate-report/fail-closed.log
+            ${{ runner.temp }}/zapfast-candidate-report/whatbar-source-manifest.txt
           if-no-files-found: error
           retention-days: 30
+
+      - name: Separate sanitized diagnostics from candidate binaries
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          $sanitized = Join-Path $report 'sanitized'
+          if (Test-Path $sanitized) { Remove-Item $sanitized -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $sanitized | Out-Null
+          Get-ChildItem $report -File | Where-Object {
+            $_.Extension -in @('.json', '.txt', '.log')
+          } | ForEach-Object {
+            Copy-Item $_.FullName -Destination $sanitized -Force
+          }
+          Get-ChildItem $sanitized -File | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Upload sanitized compatibility report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: zapfast-compatibility-report
-          path: ${{ runner.temp }}/zapfast-candidate-report
+          path: ${{ runner.temp }}/zapfast-candidate-report/sanitized
           if-no-files-found: error
           retention-days: 30
 

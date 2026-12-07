@@ -2,10 +2,10 @@ name: backend-release-publish
 
 # Gated publication of an exact candidate produced by
 # upstream-compatibility-evaluation. The verify/dry-run jobs are read-only.
-# Only the publish job receives contents/attestation write permission and the
-# protected `backend-release` environment. Publication is never automatic
-# unless the owner sets WHATBAR_BACKEND_AUTO_PUBLISH=true and approves the
-# environment gate.
+# Only the publish job receives contents/attestation write permission.
+# Publication is manual by default. The owner may opt in once by setting
+# WHATBAR_BACKEND_AUTO_PUBLISH=true; WHATBAR_BACKEND_PUBLICATION_STOP=true is
+# the immediate stop switch and is checked again in the publish job.
 
 on:
   workflow_dispatch:
@@ -44,11 +44,13 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
        vars.WHATBAR_BACKEND_AUTO_PUBLISH == 'true')
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
       run_id: ${{ steps.context.outputs.run_id }}
+      run_sha: ${{ steps.run.outputs.run_sha }}
       channel: ${{ steps.context.outputs.channel }}
       publish: ${{ steps.context.outputs.publish }}
     steps:
@@ -77,6 +79,32 @@ jobs:
           "channel=$channel" >> $env:GITHUB_OUTPUT
           "publish=$publish" >> $env:GITHUB_OUTPUT
 
+      - name: Verify originating run identity
+        id: run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.context.outputs.run_id }}
+          PUBLISH: ${{ steps.context.outputs.publish }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $run = gh run view $env:RUN_ID --repo ${{ github.repository }} `
+            --json headSha,headBranch,name,event,status,conclusion,workflowName,url | ConvertFrom-Json
+          if ($run.conclusion -ne 'success') { throw "Originating run did not succeed: $($run.conclusion)" }
+          if ($run.workflowName -ne 'upstream-compatibility-evaluation') {
+            throw "Unexpected originating workflow: $($run.workflowName)"
+          }
+          if ($env:PUBLISH -eq 'true' -and $run.headBranch -ne 'main') {
+            throw "Originating run is not from the trusted main branch: $($run.headBranch)"
+          }
+          if ([string]::IsNullOrWhiteSpace($run.headBranch)) {
+            throw 'Originating run has no branch identity.'
+          }
+          if ($run.headSha -notmatch '^[0-9a-f]{40}$') { throw 'Originating run has no immutable commit SHA.' }
+          "run_sha=$($run.headSha)" >> $env:GITHUB_OUTPUT
+          "run_url=$($run.url)" >> $env:GITHUB_OUTPUT
+          Write-Host "Verified originating run $env:RUN_ID from main at $($run.headSha)"
+
       - name: Checkout verification tools
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -94,25 +122,36 @@ jobs:
 
       - name: Verify exact candidate
         shell: pwsh
+        env:
+          RUN_SHA: ${{ steps.run.outputs.run_sha }}
         run: |
           $ErrorActionPreference = 'Stop'
           $zip = Get-ChildItem candidate -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
           $channel = Get-ChildItem candidate -Filter 'WhatBar-Backend-*.channel.json' | Select-Object -First 1
           $sums = Get-ChildItem candidate -Filter 'WhatBar-Backend-*.sha256.txt' | Select-Object -First 1
           $license = Get-ChildItem candidate -Filter 'license-diff.json' | Select-Object -First 1
-          if (-not $zip -or -not $channel -or -not $sums -or -not $license) {
+          $qualification = Get-ChildItem candidate -Filter 'qualification.json' | Select-Object -First 1
+          if (-not $zip -or -not $channel -or -not $sums -or -not $license -or -not $qualification) {
             throw 'Candidate bundle is incomplete.'
           }
           python scripts/backend_channel.py validate $channel.FullName
           python scripts/backend_channel.py verify-asset $zip.FullName $channel.FullName
           $diff = Get-Content $license.FullName -Raw | ConvertFrom-Json
           if ($diff.result -ne 'PASS') { throw 'Dependency license diff did not pass.' }
+          $gate = Get-Content $qualification.FullName -Raw | ConvertFrom-Json
+          if ($gate.result -ne 'PASS') { throw 'Candidate qualification did not pass.' }
+          foreach ($name in @('evaluation', 'license_diff', 'source_kit', 'installer_validator', 'installer_planner', 'bridgeprobe', 'fail_closed')) {
+            if ($gate.gates.$name -ne 'PASS') { throw "Qualification gate did not pass: $name" }
+          }
           $record = Get-Content $channel.FullName -Raw | ConvertFrom-Json
+          if ($record.source.whatbar_commit -ne $env:RUN_SHA) {
+            throw 'Candidate build commit does not match the originating workflow commit.'
+          }
           $expected = (Get-Content $sums.FullName -Raw).Trim().Split(' ')[0]
           $actual = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash
           if ($expected -ne $actual) { throw 'Outer checksum does not match the candidate ZIP.' }
           New-Item -ItemType Directory -Force -Path verified | Out-Null
-          Copy-Item $zip, $channel, $sums, $license -Destination verified
+          Copy-Item $zip, $channel, $sums, $license, $qualification -Destination verified
           Copy-Item candidate/candidate-metadata.json -Destination verified
           $record | ConvertTo-Json -Depth 10 | Set-Content verified/backend-channel.json -Encoding utf8
 
@@ -152,9 +191,8 @@ jobs:
 
   publish:
     needs: verify
-    if: needs.verify.outputs.publish == 'true'
+    if: needs.verify.outputs.publish == 'true' && vars.WHATBAR_BACKEND_PUBLICATION_STOP != 'true'
     runs-on: windows-latest
-    environment: backend-release
     permissions:
       contents: write
       actions: read
@@ -185,24 +223,51 @@ jobs:
           python scripts/backend_channel.py validate verified/backend-channel.json
           python scripts/backend_channel.py embed verified/backend-channel.json --output verified/channel-block.txt
 
-      - name: Refuse existing tag or release
+      - name: Check publication state
+        id: state
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $ErrorActionPreference = 'Stop'
           $record = Get-Content verified/backend-channel.json -Raw | ConvertFrom-Json
           $tag = $record.tag
-          $existingTag = git ls-remote --tags origin "refs/tags/$tag"
-          if ($existingTag) { throw "Tag already exists: $tag" }
-          $existingRelease = gh release view $tag --repo ${{ github.repository }} 2>$null
-          if ($LASTEXITCODE -eq 0) { throw "Release already exists: $tag" }
+          $zip = Get-ChildItem verified -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
+          $existingJson = gh release view $tag --repo ${{ github.repository }} --json isDraft,assets 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $existing = $existingJson | ConvertFrom-Json
+            if ($existing.isDraft) { throw "A draft release already exists for $tag" }
+            $asset = @($existing.assets | Where-Object { $_.name -eq $zip.Name }) | Select-Object -First 1
+            if (-not $asset) { throw "Existing release $tag lacks $($zip.Name)" }
+            $digest = if ($asset.digest) { $asset.digest.ToLowerInvariant() } else { '' }
+            $expected = 'sha256:' + $record.asset.sha256.ToLowerInvariant()
+            if ($digest -ne $expected -or $asset.size -ne $zip.Length) {
+              throw "Existing release $tag has different asset bytes"
+            }
+            "already_published=true" >> $env:GITHUB_OUTPUT
+            "tag_exists=true" >> $env:GITHUB_OUTPUT
+            Write-Host "Release $tag already contains the exact ZIP; publication is idempotent."
+            exit 0
+          }
+          $tagLine = git ls-remote --tags origin "refs/tags/$tag"
+          $tagExists = if ($tagLine) { 'true' } else { 'false' }
+          if ($tagExists -eq 'true') {
+            $tagCommit = ($tagLine | Select-Object -Last 1) -replace '^([0-9a-f]{40}).*$', '$1'
+            if ($tagCommit -ne '${{ needs.verify.outputs.run_sha }}') {
+              throw "Existing tag $tag points to $tagCommit, not the verified build commit."
+            }
+          }
+          "already_published=false" >> $env:GITHUB_OUTPUT
+          "tag_exists=$tagExists" >> $env:GITHUB_OUTPUT
 
       - name: Attest exact ZIP
+        if: steps.state.outputs.already_published != 'true'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: verified/WhatBar-Backend-*-m8a.zip
 
       - name: Create release from exact artifact
+        if: steps.state.outputs.already_published != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -224,7 +289,9 @@ jobs:
           - Tag: ``$tag``
           - SHA-256: ``$($record.asset.sha256)``
           - Runtime prerequisite: Microsoft .NET 10 Desktop Runtime 10.0.x (x64)
-          - Attestation: GitHub build provenance covers the exact ZIP.
+          - Attestation: GitHub artifact attestation covers the exact ZIP bytes.
+            The build commit and toolchain are recorded in ``whatbar-build.json``;
+            the publication job attests the artifact, it did not compile it.
 
           Install the official .NET 10 Desktop Runtime, verify the ZIP against the
           attached checksum, extract it, and run ``WhatBar-Backend-Setup.exe``.
@@ -238,11 +305,15 @@ jobs:
           $arguments = @(
             'release', 'create', $tag,
             '--repo', '${{ github.repository }}',
-            '--target', $record.source.whatbar_commit,
             '--title', "WhatBar Backend $($record.upstream_version)",
             '--notes-file', $notes,
             $zip.FullName, $channel.FullName, $sums.FullName
           )
+          if ('${{ steps.state.outputs.tag_exists }}' -eq 'true') {
+            $arguments += '--verify-tag'
+          } else {
+            $arguments += @('--target', '${{ needs.verify.outputs.run_sha }}')
+          }
           if ($record.channel -eq 'prerelease') { $arguments += '--prerelease' }
           & gh @arguments
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }

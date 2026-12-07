@@ -98,8 +98,11 @@ def validate(record: dict) -> None:
     for field in ("release_url", "notes_url"):
         if field in record and not isinstance(record[field], str):
             raise ChannelError(f"{field} must be a string")
-    if not isinstance(record["release_url"], str) or not record["release_url"].startswith("https://"):
-        raise ChannelError("release_url must be an https URL")
+    expected_release = f"https://github.com/ekinokss/WhatBar/releases/tag/{tag}"
+    if record["release_url"] != expected_release:
+        raise ChannelError("release_url must be the exact official WhatBar release URL")
+    if not asset["name"].startswith("WhatBar-Backend-") or not asset["name"].endswith(".zip"):
+        raise ChannelError("asset.name must be an official WhatBar backend ZIP")
     versions = record["supported_widget_versions"]
     if not isinstance(versions, list) or not versions:
         raise ChannelError("supported_widget_versions must be a non-empty array")
@@ -136,8 +139,12 @@ def validate(record: dict) -> None:
         for field in ("upstream_repository", "upstream_tag", "upstream_commit", "patch_set_sha256"):
             if field not in source:
                 raise ChannelError(f"source is missing {field}")
+        if source["upstream_repository"] != "https://github.com/crmne/zapfast.git":
+            raise ChannelError("source.upstream_repository must be the official ZapFast repository")
         if not re.match(r"^[0-9a-f]{40}$", source["upstream_commit"]):
             raise ChannelError("source.upstream_commit must be a 40-character lowercase SHA")
+        if "whatbar_commit" in source and not re.match(r"^[0-9a-f]{40}$", source["whatbar_commit"]):
+            raise ChannelError("source.whatbar_commit must be a 40-character lowercase SHA")
         if not SHA_RE.match(source["patch_set_sha256"]):
             raise ChannelError("source.patch_set_sha256 must be 64 hex characters")
     if "attestation" in record:

@@ -46,9 +46,12 @@ Workflow: `.github/workflows/upstream-compatibility-evaluation.yml`
 - Uploads `backend-candidate` only after qualification; failure opens or
   updates one deduplicated `[M8A] Upstream compatibility failure: <ref>` issue.
 
-The accepted pin is not written by the workflow. A maintainer reviews the
-candidate and updates `evaluated-upstream.json`/`upstream.lock` through a
-separate reviewed change.
+Published `backend-v*` tags automatically raise the discovery floor: the
+daily job will not rebuild an already published upstream version and cannot
+select an older tag after a newer release exists. `evaluated-upstream.json`
+remains the reviewed skip list for held or rejected candidates. The accepted
+pin files are still updated through a separate reviewed change when source
+provenance should be advanced.
 
 ## Release channel format
 
@@ -86,19 +89,24 @@ Workflow: `.github/workflows/backend-release-publish.yml`
 
 - `verify` and `dry-run` jobs are read-only.
 - The `publish` job receives `contents: write`, `id-token: write` and
-  `attestations: write` only after the protected `backend-release` environment
-  approval.
+  `attestations: write` only after run identity, trusted-branch, immutable
+  commit, qualification and exact-digest verification.
 - The exact candidate artifact from the evaluation run is downloaded and
   re-uploaded; it is never rebuilt between qualification and publication.
-- Publication refuses an existing tag or release.
-- GitHub build provenance covers the exact ZIP.
-- A failed publication does not move an existing tag or overwrite an asset.
-- Automatic publication is disabled unless the owner sets the repository
-  variable `WHATBAR_BACKEND_AUTO_PUBLISH=true`, sets
-  `WHATBAR_BACKEND_CHANNEL` if a non-default channel is wanted, and configures
-  the protected `backend-release` environment with required reviewers. The
-  default manual path is `dry-run`; the workflow does not create or configure
-  the environment.
+- An already-published exact release is an idempotent no-op; a differing
+  existing release or a tag pointing at another commit stops publication.
+- A tag left by an interrupted publication is reused only when it points at
+  the verified build commit.
+- GitHub artifact attestation covers the exact ZIP bytes. The build commit and
+  toolchain are inside `whatbar-build.json`; the publication job does not
+  claim to have compiled the binary.
+- Automatic publication is a one-time owner opt-in: set
+  `WHATBAR_BACKEND_AUTO_PUBLISH=true` and optionally
+  `WHATBAR_BACKEND_CHANNEL=stable|prerelease`. Set
+  `WHATBAR_BACKEND_PUBLICATION_STOP=true` as the manual stop switch. Routine
+  compatible releases do not need per-release approval.
+- The default manual path is `dry-run`; the workflow does not configure
+  repository variables or environments.
 
 Dry-run:
 
@@ -128,19 +136,35 @@ The compatibility build:
 - reads only the approved WhatBar release records;
 - checks every six hours with a 10-second request timeout and bounded
   exponential backoff;
-- distinguishes stable, prerelease and withdrawn records;
-- compares upstream version and compatibility revision;
-- shows the available version/revision and opens the exact WhatBar release
-  page;
+- distinguishes stable, prerelease and withdrawn records, and prefers a stable
+  update over a prerelease when both exist;
+- compares upstream version and compatibility revision, so the installed
+  revision is not offered again;
+- requires the exact official release URL and a `WhatBar-Backend-*.zip` asset;
+- shows the available version/revision in the connection banner on every page
+  and in Settings;
 - sends only a GitHub Releases GET request, with no account, conversation,
   credential or profile data;
 - never offers an official unpatched ZapFast binary.
 
-The existing WhatBar backend setup utility remains the installer. The user
-downloads the exact release ZIP, verifies the published SHA-256, closes ZapFast,
-reviews the installer plan, applies the staged replacement, and restarts
-ZapFast. The installer preserves account/session/archive/settings data and
-provides journaled recovery.
+The existing WhatBar backend setup utility remains the installer. Once it has
+placed `WhatBar-Installer.exe` beside the backend, the banner and Settings offer
+**Update with WhatBar**. That command:
+
+1. reads and validates the attached `backend-channel.json`;
+2. downloads the exact ZIP and verifies its size and SHA-256;
+3. extracts it with a traversal-safe extractor;
+4. waits for ZapFast to exit, without force-closing it;
+5. copies `archive.db` and `credential-key.bin` to
+   `%LOCALAPPDATA%\WhatBar\backups\<tag>-<timestamp>` and builds the recovery
+   plan automatically, or verifies a folder passed with `--backup-dir`;
+6. runs the existing installer planner/executor and prints its progress;
+7. restarts ZapFast after a successful replacement, or prints the journaled
+   `recover --resume` guidance after a failure.
+
+The installer preserves account/session/archive/settings data and provides
+journaled recovery. `--yes` skips only the confirmation prompt; it never skips
+digest verification, the recovery backup or the running-application guard.
 
 ## Maintenance runbook
 

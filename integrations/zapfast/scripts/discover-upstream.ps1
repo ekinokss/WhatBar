@@ -17,6 +17,7 @@ param(
     [string]$LockFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'upstream.lock'),
     [string]$EvaluatedFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'evaluated-upstream.json'),
     [string]$Repository,
+    [string]$PublishedRepository = 'https://github.com/ekinokss/WhatBar.git',
     [string]$ManualRef,
     [switch]$IncludeHead
 )
@@ -57,6 +58,7 @@ $output = [ordered]@{
     latest_tag_commit = $null
     latest_unevaluated_tag = $null
     latest_unevaluated_commit = $null
+    latest_published_upstream = $null
     skipped_evaluated_tags = @()
     head_commit = $null
     candidate_ref = $null
@@ -104,8 +106,29 @@ foreach ($tag in $tags.Keys) {
 }
 $pinnedVersion = $null
 [void][version]::TryParse(([string]$lock.tag).TrimStart('v', 'V'), [ref]$pinnedVersion)
+$publishedVersions = @()
+$publishedLines = & git ls-remote --tags $PublishedRepository 2>$null
+if ($LASTEXITCODE -eq 0) {
+    foreach ($line in $publishedLines) {
+        if ($line -match 'refs/tags/backend-v(\d+\.\d+\.\d+)(?:-r\d+)?(?:\^\{\})?$') {
+            $candidateVersion = $null
+            if ([version]::TryParse($Matches[1], [ref]$candidateVersion)) {
+                $publishedVersions += $candidateVersion
+            }
+        }
+    }
+}
+$publishedVersion = $publishedVersions | Sort-Object -Descending | Select-Object -First 1
+if ($publishedVersion) {
+    $output.latest_published_upstream = $publishedVersion.ToString()
+}
+$floorVersion = if ($publishedVersion -and (-not $pinnedVersion -or $publishedVersion -gt $pinnedVersion)) {
+    $publishedVersion
+} else {
+    $pinnedVersion
+}
 $allOrdered = @($parsed | Sort-Object Version -Descending)
-$ordered = @($allOrdered | Where-Object { $pinnedVersion -and $_.Version -gt $pinnedVersion })
+$ordered = @($allOrdered | Where-Object { $floorVersion -and $_.Version -gt $floorVersion })
 $latest = $allOrdered | Select-Object -First 1
 if ($latest) {
     $output.latest_tag = $latest.Tag

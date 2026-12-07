@@ -49,6 +49,7 @@ param(
     [string]$ManifestPath,
     [string]$UpstreamRepository,
     [string]$TargetDirectory,
+    [int]$CompatibilityRevision = 1,
     [switch]$SkipBuild
 )
 
@@ -332,6 +333,11 @@ if ($lock.PSObject.Properties['asset_overlay'] -and $lock.asset_overlay) {
 }
 (Invoke-Git $source @('add', '-A')) | Out-Null
 
+if ($CompatibilityRevision -lt 1) { throw 'CompatibilityRevision must be >= 1' }
+if (Test-Path -LiteralPath (Join-Path $source 'whatbar-compat-revision.txt')) {
+    Set-Content -LiteralPath (Join-Path $source 'whatbar-compat-revision.txt') `
+        -Value $CompatibilityRevision -NoNewline -Encoding ascii
+}
 $actualChanged = @((Invoke-Git $source @('diff', '--cached', '--name-only')).Output -split "`r?`n" |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 $missing = @($expectedFiles | Where-Object { $_ -notin $actualChanged })
