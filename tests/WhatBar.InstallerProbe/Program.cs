@@ -14,6 +14,7 @@ internal static class Program
         {
             return ValidateReleaseZip(args[1]);
         }
+        Run("update release host confines qualification override", UpdateReleaseHost);
         Run("update recovery plan is generated and valid", UpdateRecoveryPlan);
         Run("automatic update recovery copies profile files", UpdateAutomaticRecovery);
         Run("update extraction rejects traversal", UpdateExtractionRejectsTraversal);
@@ -1589,6 +1590,33 @@ internal static class Program
 
     private static bool Has(InstallPlan plan, PlanActionKind kind) =>
         plan.Actions.Any(action => action.Kind == kind);
+
+    private static void UpdateReleaseHost()
+    {
+        Check(BackendUpdateService.NormalizeRepositoryBase(
+            BackendUpdateService.OfficialRepositoryBase) == BackendUpdateService.OfficialRepositoryBase,
+            "the official release host was rejected");
+        Check(BackendUpdateService.NormalizeRepositoryBase("http://127.0.0.1:8080/")
+            == "http://127.0.0.1:8080", "a loopback qualification host was rejected");
+        Check(BackendUpdateService.NormalizeRepositoryBase("http://localhost:8080")
+            == "http://localhost:8080", "localhost qualification host was rejected");
+        foreach (var rejected in new[]
+                 {
+                     "http://example.invalid", "ftp://127.0.0.1", "not a url",
+                 })
+        {
+            var refused = false;
+            try
+            {
+                BackendUpdateService.NormalizeRepositoryBase(rejected);
+            }
+            catch (ArgumentException)
+            {
+                refused = true;
+            }
+            Check(refused, "unsafe release host was accepted: " + rejected);
+        }
+    }
 
     private static void UpdateRecoveryPlan()
     {
