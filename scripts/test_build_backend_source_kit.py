@@ -52,6 +52,43 @@ class SourceKitTests(unittest.TestCase):
         manifest = json.loads((self.output / "MANIFEST.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["mpl_packages"][0]["name"], "mplcrate")
 
+    def test_candidate_files_and_revision_are_used(self) -> None:
+        candidate = self.root / "candidate"
+        candidate.mkdir()
+        for source, name in (
+            ("candidate-upstream.lock", "upstream.lock"),
+            ("candidate-patch-set.json", "patch-set.json"),
+            ("candidate-expected-source-manifest.json", "expected-source-manifest.json"),
+        ):
+            (candidate / source).write_text(name + "-candidate", encoding="utf-8")
+        code = kit.main([
+            "--metadata", str(self.metadata),
+            "--vendor-dir", str(self.vendor),
+            "--output", str(self.output),
+            "--kit-root", str(self.kit),
+            "--candidate-dir", str(candidate),
+            "--compatibility-revision", "2",
+            "--whatbar-commit", "a" * 40,
+        ])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            (self.output / "ZapFast" / "upstream.lock").read_text(encoding="utf-8"),
+            "upstream.lock-candidate")
+        self.assertEqual(
+            (self.output / "ZapFast" / "patch-set.json").read_text(encoding="utf-8"),
+            "patch-set.json-candidate")
+        self.assertEqual(
+            (self.output / "ZapFast" / "expected-source-manifest.json").read_text(
+                encoding="utf-8"),
+            "expected-source-manifest.json-candidate")
+        self.assertEqual(
+            (self.output / "ZapFast" / "COMPATIBILITY-REVISION.txt").read_text(
+                encoding="ascii").strip(),
+            "2")
+        self.assertIn(
+            "-CompatibilityRevision 2",
+            (self.output / "ZapFast" / "RECONSTRUCT.md").read_text(encoding="utf-8"))
+
     def test_missing_mpl_source_fails(self) -> None:
         (self.vendor / "mplcrate-1.0.0" / "src.rs").unlink()
         (self.vendor / "mplcrate-1.0.0").rmdir()

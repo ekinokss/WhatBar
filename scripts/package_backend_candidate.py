@@ -121,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--supported-widget", action="append", required=True)
     parser.add_argument("--release-url", required=True)
     parser.add_argument("--source-kit", required=True, type=Path)
+    parser.add_argument("--source-manifest", type=Path)
     parser.add_argument("--cargo-metadata", type=Path)
     parser.add_argument("--repo-root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -151,20 +152,13 @@ def main(argv: list[str] | None = None) -> int:
         payload = root / f"ZapFast-{version}-whatbar-compat"
         payload.mkdir()
         shutil.copy2(args.candidate_exe, payload / "zapfast.exe")
-        write_json(payload / "whatbar-payload.json", {
-            "schema": 2,
-            "component": "zapfast",
-            "version": version,
-            "files": [{
-                "path": "zapfast.exe",
-                "size": (payload / "zapfast.exe").stat().st_size,
-                "sha256": sha256(payload / "zapfast.exe"),
-            }],
-        })
+        binary_hash = sha256(payload / "zapfast.exe")
         write_json(payload / "whatbar-build.json", {
             "schema": 1,
             "component": "zapfast",
             "version": version,
+            "source_tag": args.upstream_tag,
+            "source_commit": args.upstream_commit,
             "upstream_tag": args.upstream_tag,
             "upstream_commit": args.upstream_commit,
             "whatbar_commit": args.whatbar_commit,
@@ -172,8 +166,28 @@ def main(argv: list[str] | None = None) -> int:
             "toolchain": args.toolchain,
             "build_profile": "release",
             "patch_set_sha256": args.patch_set_sha256.upper(),
-            "binary_sha256": sha256(payload / "zapfast.exe"),
+            "binary_sha256": binary_hash,
             "build_command": "cargo build --release --locked --bin zapfast",
+            **({"source_manifest_sha256": sha256(args.source_manifest)}
+               if args.source_manifest and args.source_manifest.is_file() else {}),
+        })
+        declared = []
+        for path in sorted(payload.rglob("*")):
+            if not path.is_file() or path.name in {
+                "whatbar-payload.json", "whatbar-compat.txt",
+            }:
+                continue
+            declared.append({
+                "path": path.relative_to(payload).as_posix(),
+                "size": path.stat().st_size,
+                "sha256": sha256(path),
+            })
+        write_json(payload / "whatbar-payload.json", {
+            "schema": 2,
+            "component": "zapfast",
+            "version": version,
+            "build_provenance": "whatbar-build.json",
+            "files": declared,
         })
         shutil.copy2(args.setup_exe, root / "WhatBar-Backend-Setup.exe")
         shutil.copy2(args.cli_exe, root / "WhatBar-Installer.exe")

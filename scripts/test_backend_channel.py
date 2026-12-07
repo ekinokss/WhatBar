@@ -28,6 +28,7 @@ class ChannelTests(unittest.TestCase):
     def test_newer_upstream_is_available(self) -> None:
         record = copy.deepcopy(self.record)
         record["tag"] = "backend-v0.22.0"
+        record["release_url"] = "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.22.0"
         record["upstream_version"] = "0.22.0"
         record["compatibility_revision"] = 1
         result = channel.decision(record, "0.21.3", 1, "1.0.1.0", "prerelease")
@@ -37,6 +38,7 @@ class ChannelTests(unittest.TestCase):
     def test_same_upstream_newer_revision_is_available(self) -> None:
         record = copy.deepcopy(self.record)
         record["tag"] = "backend-v0.21.3-r2"
+        record["release_url"] = "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3-r2"
         record["compatibility_revision"] = 2
         result = channel.decision(record, "0.21.3", 1, "1.0.1.0", "prerelease")
         self.assertTrue(result["available"])
@@ -66,6 +68,25 @@ class ChannelTests(unittest.TestCase):
         result = channel.decision(self.record, "0.21.0", 1, "0.1.0.0", "prerelease")
         self.assertFalse(result["available"])
         self.assertEqual(result["reason"], "widget_incompatible")
+
+
+    def test_non_official_release_url_is_rejected(self) -> None:
+        record = copy.deepcopy(self.record)
+        record["release_url"] = "https://example.invalid/WhatBar/releases/tag/backend-v0.21.3"
+        with self.assertRaises(channel.ChannelError):
+            channel.validate(record)
+
+    def test_non_official_asset_name_is_rejected(self) -> None:
+        record = copy.deepcopy(self.record)
+        record["asset"]["name"] = "zapfast-official.exe"
+        with self.assertRaises(channel.ChannelError):
+            channel.validate(record)
+
+    def test_unknown_channel_is_rejected(self) -> None:
+        record = copy.deepcopy(self.record)
+        record["channel"] = "nightly"
+        with self.assertRaises(channel.ChannelError):
+            channel.validate(record)
 
     def test_malformed_tag_is_rejected(self) -> None:
         record = copy.deepcopy(self.record)

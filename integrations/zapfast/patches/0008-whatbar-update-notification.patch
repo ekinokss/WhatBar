@@ -19,17 +19,138 @@ index 7c28603..cd05e87 100644
  pub mod wallpaper;
  pub mod whatbar;
 +pub mod whatbar_update;
+diff --git a/src/ui/mod.rs b/src/ui/mod.rs
+index 9f4b177..214d3b4 100644
+--- a/src/ui/mod.rs
++++ b/src/ui/mod.rs
+@@ -561,7 +561,15 @@ const BANNER_MIN_CONTENT: f32 = 320.0;
+ fn banner(app: &mut App, ui: &mut egui::Ui) {
+     let palette = app.palette;
+     let update = app.update.clone();
+-    let (icon, text, color, retry, download) = match &app.link {
++    // A WhatBar backend update is visible everywhere the connection banner
++    // is, not only in Settings. It is independent of ZapFast's own updater,
++    // which the compatibility build never uses.
++    let backend = if crate::updates::MANAGED_BY_WHATBAR {
++        crate::whatbar_update::available_release()
++    } else {
++        None
++    };
++    let (icon, text, color, retry, download, backend) = match &app.link {
+         LinkStatus::Connected if app.syncing => (
+             Icon::Refresh,
+             match app.sync_percent {
+@@ -574,7 +582,24 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+             palette.accent,
+             false,
+             None,
++            None,
+         ),
++        LinkStatus::Connected if backend.is_some() => {
++            let backend = backend.as_ref().expect("checked above");
++            (
++                Icon::Info,
++                crate::i18n::gettext(
++                    app.locale,
++                    "WhatBar backend {version} (revision {revision}) is available",
++                )
++                .replace("{version}", &backend.upstream_version)
++                .replace("{revision}", &backend.compatibility_revision.to_string()),
++                palette.accent,
++                false,
++                None,
++                Some(backend.clone()),
++            )
++        }
+         LinkStatus::Connected if update.is_some() => {
+             let update = update.as_ref().expect("checked above");
+             (
+@@ -584,6 +609,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+                 palette.accent,
+                 false,
+                 Some(update.url.clone()),
++                None,
+             )
+         }
+         LinkStatus::Connected => return,
+@@ -593,6 +619,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+             palette.secondary,
+             false,
+             None,
++            None,
+         ),
+         LinkStatus::Disconnected { reason } => (
+             Icon::WifiOff,
+@@ -601,6 +628,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+             palette.warning,
+             true,
+             None,
++            None,
+         ),
+         LinkStatus::Failed(message) => (
+             Icon::CircleAlert,
+@@ -608,6 +636,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+             palette.danger,
+             true,
+             None,
++            None,
+         ),
+         LinkStatus::Unlinked { .. } | LinkStatus::LoggedOut => (
+             Icon::Smartphone,
+@@ -615,6 +644,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+             palette.warning,
+             false,
+             None,
++            None,
+         ),
+     };
+     egui::Panel::top("banner")
+@@ -637,10 +667,24 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+                 // sync must not redraw every message just to spin this icon.
+                 theme::icon(ui, icon, 15.0, color);
+                 theme::text(ui, text, theme::medium(13.0), palette.text);
+-                if retry || download.is_some() {
++                if retry || download.is_some() || backend.is_some() {
+                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                         ui.add_space(room.right);
+-                        if download.is_some() {
++                        if let Some(release) = &backend {
++                            if theme::soft_button(
++                                ui,
++                                &palette,
++                                Some(Icon::Download),
++                                &crate::i18n::gettext(app.locale, "Update"),
++                                false,
++                            )
++                            .clicked()
++                                && !crate::whatbar_update::spawn_installer(release)
++                            {
++                                ui.ctx()
++                                    .open_url(egui::OpenUrl::new_tab(release.url.clone()));
++                            }
++                        } else if download.is_some() {
+                             if theme::soft_button(
+                                 ui,
+                                 &palette,
 diff --git a/src/ui/settings.rs b/src/ui/settings.rs
-index cfbb1e8..13ac9f5 100644
+index cfbb1e8..eecea56 100644
 --- a/src/ui/settings.rs
 +++ b/src/ui/settings.rs
-@@ -710,13 +710,20 @@ fn sections(app: &App) -> Vec<Section> {
+@@ -710,13 +710,32 @@ fn sections(app: &App) -> Vec<Section> {
          );
      }
      if crate::updates::MANAGED_BY_WHATBAR {
 +        let description = crate::whatbar_update::status_text();
-+        let action = crate::whatbar_update::action_url();
-+        let button_label = crate::i18n::gettext(locale, "Open WhatBar release");
++        let available = crate::whatbar_update::available_release();
++        let installer = crate::whatbar_update::installer_path();
++        let button_label = crate::i18n::gettext(
++            locale,
++            if installer.is_some() {
++                "Update with WhatBar"
++            } else {
++                "Open WhatBar release"
++            },
++        );
          system.row(
              translated(locale, "Updates"),
 -            translated(
@@ -40,10 +161,14 @@ index cfbb1e8..13ac9f5 100644
 +            Text::from(description),
 +            move |ui, _| {
 +                crate::whatbar_update::tick(ui.ctx());
-+                if let Some(url) = &action
++                if let Some(release) = &available
 +                    && ui.button(button_label).clicked()
 +                {
-+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
++                    if crate::whatbar_update::spawn_installer(release) {
++                        return;
++                    }
++                    ui.ctx()
++                        .open_url(egui::OpenUrl::new_tab(release.url.clone()));
 +                }
 +            },
          );
@@ -51,10 +176,10 @@ index cfbb1e8..13ac9f5 100644
          system.toggle(
 diff --git a/src/whatbar_update.rs b/src/whatbar_update.rs
 new file mode 100644
-index 0000000..c7c4e7c
+index 0000000..8a50639
 --- /dev/null
 +++ b/src/whatbar_update.rs
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,391 @@
 +//! WhatBar-managed backend update notification.
 +//!
 +//! The compatibility build never uses ZapFast's upstream updater. This module
@@ -70,9 +195,15 @@ index 0000000..c7c4e7c
 +use std::sync::{Mutex, OnceLock};
 +use std::time::{Duration, Instant};
 +
-+/// Bumped whenever WhatBar republishes the same upstream version with a new
-+/// compatibility fix. Keep this in sync with the backend channel record.
-+pub const COMPATIBILITY_REVISION: u32 = 1;
++/// The compatibility revision is written by the release build before
++/// compilation, so the executable carries the actual revision rather than a
++/// shared source constant.
++pub fn compatibility_revision() -> u32 {
++    include_str!("../whatbar-compat-revision.txt")
++        .trim()
++        .parse()
++        .unwrap_or(1)
++}
 +
 +const RELEASES_URL: &str = "https://api.github.com/repos/ekinokss/WhatBar/releases?per_page=30";
 +const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -169,9 +300,34 @@ index 0000000..c7c4e7c
 +    "No newer compatible WhatBar backend is available.".into()
 +}
 +
-+/// The release page for the available build, if any.
-+pub fn action_url() -> Option<String> {
-+    status().available.map(|available| available.url)
++/// The available release, if any.
++pub fn available_release() -> Option<Available> {
++    status().available
++}
++
++/// The installed update CLI, if the WhatBar setup utility placed it there.
++pub fn installer_path() -> Option<std::path::PathBuf> {
++    let base = std::env::var_os("LOCALAPPDATA")?;
++    let path = std::path::PathBuf::from(base)
++        .join("Programs")
++        .join("WhatBar")
++        .join("WhatBar-Installer.exe");
++    path.is_file().then_some(path)
++}
++
++/// Starts the installed WhatBar update CLI for this release. The CLI owns the
++/// consent prompt, digest verification, recovery backup, replacement and
++/// restart; ZapFast only starts it and never replaces its own executable.
++pub fn spawn_installer(release: &Available) -> bool {
++    let Some(path) = installer_path() else {
++        return false;
++    };
++    std::process::Command::new(path)
++        .arg("update")
++        .arg("--tag")
++        .arg(&release.tag)
++        .spawn()
++        .is_ok()
 +}
 +
 +fn backoff(failures: u32) -> Duration {
@@ -236,7 +392,8 @@ index 0000000..c7c4e7c
 +        serde_json::from_str(&text).map_err(|error| error.to_string())?;
 +    let current = semver(env!("CARGO_PKG_VERSION"))
 +        .ok_or_else(|| "the build version is not semantic".to_string())?;
-+    let mut best: Option<(u64, u64, u64, u32, Available)> = None;
++    let mut best_stable: Option<(u64, u64, u64, u32, Available)> = None;
++    let mut best_prerelease: Option<(u64, u64, u64, u32, Available)> = None;
 +    let mut invalid = 0usize;
 +    for release in releases {
 +        if release.draft {
@@ -280,16 +437,23 @@ index 0000000..c7c4e7c
 +        }
 +        if record.asset.sha256.len() != 64
 +            || !record.asset.sha256.chars().all(|c| c.is_ascii_hexdigit())
-+            || record.asset.name.is_empty()
++            || !record.asset.name.starts_with("WhatBar-Backend-")
 +            || record.asset.size == 0
 +            || record.supported_widget_versions.is_empty()
-+            || !record.release_url.starts_with("https://")
 +        {
 +            invalid += 1;
 +            continue;
 +        }
++        let expected_url = format!(
++            "https://github.com/ekinokss/WhatBar/releases/tag/{}",
++            record.tag
++        );
++        if record.release_url != expected_url {
++            invalid += 1;
++            continue;
++        }
 +        let newer = version > current
-+            || (version == current && record.compatibility_revision > COMPATIBILITY_REVISION);
++            || (version == current && record.compatibility_revision > compatibility_revision());
 +        if !newer {
 +            continue;
 +        }
@@ -297,7 +461,7 @@ index 0000000..c7c4e7c
 +            tag: record.tag,
 +            upstream_version: record.upstream_version,
 +            compatibility_revision: record.compatibility_revision,
-+            channel: record.channel,
++            channel: record.channel.clone(),
 +            url: record.release_url,
 +        };
 +        let rank = (
@@ -306,15 +470,21 @@ index 0000000..c7c4e7c
 +            version.2,
 +            record.compatibility_revision,
 +        );
-+        if best
++        let slot = if record.channel == "stable" {
++            &mut best_stable
++        } else {
++            &mut best_prerelease
++        };
++        if slot
 +            .as_ref()
 +            .is_none_or(|(major, minor, patch, revision, _)| {
 +                rank > (*major, *minor, *patch, *revision)
 +            })
 +        {
-+            best = Some((rank.0, rank.1, rank.2, rank.3, candidate));
++            *slot = Some((rank.0, rank.1, rank.2, rank.3, candidate));
 +        }
 +    }
++    let best = best_stable.or(best_prerelease);
 +    if best.is_none() && invalid > 0 {
 +        return Err(format!("{invalid} invalid WhatBar release record(s)"));
 +    }
@@ -391,8 +561,21 @@ index 0000000..c7c4e7c
 +    }
 +
 +    #[test]
++    fn embedded_compatibility_revision_is_valid() {
++        assert!(compatibility_revision() >= 1);
++    }
++
++    #[test]
 +    fn backoff_is_bounded() {
 +        assert_eq!(backoff(1), BASE_BACKOFF);
 +        assert!(backoff(10) <= MAX_BACKOFF);
 +    }
 +}
+diff --git a/whatbar-compat-revision.txt b/whatbar-compat-revision.txt
+new file mode 100644
+index 0000000..56a6051
+--- /dev/null
++++ b/whatbar-compat-revision.txt
+@@ -0,0 +1 @@
++1
+\ No newline at end of file

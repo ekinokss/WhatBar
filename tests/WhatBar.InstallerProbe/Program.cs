@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.Json;
 using WhatBar.Installer;
 
 namespace WhatBar.InstallerProbe;
@@ -6,8 +8,15 @@ internal static class Program
 {
     private static int failures;
 
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--release-zip")
+        {
+            return ValidateReleaseZip(args[1]);
+        }
+        Run("update recovery plan is generated and valid", UpdateRecoveryPlan);
+        Run("automatic update recovery copies profile files", UpdateAutomaticRecovery);
+        Run("update extraction rejects traversal", UpdateExtractionRejectsTraversal);
         Run("clean install plans both components and one startup entry", CleanInstall);
         Run("missing WidBar blocks with the official Store page", MissingWidBar);
         Run("official ZapFast requires explicit replacement", OfficialRequiresExplicitReplacement);
@@ -1580,6 +1589,150 @@ internal static class Program
 
     private static bool Has(InstallPlan plan, PlanActionKind kind) =>
         plan.Actions.Any(action => action.Kind == kind);
+
+    private static void UpdateRecoveryPlan()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-update-probe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var backup = Path.Combine(root, "backup");
+            Directory.CreateDirectory(backup);
+            File.WriteAllText(Path.Combine(backup, "archive.db"), "synthetic archive");
+            File.WriteAllText(Path.Combine(backup, "credential-key.bin"), "synthetic key");
+            var profile = Path.Combine(root, "profile");
+            Directory.CreateDirectory(profile);
+            var environment = new RealFileEnvironment(Path.Combine(root, "installer"));
+            var planPath = BackendUpdateService.CreateRecoveryPlan(
+                environment, [profile], backup, Path.Combine(root, "plan"));
+            Check(planPath is not null, "recovery plan path was not returned");
+            Check(RecoveryPlanReader.TryLoad(
+                environment, planPath, [profile], out var plan, out var error), error);
+            Check(plan is not null && plan.ProfilePaths.Count == 1, "recovery plan does not cover the profile");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void UpdateAutomaticRecovery()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-update-auto-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var profile = Path.Combine(root, "profile");
+            Directory.CreateDirectory(Path.Combine(profile, "session"));
+            File.WriteAllText(Path.Combine(profile, "session", "archive.db"), "synthetic archive");
+            File.WriteAllText(Path.Combine(profile, "session", "credential-key.bin"), "synthetic key");
+            var environment = new RealFileEnvironment(Path.Combine(root, "installer"));
+            var planPath = BackendUpdateService.CreateAutomaticRecoveryPlan(
+                environment, [profile], "backend-v0.21.3-r2", out var backup);
+            Check(Directory.Exists(backup), "automatic recovery backup directory is missing");
+            Check(!backup.StartsWith(profile + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+                "automatic recovery backup was placed inside the profile");
+            Check(RecoveryPlanReader.TryLoad(
+                environment, planPath, [profile], out var plan, out var error), error);
+            Check(plan is not null && plan.ProfilePaths.Count == 1,
+                "automatic recovery plan does not cover the profile");
+            Check(File.Exists(Path.Combine(backup, "archive.db")), "archive backup is missing");
+            Check(File.Exists(Path.Combine(backup, "credential-key.bin")), "credential-key backup is missing");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void UpdateExtractionRejectsTraversal()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-update-zip-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var zip = Path.Combine(root, "unsafe.zip");
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                var entry = archive.CreateEntry("../outside.txt");
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write("unsafe");
+            }
+            var rejected = false;
+            try
+            {
+                BackendUpdateService.ExtractSafely(zip, Path.Combine(root, "out"));
+            }
+            catch (InvalidOperationException)
+            {
+                rejected = true;
+            }
+            Check(rejected, "safe extractor accepted a traversal entry");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static int ValidateReleaseZip(string zipPath)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-release-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            ZipFile.ExtractToDirectory(zipPath, root);
+            var payload = Directory.GetDirectories(root, "ZapFast-*-whatbar-compat", SearchOption.TopDirectoryOnly)
+                .Single();
+            var manifestPath = Path.Combine(payload, InstallerPaths.PayloadManifestName);
+            using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            var versionText = manifest.RootElement.GetProperty("version").GetString()
+                ?? throw new InvalidOperationException("payload version is missing");
+            var environment = new RealFileEnvironment(Path.Combine(root, "installer"));
+            var executable = Path.Combine(payload, "zapfast.exe");
+            environment.Versions[executable] = versionText;
+            var identity = PayloadIdentityValidator.Validate(
+                environment, payload, Version.Parse(versionText), out var error);
+            if (identity is null)
+            {
+                Console.WriteLine("FAIL: payload validator: " + error);
+                return 1;
+            }
+            var plan = new InstallerPlanner(environment).Plan(new InstallRequest
+            {
+                ZapFastOnly = true,
+                ZapFastSourceDirectory = payload,
+                ExpectedZapFastVersion = versionText,
+                NoStartup = true,
+                Apply = false,
+            });
+            Console.WriteLine($"PASS: payload schema {identity.Version} files={identity.Files.Count} tree={identity.TreeSha256}");
+            foreach (var action in plan.Actions)
+            {
+                Console.WriteLine($"  [{(action.Mutates ? "change" : "info")}] {action.Kind}: {action.Description}");
+            }
+            if (plan.Blockers.Count > 0)
+            {
+                Console.WriteLine("FAIL: planner blockers: " + string.Join("; ", plan.Blockers));
+                return 1;
+            }
+            if (!plan.CanApply)
+            {
+                Console.WriteLine("FAIL: read-only planner did not produce an applicable plan");
+                return 1;
+            }
+            Console.WriteLine("PASS: read-only installation planner");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.WriteLine("FAIL: release probe: " + error);
+            return 1;
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 
     private static void Run(string name, Action test)
     {

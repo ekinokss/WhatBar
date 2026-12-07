@@ -30,6 +30,7 @@ param(
     [Parameter(Mandatory = $true)][string]$WorkspacePath,
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [string]$KitRoot = (Split-Path -Parent $PSScriptRoot),
+    [int]$CompatibilityRevision = 1,
     [switch]$SkipBuild,
     [switch]$SkipTests,
     [switch]$RetainArtifact
@@ -370,6 +371,10 @@ try {
         if ($overlayRecords.Count -eq 0) { throw 'Asset overlay was not applied' }
         (Invoke-Git $source @('add', '-A')) | Out-Null
         $report.asset_overlay = @($overlayRecords)
+        if ($CompatibilityRevision -lt 1) { throw 'CompatibilityRevision must be >= 1' }
+        Set-Content -LiteralPath (Join-Path $source 'whatbar-compat-revision.txt') `
+            -Value $CompatibilityRevision -NoNewline -Encoding ascii
+        $report.compatibility_revision = $CompatibilityRevision
 
         if ($SkipBuild) {
             $report.patched_build = [ordered]@{ status = 'skipped'; exit_code = $null; log = $null; summary = $null; tests_passed = $null; tests_failed = $null; reason = 'build skipped by caller' }

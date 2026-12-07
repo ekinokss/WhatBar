@@ -31,6 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--vendor-dir", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--kit-root", required=True, type=Path)
+    parser.add_argument("--candidate-dir", type=Path)
+    parser.add_argument("--compatibility-revision", type=int, default=1)
     parser.add_argument("--whatbar-commit", required=True)
     parser.add_argument("--source-manifest", type=Path)
     args = parser.parse_args(argv)
@@ -75,8 +77,36 @@ def main(argv: list[str] | None = None) -> int:
     if not selected:
         raise SystemExit("no MPL-licensed packages were found; refusing to claim MPL source availability")
 
-    for name in ("upstream.lock", "patch-set.json", "expected-source-manifest.json"):
-        shutil.copy2(args.kit_root / name, output / "ZapFast" / name)
+    if args.candidate_dir:
+        candidate_files = {
+            "candidate-upstream.lock": "upstream.lock",
+            "candidate-patch-set.json": "patch-set.json",
+            "candidate-expected-source-manifest.json": "expected-source-manifest.json",
+        }
+        for source_name, destination_name in candidate_files.items():
+            source = args.candidate_dir / source_name
+            if not source.is_file():
+                raise SystemExit(f"candidate source kit file is missing: {source}")
+            shutil.copy2(source, output / "ZapFast" / destination_name)
+    else:
+        for name in ("upstream.lock", "patch-set.json", "expected-source-manifest.json"):
+            shutil.copy2(args.kit_root / name, output / "ZapFast" / name)
+    if args.compatibility_revision < 1:
+        raise SystemExit("compatibility revision must be >= 1")
+    (output / "ZapFast" / "COMPATIBILITY-REVISION.txt").write_text(
+        str(args.compatibility_revision) + "\n", encoding="ascii"
+    )
+    (output / "ZapFast" / "RECONSTRUCT.md").write_text(
+        "# Exact candidate reconstruction\n\n"
+        "Use the bundled pin, patch set, source manifest and patches:\n\n"
+        "```powershell\n"
+        "pwsh -NoProfile -File .\\reconstruct.ps1 `\n"
+        f"  -WorkspacePath <new-directory> -CompatibilityRevision {args.compatibility_revision}\n"
+        "```\n\n"
+        "This writes the compatibility revision into the build before the source\n"
+        "manifest is verified. Do not fuzzy-apply a patch; a conflict is a failure.\n",
+        encoding="utf-8",
+    )
     copy_tree(args.kit_root / "patches", output / "ZapFast" / "patches")
     shutil.copy2(args.kit_root / "scripts" / "reconstruct.ps1", output / "ZapFast" / "reconstruct.ps1")
     copy_tree(args.kit_root / "assets", output / "ZapFast" / "assets")
