@@ -43,10 +43,10 @@ jobs:
           Write-Host 'Persisted checkout credentials are absent.'
           exit 0
 
-      - name: Set up .NET 8
+      - name: Set up .NET 10
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Build installer and run synthetic contracts
         shell: pwsh
@@ -58,7 +58,7 @@ jobs:
           dotnet restore tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -p:Platform=x64
           dotnet build src\WhatBar.Installer\WhatBar.Installer.csproj -c Release -p:Platform=x64
           dotnet build tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -c Release -p:Platform=x64
-          & tests\WhatBar.InstallerProbe\bin\x64\Release\net8.0-windows\WhatBar.InstallerProbe.exe 2>&1 |
+          & tests\WhatBar.InstallerProbe\bin\x64\Release\net10.0-windows\WhatBar.InstallerProbe.exe 2>&1 |
             Tee-Object -FilePath (Join-Path $report 'installer-contract-probe.log')
           if ($LASTEXITCODE -ne 0) { throw "Installer contract probe failed with exit $LASTEXITCODE" }
 
@@ -68,7 +68,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $report = Join-Path $env:RUNNER_TEMP 'whatbar-package-report'
           dotnet build tests\WhatBar.BridgeProbe\WhatBar.BridgeProbe.csproj -c Release -p:Platform=x64
-          & tests\WhatBar.BridgeProbe\bin\x64\Release\net8.0\WhatBar.BridgeProbe.exe selftest 2>&1 |
+          & tests\WhatBar.BridgeProbe\bin\x64\Release\net10.0\WhatBar.BridgeProbe.exe selftest 2>&1 |
             Tee-Object -FilePath (Join-Path $report 'bridgeprobe-selftest.log')
           if ($LASTEXITCODE -ne 0) { throw "BridgeProbe selftest failed with exit $LASTEXITCODE" }
 

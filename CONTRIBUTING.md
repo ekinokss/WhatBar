@@ -20,14 +20,15 @@ authority for account, message, read and call state.
 
 ## Building and testing
 
-Prerequisites: Windows 11, .NET 8 SDK, Visual Studio 2022 Build Tools or
-equivalent MSBuild, PowerShell 7 and Git. The ZapFast compatibility build also
-uses the repository-pinned Rust 1.98.0 toolchain.
+Prerequisites: Windows 11, .NET 10 SDK, an MSBuild installation that supports
+the Windows Application Packaging Project/DesktopBridge targets, PowerShell 7
+and Git. The ZapFast compatibility build also uses the repository-pinned Rust
+1.98.0 toolchain.
 
 ```powershell
 dotnet build src\WhatBar.Widget\WhatBar.Widget.csproj -c Release -p:Platform=x64
 dotnet build tests\WhatBar.BridgeProbe\WhatBar.BridgeProbe.csproj -c Release -p:Platform=x64
-& tests\WhatBar.BridgeProbe\bin\x64\Release\net8.0\WhatBar.BridgeProbe.exe selftest
+& tests\WhatBar.BridgeProbe\bin\x64\Release\net10.0\WhatBar.BridgeProbe.exe selftest
 ```
 
 The isolated WinUI probe is for synthetic visual checks only. It must not be

@@ -1,7 +1,10 @@
 # Package footprint assessment
 
-Status: investigation and local package-build experiment. No trim is included
-in the installer PR and no trimmed package is published.
+Status: historical investigation and local package-build experiment. No trim is
+included in the installer PR and no trimmed package is published. The package
+measurements below describe the earlier .NET 8 experiment; the current M7F-F
+Store package is a self-contained .NET 10.0.15 build and its exact size and hash
+are recorded in the M7F-F release record.
 
 ## Current package
 
@@ -30,7 +33,7 @@ WhatBar source has no references to WebView2, Windows AI/ML, ONNX, DirectML or
 `System.Numerics.Tensors`. The widget uses WinUI, WinRT projections, WidBar SDK,
 notifications and its existing bridge. The package still needs
 `Microsoft.WinUI.dll`, the Windows App SDK base/runtime/foundation/interactive
-pieces and the .NET 8 runtime.
+pieces and the .NET 8 runtime used by that historical build.
 
 ## Local trim experiment
 

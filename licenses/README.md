@@ -5,10 +5,10 @@ snapshot.
 
 ## Release SBOMs
 
-- `release-sbom/zapfast-v0.21.3-windows-x64.cdx.json` — 555-component Rust
+- `release-sbom/zapfast-v0.21.3-windows-x64.cdx.json` - 555-component Rust
   release graph.
-- `release-sbom/whatbar-0.1.0-windows-x64.cdx.json` — 21-component WhatBar MSIX
-  graph.
+- `release-sbom/whatbar-1.0.0.0-windows-x64.cdx.json` - 25-component WhatBar
+  1.0.0.0 net10 Store MSIX graph.
 
 See `release-sbom/README.md` for the exact source, hashes and limitations.
 The corrected SBOM is embedded in the M7F-F package; the accepted M7F-C
@@ -36,9 +36,13 @@ Exact texts from the packages used by the current WhatBar build:
 - `Microsoft-WebView2-1.0.3719.77-NOTICE.txt`
 - `Microsoft-WindowsML-2.4.89-license.txt`
 - `Microsoft-WindowsML-2.4.89-ThirdPartyNotices.txt`
-- `dotnet-runtime-LICENSE.txt` - exact .NET 10.0.15 installer text for
-  `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` and the WPF native
-  files. It contains no unmodified-code indemnity exception.
+- `dotnet-runtime-LICENSE.txt` - normalized plain-text transcription of the
+  exact .NET 10.0.15 installer license for `coreclr.dll`,
+  `Microsoft.DiaSymReader.Native.amd64.dll` and the WPF native files. The
+  source MSI license text has SHA-256
+  `7F4C41F77DABF6D51B3F858D8F56D0E092696E5520C7B67D78B79A190E634BD6`;
+  bullets and non-breaking spaces were normalized for readable packaging. The
+  text contains no unmodified-code indemnity exception.
 - `dotnet-runtime-ThirdPartyNotices.txt` - .NET 10.0.15 third-party notices.
 - `dotnet-runtime-MIT.txt` - MIT license for the .NET runtime pack, apphost and
   other MIT-licensed .NET files.

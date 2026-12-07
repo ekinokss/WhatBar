@@ -68,7 +68,9 @@ their own terms:
 - Windows App SDK 2.6.4 / Windows App Runtime 2.6.4;
 - Microsoft.VCLibs 14.0;
 - WebView2 1.0.3719.77;
-- .NET 8 runtime;
+- .NET 10.0.15 runtime in the self-contained Store widget;
+- .NET 10 Desktop Runtime as a separately installed prerequisite for the
+  framework-dependent backend setup/CLI, not redistributed in the backend ZIP;
 - Windows ML/ONNX Runtime and DirectML notices are retained in `licenses/`
   even though the final trimmed package does not carry their binaries.
 
@@ -81,8 +83,13 @@ application to add significant primary functionality, to be licensed to end
 users under terms at least as protective as Microsoft's, and to carry an
 indemnity for Microsoft. WhatBar ships under MIT and has no separate end-user
 licence or indemnity flow. The bundled notices do not by themselves grant
-redistribution rights. Owner/legal review must resolve or accept this gap before
-public distribution; do not claim it is cleared.
+redistribution rights. This gap applies to the self-contained Store widget,
+which redistributes Microsoft runtime/SDK binaries. A framework-dependent
+backend removes the Microsoft runtime binaries from that ZIP, but it does not
+eliminate Microsoft's terms for the apphost, SDK or any Microsoft component, and
+it does not by itself satisfy the Store package's redistribution conditions.
+Owner/legal review must resolve or accept this gap before public distribution;
+do not claim it is cleared.
 
 ## MPL-2.0 corresponding source
 
