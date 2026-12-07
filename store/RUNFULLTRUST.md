@@ -16,7 +16,7 @@ package declares exactly one restricted capability:
   current user's local application data and connects to an authenticated,
   user-scoped named pipe published by the separately installed ZapFast
   compatibility backend.
-- **Packaged desktop host.** The widget is a self-contained WinUI 3/.NET 8
+- **Packaged desktop host.** The widget is a self-contained WinUI 3/.NET 10
   desktop process. It is not a UWP app and cannot run inside the app container
   with the same host and named-pipe integration.
 

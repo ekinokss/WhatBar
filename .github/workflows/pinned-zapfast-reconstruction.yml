@@ -52,10 +52,10 @@ jobs:
           Write-Host 'Persisted checkout credentials are absent.'
           exit 0
 
-      - name: Set up .NET 8
+      - name: Set up .NET 10
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Install pinned Rust toolchain
         shell: pwsh
@@ -113,7 +113,7 @@ jobs:
           if ($buildExit -ne 0) { throw "BridgeProbe build failed with exit $buildExit" }
 
           $selftestLog = Join-Path $report 'bridgeprobe-selftest.log'
-          $selftestOutput = & tests\WhatBar.BridgeProbe\bin\x64\Release\net8.0\WhatBar.BridgeProbe.exe selftest 2>&1
+          $selftestOutput = & tests\WhatBar.BridgeProbe\bin\x64\Release\net10.0\WhatBar.BridgeProbe.exe selftest 2>&1
           $selftestExit = $LASTEXITCODE
           $selftestOutput | Tee-Object -FilePath $selftestLog | ForEach-Object { Write-Host $_ }
           if ($selftestExit -ne 0) { throw "BridgeProbe selftest failed with exit $selftestExit" }

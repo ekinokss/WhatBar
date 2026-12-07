@@ -22,18 +22,29 @@ Status: review items, not legal advice. No clearance is claimed.
 
 - The Store widget is distributed by Microsoft Store and re-signed by Microsoft
   after certification. The project does not apply the development certificate.
-- The final M7F-C MSIX embeds the WhatBar MIT license, `THIRD-PARTY-NOTICES.md`,
-  the exact dependency license texts under `Licenses/`, the release SBOM files
-  and a local `Licenses/notices.html`. The standalone window has a **Licenses**
-  action that opens the bundled page.
+- The final M7F-F net10 MSIX embeds the WhatBar MIT license,
+  `THIRD-PARTY-NOTICES.md`, the exact dependency license texts under
+  `Licenses/`, the corrected 25-component release SBOM and a local
+  `Licenses/notices.html`. The standalone window has a **Licenses** action that
+  opens the bundled page. The M7F-F package adds the Microsoft Windows SDK
+  license for `Microsoft.Windows.SDK.NET.dll`/`WinRT.Runtime.dll` and the .NET
+  10.0.15 MIT attribution; the earlier M7F-C package is superseded.
 - The compatible ZapFast backend and its setup/CLI utilities are distributed
   separately and remain **unsigned**. The listing, window and release notes
   disclose this. Checksums are the primary integrity guidance; a GitHub
   attestation is mentioned only conditionally, when it covers the exact
   artifact hash. Neither is Authenticode or a verified publisher identity.
-- The backend links MPL-2.0 components. MPL 2.0 §3.2 requires the corresponding
-  source to be made available while the executable is distributed, and §3.4
-  requires notices to be retained. The license text does not impose a fixed
+- The M7F-F backend setup/CLI are framework-dependent .NET 10 apphosts. They do
+  not redistribute `coreclr.dll`, `hostfxr.dll`, `hostpolicy.dll`, the WPF
+  native files or the Windows SDK projections, so the backend ZIP carries no
+  Microsoft runtime binary. The official .NET 10 Desktop Runtime is a
+  separately installed Microsoft-licensed prerequisite. Framework dependence
+  reduces the backend's redistribution footprint but is not a legal clearance
+  and does not remove Microsoft's terms for the apphost or any other Microsoft
+  component.
+- The backend links MPL-2.0 components. MPL 2.0 section 3.2 requires the
+  corresponding source to be made available while the executable is
+  distributed, and section 3.4 requires notices to be retained. The license text does not impose a fixed
   retention period. The release candidate includes the source kit, crate
   archives and instructions; keep them available for as long as the binary is
   distributed and state how recipients can obtain them.

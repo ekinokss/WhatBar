@@ -30,8 +30,17 @@ lightweight notification display, not a second WhatsApp client.
 - WidBar 1.3.x; the current qualification used WidBar 1.3.8.0.
 - ZapFast 0.21.3 with the WhatBar compatibility patch series in this
   repository. A stock ZapFast does not expose the WhatBar bridge.
-- .NET 8 SDK, Visual Studio 2022 Build Tools (or equivalent MSBuild), Rust
-  1.98.0 and PowerShell 7 for building from source.
+- .NET 10 SDK (10.0.404 or later) and an MSBuild installation that can resolve
+  both .NET 10 and the Windows Application Packaging Project/DesktopBridge
+  targets; the current Windows 11 qualification used a task-local .NET 10 SDK
+  plus the Windows SDK `MakeAppx` fallback described in
+  `store/M7F-F-SUPPORTED-RUNTIME.md`. Rust 1.98.0 and PowerShell 7 are needed
+  only for the ZapFast compatibility build.
+
+The Store widget is self-contained .NET 10. The separately downloaded backend
+setup and CLI are framework-dependent and require the official Microsoft .NET
+10 Desktop Runtime 10.0.x (x64) to be installed. The runtime is not included in
+the backend ZIP and remains subject to Microsoft's own terms.
 
 ## Status
 
