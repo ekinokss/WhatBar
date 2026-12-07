@@ -65,10 +65,8 @@ produces a matching subject digest.
 ## Release notes
 
 The current user-facing release notes are
-`docs/public/RELEASE-NOTES-0.21.3-m7e-e.md`, staged as the separate
-`RELEASE-NOTES.md` asset. They state the unsigned status, exact backend
-identity, installer changes, verification results, the recommended download and
-the separation from the Store widget.
+`docs/public/RELEASE-NOTES-0.21.3.md`. The M7E-E notes are retained as a
+historical audit record at `docs/audits/m7e-e-release-notes-historical.md`.
 
 ## Artifact attestation workflow
 
