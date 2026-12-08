@@ -129,8 +129,14 @@ Dry-run:
 gh workflow run backend-release-publish.yml \
   -f candidate_run_id=<successful-evaluation-run-id> \
   -f confirm=dry-run \
-  -f channel=prerelease
+  -f channel=prerelease \
+  -f attest=false
 ```
+
+A qualification dry run may set `attest=true` to create and immediately verify a
+public GitHub/Sigstore build attestation for the exact candidate ZIP. This
+creates a public transparency-log entry and requires explicit owner approval;
+it never creates a release or tag.
 
 Publication (owner approval required):
 

@@ -26,6 +26,11 @@ on:
         type: choice
         default: prerelease
         options: [stable, prerelease]
+      attest:
+        description: Create and verify a public GitHub build attestation (dry run only)
+        required: false
+        type: boolean
+        default: false
   workflow_run:
     workflows: [upstream-compatibility-evaluation]
     types: [completed]
@@ -212,12 +217,50 @@ jobs:
     needs: verify
     if: needs.verify.outputs.publish != 'true' && needs.verify.outputs.has_candidate == 'true'
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
     steps:
       - name: Download verified candidate
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
           name: verified-backend-release
           path: verified
+
+      - name: Attest exact candidate for verification
+        if: inputs.attest == true
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: verified/WhatBar-Backend-*-m8a.zip
+
+      - name: Verify the public GitHub attestation
+        if: inputs.attest == true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem verified -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
+          gh attestation verify $zip.FullName --repo ${{ github.repository }} --format json |
+            Set-Content verified/attestation-verify.json -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub attestation verification failed.' }
+          $result = Get-Content verified/attestation-verify.json -Raw | ConvertFrom-Json
+          if (@($result).Count -eq 0) { throw 'GitHub returned no verified attestation.' }
+
+      - name: Upload dry-run evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: publication-dry-run-evidence
+          path: |
+            verified/backend-channel.json
+            verified/qualification.json
+            verified/candidate-metadata.json
+            verified/attestation-verify.json
+            verified/WhatBar-Backend-*.sha256.txt
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Print dry-run plan
         shell: pwsh
