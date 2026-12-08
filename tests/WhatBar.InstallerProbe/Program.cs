@@ -1872,9 +1872,10 @@ internal static class Program
                 environment, result.PlanPath, [config, stateRoot], out var plan, out var error), error);
             Check(plan is not null && plan.Accounts.Count == 1, "account backup was not recorded");
             Check(!plan!.Accounts[0].ArchivePlaintext, "encrypted archive was treated as plaintext");
-            Check(plan.Accounts[0].Credential is not null, "Credential Manager backup was not recorded");
-            Check(File.Exists(plan.Accounts[0].Credential!.BackupPath), "credential backup is missing");
-            var protectedBytes = File.ReadAllBytes(plan.Accounts[0].Credential.BackupPath);
+            var credential = plan.Accounts[0].Credential;
+            Check(credential is not null, "Credential Manager backup was not recorded");
+            Check(File.Exists(credential!.BackupPath), "credential backup is missing");
+            var protectedBytes = File.ReadAllBytes(credential.BackupPath);
             var recovered = WindowsCredentialStore.Unprotect(protectedBytes);
             Check(recovered.SequenceEqual(secret), "protected credential did not round-trip");
             CryptographicOperations.ZeroMemory(recovered);
