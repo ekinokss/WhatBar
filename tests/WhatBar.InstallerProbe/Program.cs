@@ -44,6 +44,7 @@ internal static class Program
         Run("update helper installs and replaces inside the journal", UpdaterLifecycle);
         Run("updater replaces a running helper", UpdaterRunningReplacement);
         Run("updater removal is journaled", UpdaterRemoval);
+        Run("store and legacy WhatBar identities are recognised", StoreIdentityCompatibility);
         Run("clean install plans both components and one startup entry", CleanInstall);
         Run("missing WidBar blocks with the official Store page", MissingWidBar);
         Run("official ZapFast requires explicit replacement", OfficialRequiresExplicitReplacement);
@@ -137,6 +138,24 @@ internal static class Program
         TestFixtures.CreateMsix(environment);
         TestFixtures.CreatePayload(environment, TestFixtures.Source, "0.21.3");
         return environment;
+    }
+
+    private static void StoreIdentityCompatibility()
+    {
+        var real = Base();
+        real.Packages.Add(new PackageInfo(
+            "ekinoks.WhatBar", "1.0.1.0",
+            InstallerPaths.WhatBarStorePublisher, @"C:\Program Files\WindowsApps\WhatBar", false));
+        var detected = new InstallationDetector(real).Detect();
+        Check(detected.WhatBar.Installed && detected.WhatBar.Version == new Version(1, 0, 1, 0),
+            "real Store identity was not recognised");
+
+        var legacy = Base();
+        legacy.Packages.Add(new PackageInfo(
+            "WhatBar.Widget", "0.1.0.0", "CN=WhatBar-Dev", @"C:\layout", false));
+        var legacyDetected = new InstallationDetector(legacy).Detect();
+        Check(legacyDetected.WhatBar.Installed && legacyDetected.WhatBar.Version == new Version(0, 1, 0, 0),
+            "legacy development identity was not recognised");
     }
 
     private static void CleanInstall()
