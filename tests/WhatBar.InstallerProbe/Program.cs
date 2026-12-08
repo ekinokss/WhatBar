@@ -2136,6 +2136,18 @@ internal static class Program
             Path.Combine(target, "whatbar-build.json")) == 5,
             "stale downgrade changed the backend");
 
+        var widgetMismatch = RequestFor(source6, 5) with
+        {
+            ExpectedWidgetVersion = new Version(1, 0, 0, 0),
+        };
+        var widgetPlan = new InstallerPlanner(environment).Plan(widgetMismatch);
+        Check(widgetPlan.CanApply, "widget mismatch update planned");
+        Check(!new InstallerExecutor(environment).Execute(widgetPlan, widgetMismatch with { Apply = true }),
+            "a changed widget identity admission was accepted");
+        Check(BackendUpdateService.ReadInstalledRevisionFrom(
+            Path.Combine(target, "whatbar-build.json")) == 5,
+            "a changed widget identity changed the backend");
+
         var competingA = RequestFor(source6, 5);
         var competingB = RequestFor(source6, 5);
         var planA = new InstallerPlanner(environment).Plan(competingA);
