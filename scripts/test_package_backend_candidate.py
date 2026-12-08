@@ -44,8 +44,8 @@ class PackageTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def run_package(self, source: Path | None = None) -> int:
-        return package.main([
+    def run_package(self, source: Path | None = None, extra: list[str] | None = None) -> int:
+        arguments = [
             "--candidate-exe", str(self.exe),
             "--setup-exe", str(self.setup),
             "--cli-exe", str(self.cli),
@@ -64,7 +64,10 @@ class PackageTests(unittest.TestCase):
             "--cargo-metadata", str(self.metadata),
             "--repo-root", str(self.repo),
             "--output", str(self.output),
-        ])
+        ]
+        if extra:
+            arguments.extend(extra)
+        return package.main(arguments)
 
     def test_packages_exact_inputs_and_channel(self) -> None:
         self.assertEqual(self.run_package(), 0)
@@ -94,6 +97,25 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(channel["asset"]["sha256"],
                          hashlib.sha256(self.output.read_bytes()).hexdigest().upper())
         self.assertEqual(channel["tag"], "backend-v0.22.0")
+
+    def test_build_context_is_recorded_truthfully(self) -> None:
+        self.assertEqual(self.run_package(extra=[
+            "--toolchain", "rustc 1.98.0 / cargo 1.98.0",
+            "--build-workflow", "upstream-compatibility-evaluation",
+            "--build-run-id", "12345",
+            "--build-run-url", "https://github.com/ekinokss/WhatBar/actions/runs/12345",
+            "--built-at", "2026-12-08T00:00:00+00:00",
+        ]), 0)
+        with zipfile.ZipFile(self.output) as archive:
+            build = json.loads(archive.read(
+                "ZapFast-0.22.0-whatbar-compat/whatbar-build.json"))
+            self.assertEqual(build["build_context"]["kind"], "github-actions")
+            self.assertEqual(build["build_context"]["workflow"],
+                             "upstream-compatibility-evaluation")
+            self.assertEqual(build["build_context"]["run_id"], "12345")
+            self.assertEqual(build["build_context"]["run_url"],
+                             "https://github.com/ekinokss/WhatBar/actions/runs/12345")
+            self.assertEqual(build["toolchain"], "rustc 1.98.0 / cargo 1.98.0")
 
     def test_pre_1980_source_timestamp_is_normalized(self) -> None:
         old = self.source / "MPL" / "README.md"

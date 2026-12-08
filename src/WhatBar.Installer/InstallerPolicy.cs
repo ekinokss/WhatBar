@@ -23,37 +23,44 @@ internal static class InstallerPolicy
         ["install"] = Rule(
             [PlanActionKind.InstallWhatBar, PlanActionKind.UpdateWhatBar,
              PlanActionKind.InstallZapFast, PlanActionKind.UpdateZapFast,
+             PlanActionKind.InstallUpdater, PlanActionKind.UpdateUpdater,
              PlanActionKind.WriteStartup, PlanActionKind.RemoveStartup],
             []),
         ["replace-official"] = Rule(
             [PlanActionKind.InstallWhatBar, PlanActionKind.UpdateWhatBar,
              PlanActionKind.InstallZapFast, PlanActionKind.ReplaceOfficialZapFast,
+             PlanActionKind.InstallUpdater, PlanActionKind.UpdateUpdater,
              PlanActionKind.RemoveOfficialStartup,
              PlanActionKind.WriteStartup, PlanActionKind.RemoveStartup],
             [PlanActionKind.InstallZapFast, PlanActionKind.ReplaceOfficialZapFast]),
         ["update-compatibility"] = Rule(
             [PlanActionKind.InstallWhatBar, PlanActionKind.UpdateWhatBar,
              PlanActionKind.UpdateZapFast,
+             PlanActionKind.InstallUpdater, PlanActionKind.UpdateUpdater,
              PlanActionKind.WriteStartup, PlanActionKind.RemoveStartup],
             [PlanActionKind.UpdateZapFast]),
         ["install-backend"] = Rule(
             [PlanActionKind.InstallZapFast, PlanActionKind.ReplaceOfficialZapFast,
+             PlanActionKind.InstallUpdater, PlanActionKind.UpdateUpdater,
              PlanActionKind.RemoveOfficialStartup,
              PlanActionKind.WriteStartup, PlanActionKind.RemoveStartup],
             [PlanActionKind.InstallZapFast]),
         ["update-backend"] = Rule(
             [PlanActionKind.UpdateZapFast,
+             PlanActionKind.InstallUpdater, PlanActionKind.UpdateUpdater,
              PlanActionKind.WriteStartup, PlanActionKind.RemoveStartup],
             [PlanActionKind.UpdateZapFast]),
         ["uninstall-all"] = Rule(
             [PlanActionKind.UninstallWhatBar, PlanActionKind.UninstallZapFast,
+             PlanActionKind.RemoveUpdater,
              PlanActionKind.RemoveStartup],
             []),
         ["uninstall-whatbar"] = Rule(
             [PlanActionKind.UninstallWhatBar, PlanActionKind.RemoveStartup],
             []),
         ["uninstall-zapfast"] = Rule(
-            [PlanActionKind.UninstallZapFast, PlanActionKind.RemoveStartup],
+            [PlanActionKind.UninstallZapFast, PlanActionKind.RemoveUpdater,
+             PlanActionKind.RemoveStartup],
             []),
     };
 

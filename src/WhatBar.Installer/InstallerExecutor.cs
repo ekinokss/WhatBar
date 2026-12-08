@@ -320,6 +320,15 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                 if (action.Target is null) throw new InvalidOperationException("Compatible ZapFast source is missing");
                 InstallBackend(action, journal, update: action.Kind == PlanActionKind.UpdateZapFast);
                 break;
+            case PlanActionKind.InstallUpdater:
+            case PlanActionKind.UpdateUpdater:
+                if (action.Target is null) throw new InvalidOperationException("The next update helper is missing");
+                InstallUpdater(action, journal);
+                break;
+            case PlanActionKind.RemoveUpdater:
+                if (action.Target is null) throw new InvalidOperationException("The update helper path is missing");
+                RemoveUpdater(action, journal);
+                break;
             case PlanActionKind.WriteStartup:
                 if (action.Target is null) throw new InvalidOperationException("Startup command is missing");
                 environment.SetRunValue(InstallerPaths.StartupValueName, action.Target);
@@ -410,6 +419,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                 environment.MoveDirectory(destination, backup);
                 journal.Transition.Phase = "backup_moved";
                 InstallJournal.Write(environment, journal);
+                QualificationPause("backend-backup_moved");
             }
             environment.MoveDirectory(staging, destination);
             journal.Transition.Phase = "activated";
@@ -446,6 +456,159 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             throw;
         }
     }
+
+    private void InstallUpdater(PlanAction action, InstallJournal.Record journal)
+    {
+        var source = Path.GetFullPath(action.Target!);
+        var destination = Path.GetFullPath(InstallerPaths.UpdaterPath(environment.LocalAppData));
+        var suffix = Suffix(journal);
+        var staging = destination + ".staging-" + suffix;
+        var backup = destination + ".previous-" + suffix;
+        PathSafety.EnsureProgramDirectory(environment, destination, InstallerPaths.ZapFastProgramRoot(environment.LocalAppData));
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        if (!File.Exists(source))
+        {
+            throw new InvalidOperationException("The next update helper disappeared before installation.");
+        }
+        if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The update helper source and destination are the same file.");
+        }
+        if (File.Exists(staging) || File.Exists(backup))
+        {
+            throw new InvalidOperationException("A previous helper staging or backup file is still present; recover the journal before replacing again.");
+        }
+        ValidateUpdaterFile(source, action.Identity);
+        var previousIdentity = File.Exists(destination)
+            ? "updater:" + (environment.GetFileSha256(destination) ?? string.Empty)
+            : null;
+        journal.Transition = Transition(journal, action, "updater", "staging", source, destination, backup);
+        journal.Transition.PreviousIdentity = previousIdentity;
+        InstallJournal.Write(environment, journal);
+        try
+        {
+            File.Copy(source, staging, overwrite: false);
+            ValidateUpdaterFile(staging, action.Identity);
+            journal.Transition.Phase = "staged";
+            InstallJournal.Write(environment, journal);
+            if (File.Exists(destination))
+            {
+                File.Move(destination, backup);
+                journal.Transition.Phase = "backup_moved";
+                InstallJournal.Write(environment, journal);
+                QualificationPause("updater-backup_moved");
+            }
+            File.Move(staging, destination);
+            journal.Transition.Phase = "activated";
+            InstallJournal.Write(environment, journal);
+            ValidateUpdaterFile(destination, action.Identity);
+            if (previousIdentity is not null
+                && !string.Equals(
+                    "updater:" + environment.GetFileSha256(backup),
+                    previousIdentity,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("The previous update helper does not match the journal; refusing cleanup.");
+            }
+            journal.Transition.Phase = "committed";
+            InstallJournal.Write(environment, journal);
+            TryDeleteFile(backup);
+            MarkCompleted(journal, action.Id);
+            journal.Transition = null;
+            InstallJournal.Write(environment, journal);
+        }
+        catch
+        {
+            try
+            {
+                if (!File.Exists(destination) && File.Exists(backup))
+                {
+                    File.Move(backup, destination);
+                }
+                if (File.Exists(staging))
+                {
+                    File.Delete(staging);
+                }
+            }
+            catch (Exception rollbackError)
+            {
+                environment.Log("Update-helper rollback could not complete automatically: " + rollbackError.Message);
+            }
+            journal.Transition ??= Transition(journal, action, "updater", "failed", source, destination, backup);
+            journal.Transition.Phase = "failed";
+            throw;
+        }
+    }
+
+    private void RemoveUpdater(PlanAction action, InstallJournal.Record journal)
+    {
+        var destination = Path.GetFullPath(action.Target!);
+        var suffix = Suffix(journal);
+        var backup = destination + ".removed-" + suffix;
+        if (!File.Exists(destination))
+        {
+            return;
+        }
+        if (File.Exists(backup))
+        {
+            throw new InvalidOperationException("A previous update-helper uninstall backup is still present; recover the journal first.");
+        }
+        ValidateUpdaterFile(destination, action.Identity);
+        journal.Transition = Transition(journal, action, "updater-uninstall", "staging", destination, destination, backup);
+        journal.Transition.PreviousIdentity = action.Identity;
+        InstallJournal.Write(environment, journal);
+        File.Move(destination, backup);
+        journal.Transition.Phase = "backup_moved";
+        InstallJournal.Write(environment, journal);
+        ValidateUpdaterFile(backup, action.Identity);
+        TryDeleteFile(backup);
+        MarkCompleted(journal, action.Id);
+        journal.Transition = null;
+        InstallJournal.Write(environment, journal);
+    }
+
+    private void ValidateUpdaterFile(string path, string? identity)
+    {
+        if (!File.Exists(path))
+        {
+            throw new InvalidOperationException("The update helper disappeared.");
+        }
+        var expected = identity?.StartsWith("updater:", StringComparison.Ordinal) == true
+            ? identity[8..]
+            : null;
+        var actual = environment.GetFileSha256(path);
+        if (string.IsNullOrWhiteSpace(actual) || !string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The update helper changed after the plan was reviewed.");
+        }
+    }
+
+    private void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            if (MoveFileExW(path, null, MoveFileDelayUntilReboot))
+            {
+                environment.Log("Scheduled the previous update helper for deletion after the next restart.");
+            }
+            else
+            {
+                environment.Log("Preserved a previous update helper because cleanup failed: " + error.Message);
+            }
+        }
+    }
+
+    private const uint MoveFileDelayUntilReboot = 0x00000004;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileExW(string existingFileName, string? newFileName, uint flags);
 
     private void UninstallBackend(PlanAction action, InstallJournal.Record journal)
     {
@@ -514,6 +677,11 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         if (transition.Kind == "uninstall")
         {
             RecoverUninstall(journal, transition, action, destination, backup);
+            return;
+        }
+        if (transition.Kind is "updater" or "updater-uninstall")
+        {
+            RecoverUpdater(journal, transition, action, destination, backup);
             return;
         }
         if (transition.Kind != "replace")
@@ -629,6 +797,134 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         throw new InvalidOperationException("The previous installation, backup and staged payload are all missing; refusing to claim restoration.");
     }
 
+    private void RecoverUpdater(
+        InstallJournal.Record journal,
+        InstallJournal.TransitionRecord transition,
+        InstallJournal.ActionRecord action,
+        string destination,
+        string backup)
+    {
+        var staging = destination + ".staging-" + Suffix(journal);
+        if (transition.Kind == "updater-uninstall")
+        {
+            if (File.Exists(backup))
+            {
+                if (!string.Equals(
+                        "updater:" + environment.GetFileSha256(backup),
+                        action.Identity,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("The helper uninstall backup does not match the authorized helper.");
+                }
+                TryDeleteFile(backup);
+                CompleteTransition(journal, action.Id, "Completed the authorized helper removal.");
+                return;
+            }
+            if (File.Exists(destination))
+            {
+                if (!string.Equals(
+                        "updater:" + environment.GetFileSha256(destination),
+                        action.Identity,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("The installed helper does not match the authorized removal.");
+                }
+                TryDeleteFile(destination);
+                CompleteTransition(journal, action.Id, "Removed the authorized helper.");
+                return;
+            }
+            CompleteTransition(journal, action.Id, "The authorized helper was already absent.");
+            return;
+        }
+
+        var destinationMatchesNew = File.Exists(destination)
+            && string.Equals(
+                "updater:" + environment.GetFileSha256(destination),
+                action.Identity,
+                StringComparison.OrdinalIgnoreCase);
+        var destinationMatchesPrevious = File.Exists(destination)
+            && transition.PreviousIdentity is not null
+            && string.Equals(
+                "updater:" + environment.GetFileSha256(destination),
+                transition.PreviousIdentity,
+                StringComparison.OrdinalIgnoreCase);
+        var stagingMatchesNew = File.Exists(staging)
+            && string.Equals(
+                "updater:" + environment.GetFileSha256(staging),
+                action.Identity,
+                StringComparison.OrdinalIgnoreCase);
+        var backupMatchesPrevious = File.Exists(backup)
+            && transition.PreviousIdentity is not null
+            && string.Equals(
+                "updater:" + environment.GetFileSha256(backup),
+                transition.PreviousIdentity,
+                StringComparison.OrdinalIgnoreCase);
+
+        if (destinationMatchesNew)
+        {
+            if (File.Exists(backup) && !backupMatchesPrevious)
+            {
+                throw new InvalidOperationException("The helper backup does not match the previous helper; refusing cleanup.");
+            }
+            if (File.Exists(staging))
+            {
+                throw new InvalidOperationException("Both the activated helper and a staging file exist; refusing an ambiguous recovery.");
+            }
+            TryDeleteFile(backup);
+            CompleteTransition(journal, action.Id, "Verified the activated update helper and removed its backup.");
+            return;
+        }
+        if (destinationMatchesPrevious)
+        {
+            if (File.Exists(backup))
+            {
+                throw new InvalidOperationException("The helper and its backup both contain the previous file; refusing an ambiguous recovery.");
+            }
+            if (!stagingMatchesNew)
+            {
+                journal.Transition = null;
+                InstallJournal.Write(environment, journal);
+                environment.Log("No staged update helper was present; the previous helper is intact and the action will be retried.");
+                return;
+            }
+            File.Move(destination, backup);
+            transition.Phase = "backup_moved";
+            InstallJournal.Write(environment, journal);
+            File.Move(staging, destination);
+            transition.Phase = "activated";
+            InstallJournal.Write(environment, journal);
+            ValidateUpdaterFile(destination, action.Identity);
+            CompleteTransition(journal, action.Id, "Completed the update-helper replacement.");
+            return;
+        }
+        if (stagingMatchesNew)
+        {
+            File.Move(staging, destination);
+            transition.Phase = "activated";
+            InstallJournal.Write(environment, journal);
+            ValidateUpdaterFile(destination, action.Identity);
+            CompleteTransition(journal, action.Id, "Completed the update-helper installation.");
+            return;
+        }
+        if (backupMatchesPrevious && !File.Exists(destination))
+        {
+            File.Move(backup, destination);
+            journal.Transition = null;
+            InstallJournal.Write(environment, journal);
+            environment.Log("Restored the previous update helper; the replacement did not complete.");
+            return;
+        }
+        if (!File.Exists(destination) && !File.Exists(staging) && !File.Exists(backup)
+            && transition.PreviousIdentity is null)
+        {
+            journal.Transition = null;
+            InstallJournal.Write(environment, journal);
+            environment.Log("No update-helper files were present; the action will be retried.");
+            return;
+        }
+        throw new InvalidOperationException("The update helper, staging file and backup are in an unrecognized state.");
+    }
+
     private void RecoverUninstall(
         InstallJournal.Record journal,
         InstallJournal.TransitionRecord transition,
@@ -725,6 +1021,8 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         {
             "replace" => kind is PlanActionKind.InstallZapFast or PlanActionKind.UpdateZapFast,
             "uninstall" => kind == PlanActionKind.UninstallZapFast,
+            "updater" => kind is PlanActionKind.InstallUpdater or PlanActionKind.UpdateUpdater,
+            "updater-uninstall" => kind == PlanActionKind.RemoveUpdater,
             _ => false,
         };
         if (!valid)
@@ -736,10 +1034,12 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             throw new InvalidOperationException("The transition identity does not match its authorized action.");
         }
         var destination = PathSafety.Canonical(transition.Destination ?? string.Empty);
-        var expectedDestination = PathSafety.Canonical(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData));
+        var expectedDestination = transition.Kind is "updater" or "updater-uninstall"
+            ? PathSafety.Canonical(InstallerPaths.UpdaterPath(environment.LocalAppData))
+            : PathSafety.Canonical(InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData));
         if (!StartupInventory.SamePath(destination, expectedDestination))
         {
-            throw new InvalidOperationException("The transition destination is not the WhatBar program directory.");
+            throw new InvalidOperationException("The transition destination is not the WhatBar program path.");
         }
         var source = PathSafety.Canonical(transition.Source ?? string.Empty);
         var target = PathSafety.Canonical(action.Target ?? string.Empty);
@@ -747,7 +1047,12 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         {
             throw new InvalidOperationException("The transition source does not match its authorized action target.");
         }
-        var expectedBackup = destination + (transition.Kind == "replace" ? ".previous-" : ".removed-") + Suffix(journal);
+        var expectedBackup = destination + (transition.Kind switch
+        {
+            "replace" => ".previous-",
+            "updater" => ".previous-",
+            _ => ".removed-",
+        }) + Suffix(journal);
         if (!StartupInventory.SamePath(transition.Backup ?? string.Empty, expectedBackup))
         {
             throw new InvalidOperationException("The transition backup path is not the authorized path.");
@@ -837,6 +1142,40 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                 }
                 return true;
             }
+            case PlanActionKind.InstallUpdater:
+            case PlanActionKind.UpdateUpdater:
+            {
+                var destination = PathSafety.Canonical(InstallerPaths.UpdaterPath(environment.LocalAppData));
+                if (!File.Exists(destination)
+                    || !string.Equals(
+                        "updater:" + environment.GetFileSha256(destination),
+                        action.Identity,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                var suffix = Suffix(journal);
+                if (File.Exists(destination + ".staging-" + suffix)
+                    || File.Exists(destination + ".previous-" + suffix))
+                {
+                    throw new InvalidOperationException("An authorized helper staging or backup file remains without a journal transition.");
+                }
+                return true;
+            }
+            case PlanActionKind.RemoveUpdater:
+            {
+                var destination = PathSafety.Canonical(action.Target ?? string.Empty);
+                var backup = destination + ".removed-" + Suffix(journal);
+                if (File.Exists(destination))
+                {
+                    return false;
+                }
+                if (File.Exists(backup))
+                {
+                    throw new InvalidOperationException("An authorized helper removal backup remains without a journal transition.");
+                }
+                return true;
+            }
             case PlanActionKind.UninstallWhatBar:
                 return !detector.Detect().WhatBar.Installed;
             case PlanActionKind.ReplaceOfficialZapFast:
@@ -899,6 +1238,16 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                     throw new InvalidOperationException("The compatibility installation disappeared after the plan was reviewed.");
                 }
                 ValidateBackendIdentity(action.Target!, action.Identity);
+                break;
+            case PlanActionKind.InstallUpdater:
+            case PlanActionKind.UpdateUpdater:
+                ValidateUpdaterFile(action.Target!, action.Identity);
+                break;
+            case PlanActionKind.RemoveUpdater:
+                if (action.Target is not null && !File.Exists(action.Target))
+                {
+                    throw new InvalidOperationException("The update helper disappeared after the plan was reviewed.");
+                }
                 break;
             case PlanActionKind.UninstallZapFast:
                 if (action.Target is not null && !environment.DirectoryExists(action.Target))
@@ -990,6 +1339,10 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
                 case PlanActionKind.UpdateZapFast:
                     ValidateBackendIdentity(action.Target!, action.Identity);
                     break;
+                case PlanActionKind.InstallUpdater:
+                case PlanActionKind.UpdateUpdater:
+                    ValidateUpdaterFile(action.Target!, action.Identity);
+                    break;
                 case PlanActionKind.ReplaceOfficialZapFast:
                     ValidateOfficial(action.Target!, action.Identity);
                     break;
@@ -1009,9 +1362,10 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         {
             throw new InvalidOperationException("The MSIX identity is no longer readable.");
         }
-        if (!actual.Name.Equals(InstallerPaths.WhatBarPackageName, StringComparison.OrdinalIgnoreCase))
+        if (!InstallerPaths.IsWhatBarPackageName(actual.Name))
         {
-            throw new InvalidOperationException($"The MSIX identity is {actual.Name}, expected {InstallerPaths.WhatBarPackageName}.");
+            throw new InvalidOperationException(
+                $"The MSIX identity is {actual.Name}, expected {InstallerPaths.WhatBarPackageName} or {InstallerPaths.LegacyWhatBarPackageName}.");
         }
         if (string.IsNullOrWhiteSpace(expectedPublisher)
             || !actual.Publisher.Equals(expectedPublisher, StringComparison.OrdinalIgnoreCase))
@@ -1151,6 +1505,14 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         {
             throw new InvalidOperationException(error);
         }
+        if (!string.IsNullOrWhiteSpace(journal.Components.RecoveryPlanSha256))
+        {
+            if (!string.Equals(plan!.PlanSha256, journal.Components.RecoveryPlanSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("The recovery plan changed after the journal was written.");
+            }
+            return;
+        }
         if (!string.Equals(plan!.ArchiveBackupSha256, journal.Components.RecoveryPlanArchiveSha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The recovery-plan archive backup changed after the journal was written.");
@@ -1203,11 +1565,17 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             {
                 journal.Components.StartupCommand = action.Target;
             }
+            if (action.Kind is PlanActionKind.InstallUpdater or PlanActionKind.UpdateUpdater)
+            {
+                journal.Components.UpdaterSha256 = environment.GetFileSha256(action.Target!);
+                journal.Components.UpdaterVersion = environment.GetFileVersion(action.Target!);
+            }
         }
         if (!string.IsNullOrWhiteSpace(request.RecoveryPlanPath)
             && RecoveryPlanReader.TryLoad(environment, request.RecoveryPlanPath, detector.Detect().ProfileDirectories, out var recovery, out _))
         {
             journal.Components.RecoveryPlanPath = recovery!.PlanPath;
+            journal.Components.RecoveryPlanSha256 = recovery.PlanSha256;
             journal.Components.RecoveryPlanArchiveSha256 = recovery.ArchiveBackupSha256;
             journal.Components.RecoveryPlanKeySha256 = recovery.CredentialKeyBackupSha256;
         }
@@ -1239,6 +1607,24 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
             journal.CompletedActions.Add(actionId);
         }
         InstallJournal.Write(environment, journal);
+    }
+
+    private static void QualificationPause(string phase)
+    {
+#if WHATBAR_QUALIFICATION
+        if (string.Equals(
+                Environment.GetEnvironmentVariable("WHATBAR_QUALIFICATION_HOLD"),
+                phase,
+                StringComparison.Ordinal))
+        {
+            var ready = Environment.GetEnvironmentVariable("WHATBAR_QUALIFICATION_READY");
+            if (!string.IsNullOrWhiteSpace(ready))
+            {
+                File.WriteAllText(ready, phase);
+            }
+            Thread.Sleep(TimeSpan.FromMinutes(10));
+        }
+#endif
     }
 
     private void TryDelete(string path)

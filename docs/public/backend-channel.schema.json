@@ -104,7 +104,7 @@
       "required": ["status"],
       "properties": {
         "status": { "enum": ["none", "github"] },
-        "subject_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        "subject_sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" }
       }
     }
   }

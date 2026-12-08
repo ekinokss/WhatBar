@@ -29,6 +29,7 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
     public bool FileExists(string path) => fileSystem.FileExists(path);
     public bool DirectoryExists(string path) => fileSystem.DirectoryExists(path);
     public string? ReadAllText(string path) => fileSystem.ReadAllText(path);
+    public byte[]? ReadAllBytes(string path) => fileSystem.ReadAllBytes(path);
     public void WriteAllText(string path, string text) => fileSystem.WriteAllText(path, text);
     public IReadOnlyList<string> EnumerateFiles(string path, bool recursive) => fileSystem.EnumerateFiles(path, recursive);
     public string? GetFileSha256(string path) => fileSystem.GetFileSha256(path);

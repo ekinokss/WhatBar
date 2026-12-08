@@ -151,6 +151,10 @@ def validate(record: dict) -> None:
         attestation = record["attestation"]
         if not isinstance(attestation, dict) or attestation.get("status") not in {"none", "github"}:
             raise ChannelError("attestation.status must be 'none' or 'github'")
+        if attestation["status"] == "github":
+            subject = attestation.get("subject_sha256")
+            if not isinstance(subject, str) or subject.upper() != asset["sha256"].upper():
+                raise ChannelError("attestation.subject_sha256 must match the release asset")
 
 
 def decision(record: dict, current_upstream: str, current_revision: int,
@@ -264,7 +268,10 @@ def make(args: argparse.Namespace) -> dict:
             "redistributed": False,
             "download": "https://dotnet.microsoft.com/download/dotnet/10.0",
         },
-        "attestation": {"status": args.attestation},
+        "attestation": {
+            "status": args.attestation,
+            **({"subject_sha256": digest} if args.attestation == "github" else {}),
+        },
     }
     if args.channel == "withdrawn":
         record["withdrawn"] = {"reason": args.withdrawn_reason or "withdrawn by owner"}
@@ -324,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
     promote_p.add_argument("file", type=Path)
     promote_p.add_argument("--channel", choices=("stable", "prerelease", "withdrawn"), required=True)
     promote_p.add_argument("--reason")
+    promote_p.add_argument("--attestation", choices=("none", "github"))
+    promote_p.add_argument("--subject-sha256")
     promote_p.add_argument("--output", type=Path)
 
     args = parser.parse_args(argv)
@@ -371,6 +380,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 record["status"] = "active"
                 record.pop("withdrawn", None)
+            if args.attestation:
+                record["attestation"] = {"status": args.attestation}
+                if args.attestation == "github":
+                    subject = args.subject_sha256 or record["asset"]["sha256"]
+                    record["attestation"]["subject_sha256"] = subject.upper()
             validate(record)
             text = json.dumps(record, indent=2) + "\n"
             if args.output:

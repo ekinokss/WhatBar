@@ -26,6 +26,8 @@ var request = new InstallRequest
     ExpectedZapFastVersion = options.ZapFastVersion,
     ExpectedMsixPublisher = options.ExpectedMsixPublisher,
     RecoveryPlanPath = options.RecoveryPlan,
+    UpdaterSourcePath = options.UpdaterSource ?? DefaultUpdaterSource(),
+    RequireUpdater = options.Command is "install" or "install-zapfast" or "backend",
     Apply = options.Apply,
     ReplaceOfficial = options.ReplaceOfficial,
     NoStartup = options.NoStartup,
@@ -111,6 +113,16 @@ static void PrintStatus(IInstallerEnvironment environment)
     }
 }
 
+static string? DefaultUpdaterSource()
+{
+    var process = Environment.ProcessPath;
+    return process is not null
+        && Path.GetFileName(process).Equals("WhatBar-Installer.exe", StringComparison.OrdinalIgnoreCase)
+        && File.Exists(process)
+        ? process
+        : null;
+}
+
 static void PrintHelp()
 {
     Console.WriteLine("""
@@ -142,11 +154,14 @@ static void PrintHelp()
           --confirm-clear              Confirm discarding an interrupted journal;
                                        clearing does not restore or roll back
           --tag TAG                    Approved WhatBar backend release tag for update
-          --backup-dir PATH            Folder containing archive.db and
-                                       credential-key.bin for an existing profile
-          --release-base-url URL       Release host; defaults to the official
-                                       WhatBar repository. Loopback HTTP is
-                                       allowed only for qualification.
+          --updater-source PATH        Next WhatBar-Installer.exe to install as
+                                       part of the journaled operation
+          --release-base-url URL       Release host; production is restricted to
+                                       the official WhatBar repository
+          --api-base-url URL           GitHub API base; production is restricted
+                                       to the official WhatBar API
+          --qualification              Allow a loopback fixture release host;
+                                       never valid for production
           --yes                        Skip the interactive update confirmation
           --apply                      Execute the plan; without it only prints
           --help                       This help
@@ -165,21 +180,40 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         Console.Error.WriteLine("The update command needs --tag backend-vX.Y.Z.");
         return 2;
     }
+    var qualification = options.Qualification
+        || string.Equals(Environment.GetEnvironmentVariable("WHATBAR_QUALIFICATION"), "1", StringComparison.Ordinal);
     var temporary = Path.Combine(Path.GetTempPath(), "whatbar-update-" + Guid.NewGuid().ToString("N"));
+    RecoveryBackupService.Result? recovery = null;
     try
     {
+        var repositoryBase = BackendUpdateService.NormalizeRepositoryBase(options.ReleaseBaseUrl, qualification);
+        var apiBase = BackendUpdateService.NormalizeApiBase(options.ApiBaseUrl, qualification);
+        var context = new BackendUpdateService.InstallContext(repositoryBase, apiBase, qualification);
         var state = new InstallationDetector(environment).Detect();
-        var repositoryBase = BackendUpdateService.NormalizeRepositoryBase(options.ReleaseBaseUrl);
+        var buildPath = Path.Combine(
+            InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData), "whatbar-build.json");
+        var installedVersion = BackendUpdateService.ReadInstalledVersionFrom(buildPath);
+        var installedRevision = BackendUpdateService.ReadInstalledRevisionFrom(buildPath);
+        if (File.Exists(buildPath) && installedVersion is null)
+        {
+            throw new InvalidOperationException(
+                "The installed backend build record is unreadable; refusing an update that cannot compare versions.");
+        }
+        if (File.Exists(buildPath) && installedRevision < 1)
+        {
+            // Compatibility releases before revision metadata existed are
+            // revision 1; the same-version comparison still prevents a repeat.
+            installedRevision = 1;
+        }
         Console.WriteLine($"Checking approved WhatBar release {options.UpdateTag}...");
         var release = await BackendUpdateService.GetReleaseAsync(
-            options.UpdateTag, state.WhatBar.Version, repositoryBase, CancellationToken.None);
+            options.UpdateTag, state.WhatBar.Version, installedVersion, installedRevision,
+            repositoryBase, apiBase, qualification, CancellationToken.None);
         Console.WriteLine($"Available: ZapFast {release.UpstreamVersion}, compatibility revision {release.CompatibilityRevision}, {release.Channel}.");
         Console.WriteLine(release.ReleaseUrl);
         if (state.ProfileDirectories.Count > 0)
         {
-            Console.WriteLine(string.IsNullOrWhiteSpace(options.BackupDirectory)
-                ? "A recovery backup of archive.db and credential-key.bin will be created before replacement."
-                : $"The recovery backup in {options.BackupDirectory} will be verified before replacement.");
+            Console.WriteLine("The updater will back up the ZapFast archive, session databases and Windows Credential Manager archive key before replacement.");
         }
         if (state.ZapFast.Running)
         {
@@ -187,7 +221,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         }
         if (!options.Yes)
         {
-            Console.Write("Download and install this compatible backend update? [y/N] ");
+            Console.Write("Download, verify and install this compatible backend update? [y/N] ");
             var answer = Console.ReadLine();
             if (!string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase))
             {
@@ -207,11 +241,20 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             }
         });
         var zip = await BackendUpdateService.DownloadAsync(
-            release, repositoryBase, temporary, progress, CancellationToken.None);
+            release, context, temporary, progress, CancellationToken.None);
         var extracted = Path.Combine(temporary, "extracted");
         BackendUpdateService.ExtractSafely(zip, extracted);
-        var payload = Directory.GetDirectories(extracted, "ZapFast-*-whatbar-compat", SearchOption.TopDirectoryOnly)
-            .Single();
+        var payloads = Directory.GetDirectories(extracted, "ZapFast-*-whatbar-compat", SearchOption.TopDirectoryOnly);
+        if (payloads.Length != 1)
+        {
+            throw new InvalidOperationException("The release ZIP must contain exactly one backend payload directory.");
+        }
+        var payload = payloads[0];
+        var updaterSource = Path.Combine(extracted, "WhatBar-Installer.exe");
+        if (!File.Exists(updaterSource))
+        {
+            throw new InvalidOperationException("The release ZIP does not contain the next update helper.");
+        }
         if (state.ZapFast.Running)
         {
             if (!BackendUpdateService.WaitForZapFastExit(
@@ -222,33 +265,43 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             }
             state = new InstallationDetector(environment).Detect();
         }
-        string? recoveryPlan = null;
         if (state.ProfileDirectories.Count > 0)
         {
-            if (string.IsNullOrWhiteSpace(options.BackupDirectory))
-            {
-                recoveryPlan = BackendUpdateService.CreateAutomaticRecoveryPlan(
-                    environment, state.ProfileDirectories, options.UpdateTag,
-                    out var backupDirectory);
-                Console.WriteLine($"Recovery backup created at {backupDirectory}.");
-            }
-            else
-            {
-                recoveryPlan = BackendUpdateService.CreateRecoveryPlan(
-                    environment, state.ProfileDirectories, options.BackupDirectory,
-                    Path.Combine(temporary, "recovery"));
-                Console.WriteLine($"Recovery plan prepared from {options.BackupDirectory}.");
-            }
+            recovery = BackendUpdateService.PrepareRecovery(
+                environment,
+                state.ProfileDirectories,
+                release.Tag,
+                DateTimeOffset.UtcNow,
+                options.Yes ? "--yes" : "interactive confirmation");
+            Console.WriteLine($"Recovery backup created at {recovery.BackupDirectory}.");
         }
-        if (!BackendUpdateService.Apply(environment, payload, release.UpstreamVersion, recoveryPlan, out var message))
+
+        // A release can be withdrawn or replaced after the first metadata read.
+        // Re-read the attached record and release metadata immediately before
+        // any file is replaced, and require the exact same active asset.
+        var revalidated = await BackendUpdateService.GetReleaseAsync(
+            options.UpdateTag, state.WhatBar.Version, installedVersion, installedRevision,
+            repositoryBase, apiBase, qualification, CancellationToken.None);
+        if (revalidated.Status != "active"
+            || revalidated.Tag != release.Tag
+            || revalidated.AssetSha256 != release.AssetSha256
+            || revalidated.AssetSize != release.AssetSize)
+        {
+            throw new InvalidOperationException(
+                "The release changed or was withdrawn after download; refusing to install it.");
+        }
+
+        if (!BackendUpdateService.Apply(
+                environment, payload, release.UpstreamVersion,
+                recovery?.PlanPath, updaterSource, out var message))
         {
             Console.Error.WriteLine(message);
             return 1;
         }
         Console.WriteLine(message);
-        BackendUpdateService.Restart(environment, out var restart);
+        var restarted = BackendUpdateService.Restart(environment, out var restart);
         Console.WriteLine(restart);
-        return 0;
+        return restarted ? 0 : 4;
     }
     catch (Exception error)
     {
@@ -258,7 +311,35 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
     }
     finally
     {
-        if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
+        PreserveOrDeleteTemporary(environment, temporary);
+    }
+}
+
+static void PreserveOrDeleteTemporary(IInstallerEnvironment environment, string temporary)
+{
+    if (!Directory.Exists(temporary))
+    {
+        return;
+    }
+    var journal = InstallJournal.Read(environment);
+    if (journal is { Status: not "completed" })
+    {
+        Console.WriteLine("Preserved the update payload and recovery plan because the journal is unfinished:");
+        Console.WriteLine("  " + temporary);
+        if (journal.Components.RecoveryPlanPath is { } plan)
+        {
+            Console.WriteLine("  " + plan);
+        }
+        return;
+    }
+    try
+    {
+        Directory.Delete(temporary, recursive: true);
+    }
+    catch (Exception error)
+    {
+        Console.WriteLine("Could not remove the completed update workspace: " + error.Message);
+        Console.WriteLine("  " + temporary);
     }
 }
 
@@ -282,7 +363,10 @@ internal sealed record CommandOptions
     public string? RecoveryPlan { get; private init; }
     public string? UpdateTag { get; private init; }
     public string? BackupDirectory { get; private init; }
+    public string? UpdaterSource { get; private init; }
     public string ReleaseBaseUrl { get; private init; } = BackendUpdateService.OfficialRepositoryBase;
+    public string ApiBaseUrl { get; private init; } = BackendUpdateService.OfficialApiBase;
+    public bool Qualification { get; private init; }
     public bool Yes { get; private init; }
 
     public static CommandOptions Parse(string[] args)
@@ -351,6 +435,15 @@ internal sealed record CommandOptions
                     break;
                 case "--release-base-url":
                     options = options with { ReleaseBaseUrl = Next(args, ref index, argument) };
+                    break;
+                case "--api-base-url":
+                    options = options with { ApiBaseUrl = Next(args, ref index, argument) };
+                    break;
+                case "--updater-source":
+                    options = options with { UpdaterSource = Next(args, ref index, argument) };
+                    break;
+                case "--qualification":
+                    options = options with { Qualification = true };
                     break;
                 case "--yes":
                     options = options with { Yes = true };

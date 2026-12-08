@@ -88,6 +88,34 @@ class ChannelTests(unittest.TestCase):
         with self.assertRaises(channel.ChannelError):
             channel.validate(record)
 
+
+    def test_github_attestation_requires_matching_subject(self) -> None:
+        record = copy.deepcopy(self.record)
+        record["attestation"] = {"status": "github"}
+        with self.assertRaises(channel.ChannelError):
+            channel.validate(record)
+        record["attestation"]["subject_sha256"] = record["asset"]["sha256"]
+        channel.validate(record)
+
+    def test_promote_records_publication_attestation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "channel.json"
+            output = Path(tmp) / "promoted.json"
+            source.write_text(json.dumps(self.record), encoding="utf-8")
+            code = channel.main([
+                "promote", str(source),
+                "--channel", "prerelease",
+                "--attestation", "github",
+                "--output", str(output),
+            ])
+            self.assertEqual(code, 0)
+            promoted = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(promoted["attestation"]["status"], "github")
+            self.assertEqual(
+                promoted["attestation"]["subject_sha256"],
+                promoted["asset"]["sha256"],
+            )
+
     def test_malformed_tag_is_rejected(self) -> None:
         record = copy.deepcopy(self.record)
         record["tag"] = "backend-v0.21.3-nope"

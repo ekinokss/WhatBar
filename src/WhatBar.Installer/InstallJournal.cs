@@ -55,8 +55,11 @@ public static class InstallJournal
         public string? OfficialProductCode { get; set; }
         public string? StartupCommand { get; set; }
         public string? RecoveryPlanPath { get; set; }
+        public string? RecoveryPlanSha256 { get; set; }
         public string? RecoveryPlanArchiveSha256 { get; set; }
         public string? RecoveryPlanKeySha256 { get; set; }
+        public string? UpdaterSha256 { get; set; }
+        public string? UpdaterVersion { get; set; }
     }
 
     public sealed class Record

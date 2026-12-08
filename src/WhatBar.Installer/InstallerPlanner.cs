@@ -168,6 +168,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             || (!request.ZapFastOnly && state.ZapFast.Compatibility.Count > 0);
         if (backendManaged)
         {
+            PlanUpdater(request, actions, blockers, removing: false);
             PlanStartup(request, state, actions, blockers);
         }
 
@@ -280,9 +281,9 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             blockers.Add("The WhatBar MSIX identity could not be read. Refusing an unidentified package.");
             return;
         }
-        if (!identity.Name.Equals(InstallerPaths.WhatBarPackageName, StringComparison.OrdinalIgnoreCase))
+        if (!InstallerPaths.IsWhatBarPackageName(identity.Name))
         {
-            blockers.Add($"The MSIX package identity is {identity.Name}, expected {InstallerPaths.WhatBarPackageName}.");
+            blockers.Add($"The MSIX package identity is {identity.Name}, expected {InstallerPaths.WhatBarPackageName} or {InstallerPaths.LegacyWhatBarPackageName}.");
             return;
         }
         if (string.IsNullOrWhiteSpace(request.ExpectedMsixPublisher)
@@ -455,6 +456,68 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
     private static string ProductCodeOf(ZapFastInstallation official) =>
         official.ProductCode?.Trim() ?? string.Empty;
 
+    private void PlanUpdater(
+        InstallRequest request,
+        List<PlanAction> actions,
+        List<string> blockers,
+        bool removing)
+    {
+        var target = InstallerPaths.UpdaterPath(environment.LocalAppData);
+        var targetExists = environment.FileExists(target);
+        if (removing)
+        {
+            if (targetExists)
+            {
+                actions.Add(Next(actions, PlanActionKind.RemoveUpdater,
+                    "Remove the WhatBar update helper as part of the journaled backend uninstall",
+                    true, target, "updater:" + environment.GetFileSha256(target)));
+            }
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(request.UpdaterSourcePath))
+        {
+            if (request.RequireUpdater)
+            {
+                blockers.Add("The next WhatBar-Installer.exe was not supplied; refusing to complete an installation without its update helper.");
+            }
+            else
+            {
+                actions.Add(Next(actions, PlanActionKind.Report,
+                    "No update helper source was supplied; the existing helper is left unchanged", false));
+            }
+            return;
+        }
+        var source = request.UpdaterSourcePath;
+        if (!environment.FileExists(source))
+        {
+            blockers.Add($"The next update helper was not found: {source}");
+            return;
+        }
+        if (!Path.GetFileName(source).Equals("WhatBar-Installer.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            blockers.Add("The update helper source must be named WhatBar-Installer.exe.");
+            return;
+        }
+        var sourceHash = environment.GetFileSha256(source);
+        if (string.IsNullOrWhiteSpace(sourceHash))
+        {
+            blockers.Add("The update helper checksum could not be read.");
+            return;
+        }
+        if (targetExists && string.Equals(environment.GetFileSha256(target), sourceHash, StringComparison.OrdinalIgnoreCase))
+        {
+            actions.Add(Next(actions, PlanActionKind.Report,
+                "The installed WhatBar update helper already matches this release", false));
+            return;
+        }
+        actions.Add(Next(actions,
+            targetExists ? PlanActionKind.UpdateUpdater : PlanActionKind.InstallUpdater,
+            targetExists
+                ? "Replace the WhatBar update helper inside the journaled operation"
+                : "Install the WhatBar update helper inside the journaled operation",
+            true, source, $"updater:{sourceHash.ToUpperInvariant()}"));
+    }
+
     private void PlanStartup(InstallRequest request, DetectedState state, List<PlanAction> actions, List<string> blockers)
     {
         var canonical = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
@@ -612,7 +675,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             actions.Add(Next(actions, PlanActionKind.UninstallWhatBar,
                 "Remove the WhatBar MSIX; package-local widget data may be removed by Windows, WhatsApp account data is not touched",
                 true,
-                InstallerPaths.WhatBarPackageName));
+                state.WhatBar.PackageFullName ?? InstallerPaths.WhatBarPackageName));
         }
         if (removeZapFast && compatibility is not null)
         {
@@ -626,6 +689,10 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         {
             actions.Add(Next(actions, PlanActionKind.Report,
                 "The official ZapFast installation is not removed by this installer; use its own uninstaller if desired", false));
+        }
+        if (removeZapFast)
+        {
+            PlanUpdater(request, actions, blockers, removing: true);
         }
 
         var canonical = InstallerPaths.ZapFastExecutable(environment.LocalAppData);

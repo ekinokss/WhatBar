@@ -18,7 +18,7 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
             .OrderByDescending(package => ParseVersion(package.Version))
             .ToList();
         var whatbarPackages = packages
-            .Where(package => string.Equals(package.Name, InstallerPaths.WhatBarPackageName, StringComparison.OrdinalIgnoreCase))
+            .Where(package => InstallerPaths.IsWhatBarPackageName(package.Name))
             .OrderByDescending(package => ParseVersion(package.Version))
             .ToList();
 

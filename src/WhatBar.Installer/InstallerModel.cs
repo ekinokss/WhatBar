@@ -108,6 +108,9 @@ public enum PlanActionKind
     InstallZapFast,
     UpdateZapFast,
     ReplaceOfficialZapFast,
+    InstallUpdater,
+    UpdateUpdater,
+    RemoveUpdater,
     RemoveOfficialStartup,
     WriteStartup,
     RemoveStartup,
@@ -144,6 +147,8 @@ public sealed record InstallRequest
     public string? ExpectedZapFastVersion { get; init; }
     public string? ExpectedMsixPublisher { get; init; } = "CN=WhatBar-Dev";
     public string? RecoveryPlanPath { get; init; }
+    public string? UpdaterSourcePath { get; init; }
+    public bool RequireUpdater { get; init; }
     public bool Apply { get; init; }
     public bool ReplaceOfficial { get; init; }
     public bool NoStartup { get; init; }

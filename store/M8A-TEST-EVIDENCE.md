@@ -1,10 +1,11 @@
 # M8A test evidence
 
-Date: 2026-12-07
+Date: 2026-12-08
 
-Status: fixture, hosted-candidate, publication-verification and VM
-qualification evidence. No new backend release was published, no production
-deployment was made and no automatic publication was enabled.
+Status: R1 hosted-candidate evidence plus R2 lifecycle, recovery, release
+verification and VM qualification evidence. No new backend release was
+published, no production deployment was made and no automatic publication was
+enabled.
 
 ## Python release-channel and packaging tests
 
@@ -17,19 +18,20 @@ python -m unittest discover -s scripts -p 'test_package_backend_candidate.py' -v
 python -m unittest discover -s scripts -p 'test_build_backend_source_kit.py' -v
 ```
 
-Results: 30 tests passed in one discovery run.
+Results: 33 tests passed in one discovery run.
 
-- Backend channel: 18 tests passed.
+- Backend channel: 20 tests passed.
 - License diff: 5 tests passed.
-- Candidate packaging: 3 tests passed.
+- Candidate packaging: 4 tests passed.
 - MPL source kit: 4 tests passed.
 
 Covered cases include no update, newer upstream, same upstream/newer
 compatibility revision, prerelease rejection on stable, withdrawn records,
-exact official release URL and asset identity, incompatible widget versions,
-malformed/missing metadata, corrupt asset, license changes, missing MPL source,
-bare-name `cargo vendor` packages, pre-1980 source timestamps, candidate-specific
-pins and a candidate compatibility revision.
+exact official release URL and asset identity, GitHub attestation subject
+integrity, incompatible widget versions, malformed/missing metadata, corrupt
+asset, license changes, missing MPL source, bare-name `cargo vendor` packages,
+pre-1980 source timestamps, truthful build context, candidate-specific pins and
+a candidate compatibility revision.
 
 ## Rust update-notification tests
 
@@ -42,14 +44,18 @@ cargo +1.98.0 test --lib whatbar_update --locked
 Result:
 
 ```text
-running 6 tests
+running 10 tests
 test whatbar_update::tests::parses_a_valid_record ... ok
 test whatbar_update::tests::rejects_malformed_block ... ok
 test whatbar_update::tests::rejects_revision_mismatch ... ok
 test whatbar_update::tests::version_comparison_distinguishes_upstream_and_revision ... ok
+test whatbar_update::tests::recognises_real_and_legacy_widget_packages ... ok
+test whatbar_update::tests::rejects_withdrawn_or_unattested_records ... ok
+test whatbar_update::tests::requires_widget_support_and_exact_asset ... ok
+test whatbar_update::tests::update_button_launches_the_installed_helper ... ok
 test whatbar_update::tests::embedded_compatibility_revision_is_valid ... ok
 test whatbar_update::tests::backoff_is_bounded ... ok
-test result: ok. 6 passed; 0 failed
+test result: ok. 10 passed; 0 failed
 ```
 
 ## Patch-kit reconstruction
@@ -66,7 +72,8 @@ Result:
 - all 8 patches applied with `git apply --check` first;
 - 23 production files matched the regenerated expected-source manifest;
 - reconstruction succeeded with no source repair;
-- the reconstructed source built and passed the six `whatbar_update` tests.
+- `cargo fmt --check` passed;
+- the reconstructed source built and passed the ten `whatbar_update` tests.
 
 ## Candidate pin generation
 
@@ -95,14 +102,70 @@ WhatBar.InstallerProbe.exe --release-zip <fixture>.zip
 
 Result: every probe passed, including:
 
-- automatic update recovery copies `archive.db` and `credential-key.bin` to a
-  backup outside the profile and builds a valid recovery plan;
-- the extractor rejects ZIP path traversal;
-- the qualification release host accepts HTTPS and loopback HTTP only;
+- real-layout recovery prepares a schema-2 plan for
+  `%LOCALAPPDATA%\paolino\zapfast\data\accounts\<id>`, backs up archive,
+  session and sidecar databases, configuration and a synthetic Windows
+  Credential Manager entry protected with DPAPI;
+- the recovery plan reader verifies the DPAPI secret and refuses altered or
+  mismatched credential entries;
+- the extractor rejects traversal, ambiguous case-insensitive entries, unsafe
+  names and oversized input;
+- release metadata/body/attached-record mismatches, withdrawals, bad GitHub
+  digests and already-installed revisions are refused;
+- the updater installs and replaces its helper inside the journal, including a
+  currently running helper, and repeats the replacement successfully;
 - the generated schema-2 payload passes the production installer validator and
   read-only planner.
 
-## VM update and recovery qualification
+## R2 VM lifecycle, recovery and interruption qualification
+
+VM: `DevTest-Win11`, reset from `CLEAN-BASELINE`, Windows 11 26H2, .NET 10
+Desktop Runtime 10.0.15, synthetic profiles only.
+
+Setup:
+
+- Installed the published `backend-v0.21.3` package with its existing helper.
+- Added a synthetic real-layout profile at
+  `%LOCALAPPDATA%\paolino\zapfast\data\accounts\1` with an encrypted
+  `archive.db`, `archive.db-wal`, `session.db`, settings, a configuration
+  profile, and a synthetic Windows Credential Manager entry whose target was
+  computed from the canonical account path. The 32-byte secret was written with
+  `CredWriteW` through the probe and was never logged.
+- Served r3-r6 candidates on a loopback release host with release metadata,
+  attached records and GitHub-style asset digests.
+
+Results:
+
+- A tampered GitHub asset digest was rejected before download.
+- Answering `n` to the consent prompt cancelled without changing the backend or
+  creating a journal.
+- r3 update: journal completed, revision 3 installed, helper matched the
+  release, recovery plan schema 2, two account backups, one DPAPI-protected
+  Credential Manager backup, and profile file hashes unchanged.
+- r4 interruption: the process was killed at the actual `backup_moved`
+  transition (`destination_exists=false`, `backup_exists=true`,
+  `staging_exists=true`); `recover --resume --apply` completed the mutation,
+  installed revision 4 and helper B, and left no staging or backup directory.
+- r5 update from the now-installed helper B completed revision 5 and helper C,
+  proving the updater remained functional after replacing itself.
+- r6 update: a synthetic `zapfast.exe` process triggered the graceful-close
+  guard; after it was stopped the update completed revision 6 and helper D.
+- Uninstall removed the backend and update helper, preserved the synthetic
+  profile, and scheduled the running helper's previous image for deletion after
+  restart.
+- The CLI reported the restart failure truthfully (`restart exited immediately
+  with code -1073741515` in the headless guest); installation success was
+  determined from the completed journal and installed revision, not from the
+  restart result.
+
+The banner's `spawn_installer` path is covered by a Rust test that launches an
+installed helper; the VM exercised the same helper command line and consent
+prompt. Evidence logs contain only synthetic paths, hashes and journal data.
+
+Evidence upload:
+`gdrive:Dev-Backups/WhatBar/verification/m8a-r2-2026-12-08/`.
+
+## R1 VM update and recovery qualification
 
 VM: `DevTest-Win11`, reset from `CLEAN-BASELINE`; synthetic profile at
 `%APPDATA%\zapfast\session` with `archive.db` and `credential-key.bin`; .NET 10

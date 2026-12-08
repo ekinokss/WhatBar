@@ -1,0 +1,10 @@
+Sigstore.Net
+
+Copyright (c) Sigstore .NET contributors
+https://github.com/ozimakov/sigstore-dotnet
+
+Licensed under the Apache License, Version 2.0. The license text is in
+licenses/Apache-2.0.txt.
+
+This product includes software developed by the Sigstore project
+(https://www.sigstore.dev/) and its contributors.

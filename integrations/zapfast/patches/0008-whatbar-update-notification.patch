@@ -176,19 +176,20 @@ index cfbb1e8..eecea56 100644
          system.toggle(
 diff --git a/src/whatbar_update.rs b/src/whatbar_update.rs
 new file mode 100644
-index 0000000..8a50639
+index 0000000..47ec731
 --- /dev/null
 +++ b/src/whatbar_update.rs
-@@ -0,0 +1,391 @@
+@@ -0,0 +1,670 @@
 +//! WhatBar-managed backend update notification.
 +//!
 +//! The compatibility build never uses ZapFast's upstream updater. This module
 +//! reads the approved WhatBar backend release channel from GitHub Releases,
-+//! shows whether a newer compatible backend exists, and links the user to the
-+//! exact WhatBar release page. Installation, verification, replacement,
-+//! restart and recovery remain the existing WhatBar installer's job.
++//! verifies the release body against the attached channel record and the
++//! installed Store-widget version, and shows whether a newer compatible backend
++//! exists. Installation, verification, replacement, restart and recovery
++//! remain the existing WhatBar installer's job.
 +//!
-+//! The check sends only a GitHub Releases GET request. It never sends account,
++//! The check sends only GitHub REST GET requests. It never sends account,
 +//! conversation, credential or profile data.
 +
 +use serde::Deserialize;
@@ -205,6 +206,7 @@ index 0000000..8a50639
 +        .unwrap_or(1)
 +}
 +
++const REPOSITORY: &str = "ekinokss/WhatBar";
 +const RELEASES_URL: &str = "https://api.github.com/repos/ekinokss/WhatBar/releases?per_page=30";
 +const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 +const BASE_BACKOFF: Duration = Duration::from_secs(15 * 60);
@@ -235,11 +237,19 @@ index 0000000..8a50639
 +    tag_name: String,
 +    prerelease: bool,
 +    draft: bool,
-+    html_url: String,
 +    body: Option<String>,
++    #[serde(default)]
++    assets: Vec<GhAsset>,
 +}
 +
 +#[derive(Deserialize)]
++struct GhAsset {
++    name: String,
++    size: u64,
++    digest: Option<String>,
++}
++
++#[derive(Debug, Deserialize, PartialEq)]
 +struct ChannelRecord {
 +    schema: u32,
 +    product: String,
@@ -251,9 +261,16 @@ index 0000000..8a50639
 +    asset: ChannelAsset,
 +    release_url: String,
 +    supported_widget_versions: Vec<String>,
++    attestation: ChannelAttestation,
 +}
 +
-+#[derive(Deserialize)]
++#[derive(Debug, Deserialize, PartialEq)]
++struct ChannelAttestation {
++    status: String,
++    subject_sha256: Option<String>,
++}
++
++#[derive(Debug, Deserialize, PartialEq)]
 +struct ChannelAsset {
 +    name: String,
 +    size: u64,
@@ -372,9 +389,12 @@ index 0000000..8a50639
 +}
 +
 +fn fetch() -> Result<Option<Available>, String> {
++    let Some(widget) = installed_widget_version() else {
++        return Ok(None);
++    };
 +    let mut builder = reqwest::blocking::Client::builder()
 +        .timeout(Duration::from_secs(10))
-+        .user_agent("WhatBar-Backend-Updater/1");
++        .user_agent("WhatBar-Backend-Updater/2");
 +    if let Some(proxy) = crate::proxy::reqwest_proxy() {
 +        builder = builder.proxy(proxy);
 +    }
@@ -405,21 +425,15 @@ index 0000000..8a50639
 +        let Some(record) = parse_record(body) else {
 +            continue;
 +        };
-+        if record.schema != 1
-+            || record.product != "WhatBar.Backend"
-+            || record.status != "active"
-+            || record.channel == "withdrawn"
-+            || record.tag != release.tag_name
-+            || parse_record_target(&record).is_none()
-+        {
++        if validate_record(&record, &release, &widget).is_none() {
 +            invalid += 1;
 +            continue;
 +        }
-+        if record.channel == "prerelease" && !release.prerelease {
++        let Ok(attached) = fetch_attached(&client, &record.tag) else {
 +            invalid += 1;
 +            continue;
-+        }
-+        if record.channel == "stable" && release.prerelease {
++        };
++        if attached != record {
 +            invalid += 1;
 +            continue;
 +        }
@@ -427,31 +441,6 @@ index 0000000..8a50639
 +            invalid += 1;
 +            continue;
 +        };
-+        let Some(record_version) = parse_record_target(&record) else {
-+            invalid += 1;
-+            continue;
-+        };
-+        if record_version != version {
-+            invalid += 1;
-+            continue;
-+        }
-+        if record.asset.sha256.len() != 64
-+            || !record.asset.sha256.chars().all(|c| c.is_ascii_hexdigit())
-+            || !record.asset.name.starts_with("WhatBar-Backend-")
-+            || record.asset.size == 0
-+            || record.supported_widget_versions.is_empty()
-+        {
-+            invalid += 1;
-+            continue;
-+        }
-+        let expected_url = format!(
-+            "https://github.com/ekinokss/WhatBar/releases/tag/{}",
-+            record.tag
-+        );
-+        if record.release_url != expected_url {
-+            invalid += 1;
-+            continue;
-+        }
 +        let newer = version > current
 +            || (version == current && record.compatibility_revision > compatibility_revision());
 +        if !newer {
@@ -491,6 +480,89 @@ index 0000000..8a50639
 +    Ok(best.map(|(_, _, _, _, available)| available))
 +}
 +
++fn validate_record(record: &ChannelRecord, release: &GhRelease, widget: &str) -> Option<()> {
++    if record.schema != 1
++        || record.product != "WhatBar.Backend"
++        || record.status != "active"
++        || !matches!(record.channel.as_str(), "stable" | "prerelease")
++        || record.tag != release.tag_name
++        || record.attestation.status != "github"
++    {
++        return None;
++    }
++    let version = semver(&record.upstream_version)?;
++    if parse_record_target(record)? != version {
++        return None;
++    }
++    if (record.channel == "prerelease") != release.prerelease {
++        return None;
++    }
++    if !record
++        .supported_widget_versions
++        .iter()
++        .any(|value| value == widget)
++    {
++        return None;
++    }
++    if record.asset.sha256.len() != 64
++        || !record.asset.sha256.chars().all(|c| c.is_ascii_hexdigit())
++        || !record.asset.name.starts_with("WhatBar-Backend-")
++        || !record.asset.name.ends_with(".zip")
++        || record.asset.name.contains('/')
++        || record.asset.name.contains('\\')
++        || record.asset.size == 0
++        || record.supported_widget_versions.is_empty()
++    {
++        return None;
++    }
++    if record.attestation.subject_sha256.as_deref() != Some(record.asset.sha256.as_str()) {
++        return None;
++    }
++    let expected_url = format!(
++        "https://github.com/{REPOSITORY}/releases/tag/{}",
++        record.tag
++    );
++    if record.release_url != expected_url {
++        return None;
++    }
++    let channel_asset = release
++        .assets
++        .iter()
++        .find(|asset| asset.name == "backend-channel.json")?;
++    let _ = channel_asset;
++    let zip = release
++        .assets
++        .iter()
++        .find(|asset| asset.name == record.asset.name)?;
++    if zip.size != record.asset.size {
++        return None;
++    }
++    let digest = zip.digest.as_deref()?;
++    let expected_digest = format!("sha256:{}", record.asset.sha256.to_lowercase());
++    if !digest.eq_ignore_ascii_case(&expected_digest) {
++        return None;
++    }
++    Some(())
++}
++
++fn fetch_attached(client: &reqwest::blocking::Client, tag: &str) -> Result<ChannelRecord, String> {
++    let url =
++        format!("https://github.com/{REPOSITORY}/releases/download/{tag}/backend-channel.json");
++    let response = client
++        .get(url)
++        .header("Accept", "application/vnd.github+json")
++        .send()
++        .map_err(|error| error.to_string())?;
++    if !response.status().is_success() {
++        return Err(format!(
++            "Attached channel record returned {}",
++            response.status()
++        ));
++    }
++    let text = response.text().map_err(|error| error.to_string())?;
++    serde_json::from_str(&text).map_err(|error| error.to_string())
++}
++
 +fn parse_record(body: &str) -> Option<ChannelRecord> {
 +    let start = body.find(BLOCK_START)? + BLOCK_START.len();
 +    let end = body[start..].find(BLOCK_END)? + start;
@@ -520,15 +592,109 @@ index 0000000..8a50639
 +    Some((major, minor, patch))
 +}
 +
++fn parse_package_version(package: &str) -> Option<((u64, u64, u64, u64), String)> {
++    let mut parts = package.split('_');
++    let name = parts.next()?;
++    if !name.eq_ignore_ascii_case("ekinoks.WhatBar") && !name.eq_ignore_ascii_case("WhatBar.Widget")
++    {
++        return None;
++    }
++    let version = parts.next()?;
++    let mut numbers = version.split('.');
++    let major = numbers.next()?.parse().ok()?;
++    let minor = numbers.next()?.parse().ok()?;
++    let patch = numbers.next()?.parse().ok()?;
++    let revision = numbers.next()?.parse().ok()?;
++    if numbers.next().is_some() {
++        return None;
++    }
++    Some(((major, minor, patch, revision), version.to_string()))
++}
++
++#[cfg(windows)]
++fn installed_widget_version() -> Option<String> {
++    use windows_sys::Win32::System::Registry::{
++        HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW,
++    };
++    let path: Vec<u16> = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages\0"
++        .encode_utf16()
++        .collect();
++    let mut key = std::ptr::null_mut();
++    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
++        return None;
++    }
++    let mut best: Option<((u64, u64, u64, u64), String)> = None;
++    let mut index = 0;
++    loop {
++        let mut name = [0u16; 512];
++        let mut length = name.len() as u32;
++        let result = unsafe {
++            RegEnumKeyExW(
++                key,
++                index,
++                name.as_mut_ptr(),
++                &mut length,
++                std::ptr::null(),
++                std::ptr::null_mut(),
++                std::ptr::null_mut(),
++                std::ptr::null_mut(),
++            )
++        };
++        if result != 0 {
++            break;
++        }
++        let package = String::from_utf16_lossy(&name[..length as usize]);
++        if let Some(candidate) = parse_package_version(&package)
++            && best
++                .as_ref()
++                .is_none_or(|(current, _)| candidate.0 > *current)
++        {
++            best = Some(candidate);
++        }
++        index += 1;
++    }
++    unsafe {
++        RegCloseKey(key);
++    }
++    best.map(|(_, version)| version)
++}
++
++#[cfg(not(windows))]
++fn installed_widget_version() -> Option<String> {
++    None
++}
++
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
 +
 +    fn record(tag: &str, version: &str, revision: u32, channel: &str, status: &str) -> String {
 +        format!(
-+            "{BLOCK_START}\n{{\n  \"schema\": 1,\n  \"product\": \"WhatBar.Backend\",\n  \"channel\": \"{channel}\",\n  \"status\": \"{status}\",\n  \"tag\": \"{tag}\",\n  \"upstream_version\": \"{version}\",\n  \"compatibility_revision\": {revision},\n  \"asset\": {{\"name\": \"WhatBar-Backend-{version}-r{revision}.zip\", \"size\": 1, \"sha256\": \"{}\"}},\n  \"release_url\": \"https://github.com/ekinokss/WhatBar/releases/tag/{tag}\",\n  \"supported_widget_versions\": [\"1.0.0.0\", \"1.0.1.0\"]\n}}\n{BLOCK_END}",
++            "{BLOCK_START}\n{{\n  \"schema\": 1,\n  \"product\": \"WhatBar.Backend\",\n  \"channel\": \"{channel}\",\n  \"status\": \"{status}\",\n  \"tag\": \"{tag}\",\n  \"upstream_version\": \"{version}\",\n  \"compatibility_revision\": {revision},\n  \"asset\": {{\"name\": \"WhatBar-Backend-{version}-m8a.zip\", \"size\": 1, \"sha256\": \"{}\"}},\n  \"release_url\": \"https://github.com/ekinokss/WhatBar/releases/tag/{tag}\",\n  \"supported_widget_versions\": [\"1.0.0.0\", \"1.0.1.0\"],\n  \"attestation\": {{\"status\": \"github\", \"subject_sha256\": \"{}\"}}\n}}\n{BLOCK_END}",
++            "A".repeat(64),
 +            "A".repeat(64)
 +        )
++    }
++
++    fn release(tag: &str, body: &str, prerelease: bool) -> GhRelease {
++        GhRelease {
++            tag_name: tag.into(),
++            prerelease,
++            draft: false,
++            body: Some(body.into()),
++            assets: vec![
++                GhAsset {
++                    name: "backend-channel.json".into(),
++                    size: 1,
++                    digest: None,
++                },
++                GhAsset {
++                    name: "WhatBar-Backend-0.22.0-m8a.zip".into(),
++                    size: 1,
++                    digest: Some(format!("sha256:{}", "A".repeat(64))),
++                },
++            ],
++        }
 +    }
 +
 +    #[test]
@@ -558,6 +724,119 @@ index 0000000..8a50639
 +        assert!((0, 22, 0) > (0, 21, 3));
 +        assert!((0, 21, 3) == (0, 21, 3));
 +        assert!(!((0, 21, 2) > (0, 21, 3)));
++    }
++
++    #[test]
++    fn recognises_real_and_legacy_widget_packages() {
++        assert_eq!(
++            parse_package_version("ekinoks.WhatBar_1.0.1.0_x64__02zscfqw94596")
++                .map(|(_, version)| version),
++            Some("1.0.1.0".into())
++        );
++        assert_eq!(
++            parse_package_version("WhatBar.Widget_1.0.0.0_x64__abc").map(|(_, version)| version),
++            Some("1.0.0.0".into())
++        );
++        assert!(parse_package_version("Other.Package_1.0.0.0_x64__abc").is_none());
++    }
++
++    #[test]
++    fn rejects_withdrawn_or_unattested_records() {
++        let withdrawn = record("backend-v0.22.0", "0.22.0", 1, "stable", "withdrawn");
++        let parsed = parse_record(&withdrawn).unwrap();
++        assert!(
++            validate_record(
++                &parsed,
++                &release("backend-v0.22.0", &withdrawn, false),
++                "1.0.1.0"
++            )
++            .is_none()
++        );
++        let unattested = withdrawn.replace("\"github\"", "\"none\"");
++        let parsed = parse_record(&unattested).unwrap();
++        assert!(
++            validate_record(
++                &parsed,
++                &release("backend-v0.22.0", &unattested, false),
++                "1.0.1.0"
++            )
++            .is_none()
++        );
++    }
++
++    #[test]
++    fn requires_widget_support_and_exact_asset() {
++        let text = record("backend-v0.22.0", "0.22.0", 1, "stable", "active");
++        let parsed = parse_record(&text).unwrap();
++        assert!(
++            validate_record(
++                &parsed,
++                &release("backend-v0.22.0", &text, false),
++                "1.0.1.0"
++            )
++            .is_some()
++        );
++        assert!(
++            validate_record(
++                &parsed,
++                &release("backend-v0.22.0", &text, false),
++                "9.9.9.9"
++            )
++            .is_none()
++        );
++        let wrong = text.replace("WhatBar-Backend-0.22.0-m8a.zip", "zapfast.exe");
++        let parsed = parse_record(&wrong).unwrap();
++        assert!(
++            validate_record(
++                &parsed,
++                &release("backend-v0.22.0", &wrong, false),
++                "1.0.1.0"
++            )
++            .is_none()
++        );
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn update_button_launches_the_installed_helper() {
++        let root =
++            std::env::temp_dir().join(format!("whatbar-update-button-{}", std::process::id()));
++        let helper = root
++            .join("Programs")
++            .join("WhatBar")
++            .join("WhatBar-Installer.exe");
++        std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
++        std::fs::copy(
++            std::env::var_os("SystemRoot")
++                .map(std::path::PathBuf::from)
++                .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
++                .join("System32")
++                .join("cmd.exe"),
++            &helper,
++        )
++        .unwrap();
++        let previous = std::env::var_os("LOCALAPPDATA");
++        unsafe {
++            std::env::set_var("LOCALAPPDATA", &root);
++        }
++        let release = Available {
++            tag: "backend-v0.21.3-r3".into(),
++            upstream_version: "0.21.3".into(),
++            compatibility_revision: 3,
++            channel: "prerelease".into(),
++            url: "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3-r3".into(),
++        };
++        let launched = spawn_installer(&release);
++        match previous {
++            Some(value) => unsafe {
++                std::env::set_var("LOCALAPPDATA", value);
++            },
++            None => unsafe {
++                std::env::remove_var("LOCALAPPDATA");
++            },
++        }
++        let _ = std::fs::remove_dir_all(&root);
++        assert!(launched);
 +    }
 +
 +    #[test]

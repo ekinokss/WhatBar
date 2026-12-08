@@ -22,6 +22,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public HashSet<string> Directories { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> ReparsePoints { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> Text { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, byte[]> Bytes { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> Versions { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> FileHashes { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, long> FileSizes { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -49,18 +50,33 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public IReadOnlyList<StartupEntry> GetRunEntries() => RunEntries;
     public IReadOnlyList<StartupShortcut> GetStartupShortcuts() => Shortcuts;
 
-    public bool FileExists(string path) => Files.Contains(path) || Text.ContainsKey(path);
+    public bool FileExists(string path) => Files.Contains(path) || Text.ContainsKey(path) || Bytes.ContainsKey(path);
     public bool DirectoryExists(string path) => Directories.Contains(path)
         || Files.Any(file => file.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase));
 
     public string? ReadAllText(string path) => Text.TryGetValue(path, out var text) ? text : null;
 
+    public byte[]? ReadAllBytes(string path) =>
+        Bytes.TryGetValue(path, out var bytes) ? bytes
+        : Text.TryGetValue(path, out var text) ? Encoding.UTF8.GetBytes(text)
+        : null;
+
     public void WriteAllText(string path, string text)
     {
         Text[path] = text;
+        Bytes.Remove(path);
         Files.Add(path);
         FileHashes[path] = Hash(text);
         FileSizes[path] = Encoding.UTF8.GetByteCount(text);
+    }
+
+    public void WriteAllBytes(string path, byte[] bytes)
+    {
+        Bytes[path] = bytes;
+        Text.Remove(path);
+        Files.Add(path);
+        FileHashes[path] = Convert.ToHexString(SHA256.HashData(bytes));
+        FileSizes[path] = bytes.Length;
     }
 
     public IReadOnlyList<string> EnumerateFiles(string path, bool recursive) =>
@@ -71,6 +87,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public string? GetFileSha256(string path)
     {
         if (FileHashes.TryGetValue(path, out var hash)) return hash;
+        if (Bytes.TryGetValue(path, out var bytes)) return Convert.ToHexString(SHA256.HashData(bytes));
         if (Text.TryGetValue(path, out var text)) return Hash(text);
         return Files.Contains(path) ? Hash(path) : null;
     }
@@ -78,6 +95,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public long? GetFileSize(string path)
     {
         if (FileSizes.TryGetValue(path, out var size)) return size;
+        if (Bytes.TryGetValue(path, out var bytes)) return bytes.Length;
         if (Text.TryGetValue(path, out var text)) return Encoding.UTF8.GetByteCount(text);
         return Files.Contains(path) ? 1 : null;
     }
@@ -95,6 +113,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
             var target = destination.TrimEnd('\\') + relative;
             Files.Add(target);
             if (Text.TryGetValue(file, out var text)) Text[target] = text;
+            if (Bytes.TryGetValue(file, out var bytes)) Bytes[target] = bytes;
             if (FileHashes.TryGetValue(file, out var hash)) FileHashes[target] = hash;
             if (FileSizes.TryGetValue(file, out var size)) FileSizes[target] = size;
             if (Versions.TryGetValue(file, out var version)) Versions[target] = version;
