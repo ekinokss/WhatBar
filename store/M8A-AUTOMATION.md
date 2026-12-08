@@ -1,13 +1,15 @@
 # M8A automated backend release and update channel
 
-Date: 2026-12-07
+Date: 2026-12-08
 
-Status: **automation candidate. Public automatic publication is disabled. No
-new backend release was published and no production deployment was made.**
+Status: **R1 automation candidate. Public automatic publication is disabled.
+No new backend release was published and no production deployment was made.**
 
-Test evidence is in [`M8A-TEST-EVIDENCE.md`](M8A-TEST-EVIDENCE.md). A local
-fixture publication dry run returned `DRY_RUN_PASS` for
-`backend-v0.22.0` without creating a tag or release.
+Test evidence is in [`M8A-TEST-EVIDENCE.md`](M8A-TEST-EVIDENCE.md). Hosted run
+`47936866990` qualified `backend-v0.21.3-r2` from `v0.21.3` plus compatibility
+revision 2, and the exact candidate passed the VM update/recovery
+qualification. The publication dry run returned `DRY_RUN_PASS` without creating
+a tag or release.
 
 ## Certification baseline
 
@@ -126,6 +128,11 @@ gh workflow run backend-release-publish.yml \
   -f channel=prerelease
 ```
 
+GitHub only dispatches a workflow that exists on the default branch. The R1
+branch's hosted `backend-v0.21.3-r2` candidate was therefore checked with the
+same read-only verification outside the workflow; no tag or release was
+created. After merge, run the dry-run above before any `confirm=publish`.
+
 ## WhatBar-managed update notification
 
 Patch: `integrations/zapfast/patches/0008-whatbar-update-notification.patch`
@@ -193,8 +200,9 @@ digest verification, the recovery backup or the running-application guard.
 
 - Automatic public publication is **not enabled**.
 - No new backend release was published.
-- No production deployment, Store submission change, VM qualification or
-  additional Rust release build was performed for M8A.
+- No production deployment or Store submission change was made.
+- `backend-v0.21.3-r2` is a qualified candidate only. It has no tag or release
+  and must not be published without owner approval.
 - The update button runs the installed WhatBar update CLI, which delegates all
   mutations to the existing installer planner/executor. When the CLI is absent,
   the button opens the approved release page instead.

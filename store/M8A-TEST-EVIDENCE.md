@@ -2,9 +2,9 @@
 
 Date: 2026-12-07
 
-Status: local and CI-oriented fixture evidence. No new backend release was
-published, no production deployment was made and no additional VM
-qualification was performed.
+Status: fixture, hosted-candidate, publication-verification and VM
+qualification evidence. No new backend release was published, no production
+deployment was made and no automatic publication was enabled.
 
 ## Python release-channel and packaging tests
 
@@ -17,19 +17,19 @@ python -m unittest discover -s scripts -p 'test_package_backend_candidate.py' -v
 python -m unittest discover -s scripts -p 'test_build_backend_source_kit.py' -v
 ```
 
-Results: 29 tests passed in one discovery run.
+Results: 30 tests passed in one discovery run.
 
 - Backend channel: 18 tests passed.
 - License diff: 5 tests passed.
-- Candidate packaging: 2 tests passed.
+- Candidate packaging: 3 tests passed.
 - MPL source kit: 4 tests passed.
 
 Covered cases include no update, newer upstream, same upstream/newer
 compatibility revision, prerelease rejection on stable, withdrawn records,
 exact official release URL and asset identity, incompatible widget versions,
 malformed/missing metadata, corrupt asset, license changes, missing MPL source,
-bare-name `cargo vendor` packages, candidate-specific pins and a candidate
-compatibility revision.
+bare-name `cargo vendor` packages, pre-1980 source timestamps, candidate-specific
+pins and a candidate compatibility revision.
 
 ## Rust update-notification tests
 
@@ -130,34 +130,55 @@ Results:
 - `recover --resume --apply` recognised the completed journal and made no
   further changes.
 
-The same sequence is repeated with the exact hosted candidate before
-publication evidence is accepted.
+The same sequence was repeated after a clean reset with the exact hosted
+candidate from run `47936866990`:
+
+- candidate SHA-256
+  `771C5FCF52809C16CBEB03BD6E63618BFEC14FCA13CA407779CD7B2AC58916FA`;
+- installed payload tree after update
+  `28023E658B9FA573FEAFAD9EAF8399DCE39FAB0A1962DC19A9A5840ED803FDC0`,
+  matching the hosted installer validator;
+- `whatbar-build.json` records `whatbar_commit`
+  `0417f95b523ec216e983ba08c4565da91d83c612` and
+  `compatibility_revision` 2;
+- profile and backup hashes are identical, and `recover --resume --apply`
+  reported that no action was required.
+
+Evidence upload:
+`gdrive:Dev-Backups/WhatBar/verification/m8a-r1-2026-12-08/`.
+
+## Hosted candidate evaluation
+
+Workflow run `47936866990`
+(`upstream-compatibility-evaluation`, `candidate_ref=v0.21.3`,
+`compatibility_revision=2`) succeeded at commit
+`0417f95b523ec216e983ba08c4565da91d83c612`.
+
+- Candidate: `WhatBar-Backend-0.21.3-m8a.zip`
+- SHA-256:
+  `771C5FCF52809C16CBEB03BD6E63618BFEC14FCA13CA407779CD7B2AC58916FA`
+- Size: 34,149,078 bytes
+- All gates PASS: evaluation, license diff, source kit, installer validator,
+  installer planner, BridgeProbe and fail-closed checks.
+- Planned tag `backend-v0.21.3-r2`, channel `prerelease`.
+
+PR checks at the same commit: `package` passed and `reconstruct` passed.
 
 ## Publication dry run
 
-Command exercised with a local fixture candidate:
+The exact hosted candidate was checked with the same read-only logic as the
+publication workflow: channel schema, official release URL, exact asset name,
+size and SHA-256, qualification gates, license diff and outer checksum.
 
-```text
-python scripts/backend_publication_dry_run.py ^
-  --zip <fixture>.zip --channel <fixture>.channel.json ^
-  --license-diff license-diff.json --checksum <fixture>.sha256.txt
-```
+Result: `DRY_RUN_PASS`; planned tag `backend-v0.21.3-r2`; no tag or release was
+created. The verification record is in
+`publication-verify.json` from the evidence upload.
 
-Result:
-
-```json
-{
-  "result": "DRY_RUN_PASS",
-  "tag": "backend-v0.22.0",
-  "channel": "prerelease",
-  "would_create_tag": true,
-  "would_create_release": true
-}
-```
-
-No GitHub tag or release was created. The GitHub publication workflow was not
-dispatched with a real candidate because no new upstream qualification was run;
-M8A avoids a repeated full Rust build when the fixture path is sufficient.
+The `backend-release-publish` workflow is new on this branch. GitHub requires a
+workflow to exist on the default branch before `workflow_dispatch`, so the
+hosted candidate was verified with the workflow's read-only checks outside
+GitHub. The workflow itself remains an owner gate after merge; publication
+stays disabled.
 
 ## Not performed
 
@@ -166,5 +187,3 @@ M8A avoids a repeated full Rust build when the fixture path is sufficient.
 - No automatic public publication enablement.
 - No Store submission modification.
 - No production deployment.
-- No additional VM qualification; the existing installer/recovery contracts
-  remain covered by `WhatBar.InstallerProbe`.
