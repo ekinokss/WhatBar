@@ -200,6 +200,10 @@ jobs:
             -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
             -o (Join-Path $report 'backend-setup')
           if ($LASTEXITCODE -ne 0) { throw 'setup publish failed' }
+          dotnet list src\WhatBar.Installer\WhatBar.Installer.csproj package `
+            --include-transitive --format json |
+            Set-Content (Join-Path $report 'dotnet-packages.json') -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet package inventory failed' }
 
       - name: Build corresponding-source kit
         if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
@@ -257,6 +261,7 @@ jobs:
             --source-kit (Join-Path $env:RUNNER_TEMP 'zapfast-source-kit') `
             --source-manifest (Join-Path $report 'candidate-expected-source-manifest.json') `
             --cargo-metadata (Join-Path $report 'cargo-metadata.json') `
+            --dotnet-packages (Join-Path $report 'dotnet-packages.json') `
             --toolchain $toolchain `
             --build-workflow '${{ github.workflow }}' `
             --build-run-id '${{ github.run_id }}' `
@@ -297,9 +302,19 @@ jobs:
             -SkipBuild
           if ($LASTEXITCODE -ne 0) { throw 'candidate source reconstruction failed' }
           $notices = Get-Content (Join-Path $verify 'THIRD-PARTY-NOTICES.md') -Raw
-          foreach ($required in @('MPL-2.0', 'BouncyCastle', 'Sigstore.Net', 'licenses/MPL-2.0.txt')) {
+          foreach ($required in @('MPL-2.0', 'BouncyCastle', 'Sigstore.Net',
+                                  'Update-helper NuGet dependencies', 'licenses/MPL-2.0.txt')) {
             if ($notices -notmatch [regex]::Escape($required)) {
               throw "Third-party notices are missing $required"
+            }
+          }
+          $dotnetSbom = Get-Content (Join-Path $verify 'SBOM\whatbar-installer.cdx.json') -Raw | ConvertFrom-Json
+          if (@($dotnetSbom.components).Count -lt 10) {
+            throw 'The update-helper SBOM is incomplete'
+          }
+          foreach ($component in @($dotnetSbom.components)) {
+            if ($component.licenses[0].expression -eq 'UNKNOWN') {
+              throw "Unreviewed NuGet license in SBOM: $($component.name)"
             }
           }
           foreach ($required in @('MPL', 'ZapFast', 'WhatBar')) {

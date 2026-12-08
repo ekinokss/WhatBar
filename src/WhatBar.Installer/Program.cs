@@ -1,7 +1,16 @@
 using WhatBar.Installer;
 
 var environment = new WindowsInstallerEnvironment();
-var options = CommandOptions.Parse(args);
+CommandOptions options;
+try
+{
+    options = CommandOptions.Parse(args);
+}
+catch (ArgumentException error)
+{
+    Console.Error.WriteLine(error.Message);
+    return 2;
+}
 if (options.ShowHelp)
 {
     PrintHelp();
@@ -160,8 +169,6 @@ static void PrintHelp()
                                        the official WhatBar repository
           --api-base-url URL           GitHub API base; production is restricted
                                        to the official WhatBar API
-          --qualification              Allow a loopback fixture release host;
-                                       never valid for production
           --yes                        Skip the interactive update confirmation
           --apply                      Execute the plan; without it only prints
           --help                       This help
@@ -171,6 +178,9 @@ static void PrintHelp()
         running client, never exports credentials and never deletes, moves or
         restores an account, session, archive or settings database.
         """);
+#if WHATBAR_QUALIFICATION
+    Console.WriteLine("          --qualification              Allow a loopback fixture release host (qualification build only)");
+#endif
 }
 
 static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, CommandOptions options)
@@ -180,8 +190,16 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         Console.Error.WriteLine("The update command needs --tag backend-vX.Y.Z.");
         return 2;
     }
-    var qualification = options.Qualification
+    var qualification = false;
+#if WHATBAR_QUALIFICATION
+    qualification = options.Qualification
         || string.Equals(Environment.GetEnvironmentVariable("WHATBAR_QUALIFICATION"), "1", StringComparison.Ordinal);
+#endif
+    if (qualification && !BackendUpdateService.QualificationAllowed)
+    {
+        Console.Error.WriteLine("Qualification release hosts are not available in this build.");
+        return 2;
+    }
     var temporary = Path.Combine(Path.GetTempPath(), "whatbar-update-" + Guid.NewGuid().ToString("N"));
     RecoveryBackupService.Result? recovery = null;
     try
@@ -276,11 +294,18 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             Console.WriteLine($"Recovery backup created at {recovery.BackupDirectory}.");
         }
 
-        // A release can be withdrawn or replaced after the first metadata read.
-        // Re-read the attached record and release metadata immediately before
-        // any file is replaced, and require the exact same active asset.
+        // Refresh the installed backend revision and widget identity at the
+        // last possible moment, then re-read the active release. The executor
+        // repeats the same admission check under the installer lock.
+        var finalState = new InstallationDetector(environment).Detect();
+        var finalInstalledVersion = BackendUpdateService.ReadInstalledVersionFrom(buildPath);
+        var finalInstalledRevision = BackendUpdateService.ReadInstalledRevisionFrom(buildPath);
+        if (File.Exists(buildPath) && finalInstalledRevision < 1)
+        {
+            finalInstalledRevision = 1;
+        }
         var revalidated = await BackendUpdateService.GetReleaseAsync(
-            options.UpdateTag, state.WhatBar.Version, installedVersion, installedRevision,
+            options.UpdateTag, finalState.WhatBar.Version, finalInstalledVersion, finalInstalledRevision,
             repositoryBase, apiBase, qualification, CancellationToken.None);
         if (revalidated.Status != "active"
             || revalidated.Tag != release.Tag
@@ -293,7 +318,11 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
 
         if (!BackendUpdateService.Apply(
                 environment, payload, release.UpstreamVersion,
-                recovery?.PlanPath, updaterSource, out var message))
+                recovery?.PlanPath, updaterSource,
+                finalInstalledVersion,
+                File.Exists(buildPath) ? finalInstalledRevision : null,
+                finalState.WhatBar.Version,
+                out var message))
         {
             Console.Error.WriteLine(message);
             return 1;
@@ -442,9 +471,11 @@ internal sealed record CommandOptions
                 case "--updater-source":
                     options = options with { UpdaterSource = Next(args, ref index, argument) };
                     break;
+#if WHATBAR_QUALIFICATION
                 case "--qualification":
                     options = options with { Qualification = true };
                     break;
+#endif
                 case "--yes":
                     options = options with { Yes = true };
                     break;

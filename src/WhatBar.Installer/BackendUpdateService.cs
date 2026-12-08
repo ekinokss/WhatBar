@@ -20,6 +20,38 @@ public static class BackendUpdateService
 {
     public const string OfficialRepositoryBase = "https://github.com/ekinokss/WhatBar";
     public const string OfficialApiBase = "https://api.github.com/repos/ekinokss/WhatBar";
+
+    /// <summary>
+    /// Qualification hosts and attestation bypasses are compiled only into
+    /// explicit qualification builds. Distributed production executables have
+    /// no command-line or environment switch that can disable verification.
+    /// </summary>
+    public static bool QualificationBuild
+    {
+        get
+        {
+#if WHATBAR_QUALIFICATION
+            return true;
+#else
+            return false;
+#endif
+        }
+    }
+
+    private static bool qualificationForTests;
+
+    internal static void EnableQualificationForTests() => qualificationForTests = true;
+
+    public static bool QualificationAllowed => QualificationBuild || qualificationForTests;
+
+    private static void RequireQualification(bool qualification)
+    {
+        if (qualification && !QualificationAllowed)
+        {
+            throw new InvalidOperationException(
+                "Qualification release hosts and attestation bypasses are not available in this build.");
+        }
+    }
     public const long MaxAssetBytes = 256L * 1024 * 1024;
     public const long MaxExtractedBytes = 2L * 1024 * 1024 * 1024;
     public const int MaxArchiveEntries = 20_000;
@@ -66,6 +98,7 @@ public static class BackendUpdateService
             throw new ArgumentException(
                 "Production downloads are restricted to the official WhatBar repository.");
         }
+        RequireQualification(qualification);
         if (uri.Scheme is not ("http" or "https"))
         {
             throw new ArgumentException("A qualification release host must use HTTP or HTTPS.");
@@ -90,6 +123,7 @@ public static class BackendUpdateService
             throw new ArgumentException(
                 "Production metadata is restricted to the official WhatBar GitHub API.");
         }
+        RequireQualification(qualification);
         return normalized;
     }
 
@@ -103,6 +137,7 @@ public static class BackendUpdateService
         bool qualification,
         CancellationToken cancellationToken)
     {
+        RequireQualification(qualification);
         if (tag.Length is 0 or > 100 || tag.Any(character =>
                 !(char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_')))
         {
@@ -351,6 +386,7 @@ public static class BackendUpdateService
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
+        RequireQualification(context.Qualification);
         Directory.CreateDirectory(destinationDirectory);
         var destination = Path.Combine(destinationDirectory, release.AssetName);
         var url = $"{context.RepositoryBase}/releases/download/{release.Tag}/{release.AssetName}";
@@ -484,6 +520,7 @@ public static class BackendUpdateService
         {
             if (context.Qualification)
             {
+                RequireQualification(qualification: true);
                 return;
             }
             throw new InvalidOperationException("The release has no authenticated build attestation.");
@@ -564,6 +601,9 @@ public static class BackendUpdateService
         string version,
         string? recoveryPlan,
         string? updaterSource,
+        Version? expectedInstalledVersion,
+        int? expectedInstalledRevision,
+        Version? expectedWidgetVersion,
         out string message)
     {
         var request = new InstallRequest
@@ -574,6 +614,10 @@ public static class BackendUpdateService
             RecoveryPlanPath = recoveryPlan,
             UpdaterSourcePath = updaterSource,
             RequireUpdater = true,
+            ExpectedInstalledZapFastVersion = expectedInstalledVersion,
+            ExpectedInstalledCompatibilityRevision = expectedInstalledRevision,
+            ExpectedWidgetVersion = expectedWidgetVersion,
+            VerifyAdmissionSnapshot = true,
             Apply = true,
         };
         var state = new InstallationDetector(environment).Detect();

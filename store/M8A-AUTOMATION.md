@@ -212,11 +212,33 @@ installation leaves the operation failed and resumable; the updater does not
 report success until the helper action completes. An unfinished journal keeps
 its payload and recovery plan.
 
+## Bootstrap from published backend-v0.21.3
+
+The published `backend-v0.21.3` package predates the new updater
+infrastructure; its installed helper has no `update` command. The one-time
+bootstrap is deliberate:
+
+1. Download the final WhatBar backend release ZIP from the approved release page.
+2. Verify its published SHA-256 and GitHub build attestation.
+3. Extract it and run the **new** `WhatBar-Installer.exe update --tag backend-vX.Y.Z`
+   once. This new CLI verifies the release, creates the real schema-2 recovery
+   backup, replaces the backend and installs the new helper inside the same
+   journal.
+4. Do not run the old installed helper for this bootstrap; it cannot perform
+   the new flow.
+
+After that single bootstrap, the installed helper understands `update`, and
+every routine upgrade uses the banner/CLI automated flow. The bootstrap path is
+covered by the installer probe and by the guest test that upgraded a
+`backend-v0.21.3` installation with the new helper.
+
 ## Release verification
 
 Production downloads are restricted to `https://github.com/ekinokss/WhatBar`
-and approved GitHub asset-delivery hosts. Arbitrary HTTPS hosts are rejected;
-loopback HTTP is available only with the explicit qualification switch. The
+and approved GitHub asset-delivery hosts. Arbitrary HTTPS hosts are rejected.
+Loopback HTTP and attestation bypasses exist only in qualification builds
+compiled with `WHATBAR_QUALIFICATION`; the distributed production executable
+has no `--qualification` option and ignores the environment variable. The
 attached record, release body, release tag, asset basename, size, GitHub digest
 and Sigstore attestation must all agree. Withdrawals are rechecked immediately
 before installation. Downgrades and already-installed revisions are rejected.
