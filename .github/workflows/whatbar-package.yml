@@ -76,6 +76,7 @@ jobs:
           $envExit = $LASTEXITCODE
           Remove-Item Env:\WHATBAR_QUALIFICATION -ErrorAction SilentlyContinue
           if ($envExit -eq 0) { throw 'production CLI accepted WHATBAR_QUALIFICATION' }
+          exit 0
 
       - name: Build BridgeProbe and run selftest
         shell: pwsh
