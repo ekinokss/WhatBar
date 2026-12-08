@@ -164,6 +164,7 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         try
         {
             ValidateActionIdentities(plan.Actions, request);
+            RevalidateAdmission(current, request);
             RevalidateRecoveryPrecondition(request);
         }
         catch (Exception error)
@@ -1458,6 +1459,82 @@ public sealed class InstallerExecutor(IInstallerEnvironment environment)
         environment.WriteAllText(
             InstallerPaths.CompatibilityMarker(environment.LocalAppData),
             "WhatBar-compatible ZapFast. Updates are managed by WhatBar.\n");
+
+    private void RevalidateAdmission(DetectedState current, InstallRequest request)
+    {
+        if (!request.VerifyAdmissionSnapshot)
+        {
+            return;
+        }
+        if (request.ExpectedWidgetVersion != current.WhatBar.Version)
+        {
+            throw new InvalidOperationException(
+                "The installed WhatBar package changed after the update was prepared; refusing a stale admission decision.");
+        }
+        var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
+        var buildPath = Path.Combine(target, "whatbar-build.json");
+        var installedBuildExists = environment.FileExists(buildPath);
+        var installedVersion = installedBuildExists
+            ? BackendUpdateService.ReadInstalledVersionFrom(buildPath)
+            : null;
+        var installedRevision = installedBuildExists
+            ? BackendUpdateService.ReadInstalledRevisionFrom(buildPath)
+            : 0;
+        if (installedBuildExists && installedVersion is null)
+        {
+            throw new InvalidOperationException(
+                "The installed backend build record became unreadable; refusing a stale admission decision.");
+        }
+        if (installedBuildExists && installedRevision < 1)
+        {
+            installedRevision = 1;
+        }
+        if (request.ExpectedInstalledZapFastVersion != installedVersion
+            || request.ExpectedInstalledCompatibilityRevision != (installedBuildExists ? installedRevision : null))
+        {
+            throw new InvalidOperationException(
+                "The installed backend changed after the update was prepared; refusing a stale admission decision.");
+        }
+        if (string.IsNullOrWhiteSpace(request.ZapFastSourceDirectory))
+        {
+            return;
+        }
+        var payload = PayloadIdentityValidator.TryRead(environment, request.ZapFastSourceDirectory, out var error);
+        if (payload is null || !Version.TryParse(payload.Version, out var targetVersion))
+        {
+            throw new InvalidOperationException("The candidate payload is no longer readable: " + error);
+        }
+        var targetRevision = ReadPayloadRevision(request.ZapFastSourceDirectory);
+        if (installedBuildExists && installedVersion is not null
+            && (targetVersion < installedVersion
+                || (targetVersion == installedVersion && targetRevision <= installedRevision)))
+        {
+            throw new InvalidOperationException(
+                "The candidate is already installed or would downgrade the backend; refusing a stale update decision.");
+        }
+    }
+
+    private int ReadPayloadRevision(string directory)
+    {
+        var text = environment.ReadAllText(
+            Path.Combine(directory, PayloadIdentityValidator.BuildProvenanceName));
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return 1;
+        }
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(text);
+            return document.RootElement.TryGetProperty("compatibility_revision", out var revision)
+                && revision.TryGetInt32(out var value) && value >= 1
+                ? value
+                : 1;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return 1;
+        }
+    }
 
     private void RevalidateRecoveryPrecondition(InstallRequest request)
     {

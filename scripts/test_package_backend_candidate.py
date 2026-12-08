@@ -98,6 +98,40 @@ class PackageTests(unittest.TestCase):
                          hashlib.sha256(self.output.read_bytes()).hexdigest().upper())
         self.assertEqual(channel["tag"], "backend-v0.22.0")
 
+    def test_dotnet_dependency_notices_and_sbom_are_complete(self) -> None:
+        packages = self.root / "dotnet-packages.json"
+        packages.write_text(json.dumps({
+            "version": 1,
+            "projects": [{
+                "frameworks": [{
+                    "topLevelPackages": [
+                        {"id": "Sigstore.Net", "resolvedVersion": "1.0.3"},
+                        {"id": "BouncyCastle.Cryptography", "resolvedVersion": "2.6.2"},
+                    ],
+                    "transitivePackages": [
+                        {"id": "Google.Protobuf", "resolvedVersion": "3.29.3"},
+                    ],
+                }],
+            }],
+        }), encoding="utf-8")
+        self.assertEqual(self.run_package(extra=[
+            "--dotnet-packages", str(packages),
+        ]), 0)
+        with zipfile.ZipFile(self.output) as archive:
+            notices = archive.read("THIRD-PARTY-NOTICES.md").decode("utf-8")
+            self.assertIn("Update-helper NuGet dependencies", notices)
+            self.assertIn("Sigstore.Net", notices)
+            sbom = json.loads(archive.read("SBOM/whatbar-installer.cdx.json"))
+            names = {item["name"] for item in sbom["components"]}
+            self.assertEqual(names, {
+                "Sigstore.Net", "BouncyCastle.Cryptography", "Google.Protobuf",
+            })
+            licenses = {item["name"]: item["licenses"][0]["expression"]
+                        for item in sbom["components"]}
+            self.assertEqual(licenses["Sigstore.Net"], "Apache-2.0")
+            self.assertEqual(licenses["BouncyCastle.Cryptography"], "MIT")
+            self.assertEqual(licenses["Google.Protobuf"], "BSD-3-Clause")
+
     def test_build_context_is_recorded_truthfully(self) -> None:
         self.assertEqual(self.run_package(extra=[
             "--toolchain", "rustc 1.98.0 / cargo 1.98.0",

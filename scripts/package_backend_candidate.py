@@ -50,8 +50,72 @@ def add_zip_file(archive: zipfile.ZipFile, path: Path, root: Path) -> None:
         shutil.copyfileobj(source, target)
 
 
-def build_notices(root: Path) -> str:
-    return """# Third-party notices - WhatBar backend
+DOTNET_LICENSES = {
+    "BouncyCastle.Cryptography": "MIT",
+    "Google.Protobuf": "BSD-3-Clause",
+    "Sigstore.Net": "Apache-2.0",
+}
+
+
+def dotnet_license(package: str) -> str:
+    if package.startswith("Microsoft.Extensions."):
+        return "MIT"
+    if package.startswith("System."):
+        return "MIT"
+    return DOTNET_LICENSES.get(package, "UNKNOWN")
+
+
+def read_dotnet_packages(path: Path | None) -> list[dict]:
+    if path is None or not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    found = {}
+    for project in data.get("projects", []):
+        for framework in project.get("frameworks", []):
+            for group in ("topLevelPackages", "transitivePackages"):
+                for package in framework.get(group, []):
+                    name = package.get("id")
+                    version = package.get("resolvedVersion")
+                    if name and version:
+                        found[(name, version)] = {
+                            "name": name,
+                            "version": version,
+                            "license": dotnet_license(name),
+                        }
+    return [found[key] for key in sorted(found)]
+
+
+def build_dotnet_sbom(packages: list[dict]) -> dict:
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "serialNumber": "urn:uuid:8e5f3d2a-9b40-4d18-9b2a-3f9a6d7c1e20",
+        "version": 1,
+        "metadata": {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "tools": [{"vendor": "WhatBar", "name": "package_backend_candidate.py", "version": "1"}],
+            "component": {
+                "type": "application",
+                "bom-ref": "pkg:generic/WhatBar.Backend.Installer",
+                "name": "WhatBar.Backend.Installer",
+                "version": "1",
+            },
+        },
+        "components": [
+            {
+                "type": "library",
+                "bom-ref": f"pkg:nuget/{package['name']}@{package['version']}",
+                "name": package["name"],
+                "version": package["version"],
+                "licenses": [{"expression": package["license"]}],
+            }
+            for package in packages
+        ],
+    }
+
+
+def build_notices(root: Path, dotnet_packages: list[dict] | None = None) -> str:
+    notices = """# Third-party notices - WhatBar backend
 
 WhatBar-owned backend setup/CLI source is MIT-licensed. The compatible ZapFast
 binary is built from the pinned upstream source and the WhatBar patch series
@@ -82,6 +146,15 @@ Microsoft component. It is not a legal clearance.
 
 This notice is not legal advice or a legal clearance.
 """
+    if dotnet_packages:
+        notices += "\n## Update-helper NuGet dependencies\n\n"
+        notices += "| Package | Version | License |\n|---|---|---|\n"
+        for package in dotnet_packages:
+            notices += (
+                f"| {package['name']} | {package['version']} | "
+                f"{package['license']} |\n"
+            )
+    return notices
 
 
 def build_sbom(name: str, version: str, binary: Path, metadata: Path | None) -> dict:
@@ -142,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-kit", required=True, type=Path)
     parser.add_argument("--source-manifest", type=Path)
     parser.add_argument("--cargo-metadata", type=Path)
+    parser.add_argument("--dotnet-packages", type=Path)
     parser.add_argument("--repo-root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--toolchain", default="rustc 1.98.0 / cargo 1.98.0")
@@ -163,6 +237,12 @@ def main(argv: list[str] | None = None) -> int:
     for required in ("MPL", "ZapFast", "WhatBar"):
         if not (args.source_kit / required).is_dir():
             raise SystemExit(f"source kit lacks {required}/")
+    dotnet_packages = read_dotnet_packages(args.dotnet_packages)
+    if args.dotnet_packages and not dotnet_packages:
+        raise SystemExit("the dotnet package list is empty")
+    unknown = [package["name"] for package in dotnet_packages if package["license"] == "UNKNOWN"]
+    if unknown:
+        raise SystemExit("unreviewed update-helper licenses: " + ", ".join(unknown))
 
     version = args.upstream_version
     tag = f"backend-v{version}"
@@ -223,7 +303,8 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copy2(args.setup_exe, root / "WhatBar-Backend-Setup.exe")
         shutil.copy2(args.cli_exe, root / "WhatBar-Installer.exe")
         shutil.copy2(args.repo_root / "LICENSE", root / "LICENSE")
-        (root / "THIRD-PARTY-NOTICES.md").write_text(build_notices(args.repo_root), encoding="utf-8")
+        (root / "THIRD-PARTY-NOTICES.md").write_text(
+            build_notices(args.repo_root, dotnet_packages), encoding="utf-8")
         licenses = root / "licenses"
         shutil.copytree(args.repo_root / "licenses", licenses, dirs_exist_ok=True)
         (licenses / "PREREQUISITES.md").write_text(
@@ -242,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
         sbom.mkdir()
         write_json(sbom / f"zapfast-{version}-windows-x64.cdx.json",
                    build_sbom("zapfast", version, payload / "zapfast.exe", args.cargo_metadata))
+        if dotnet_packages:
+            write_json(sbom / "whatbar-installer.cdx.json", build_dotnet_sbom(dotnet_packages))
         write_json(sbom / "mpl-components.json", {
             "schema": 1,
             "note": "MPL source is under corresponding-source/MPL/",

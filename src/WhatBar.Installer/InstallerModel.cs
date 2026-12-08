@@ -149,6 +149,10 @@ public sealed record InstallRequest
     public string? RecoveryPlanPath { get; init; }
     public string? UpdaterSourcePath { get; init; }
     public bool RequireUpdater { get; init; }
+    public Version? ExpectedInstalledZapFastVersion { get; init; }
+    public int? ExpectedInstalledCompatibilityRevision { get; init; }
+    public Version? ExpectedWidgetVersion { get; init; }
+    public bool VerifyAdmissionSnapshot { get; init; }
     public bool Apply { get; init; }
     public bool ReplaceOfficial { get; init; }
     public bool NoStartup { get; init; }

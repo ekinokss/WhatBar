@@ -34,6 +34,7 @@ internal static class Program
         {
             return WindowsCredentialStore.Delete(args[1]) ? 0 : 1;
         }
+        Run("production builds expose no qualification bypass", ProductionQualificationIsolation);
         Run("update release host confines qualification override", UpdateReleaseHost);
         Run("update release decision rejects inconsistent records",
             () => UpdateReleaseDecision().GetAwaiter().GetResult());
@@ -44,6 +45,8 @@ internal static class Program
         Run("update helper installs and replaces inside the journal", UpdaterLifecycle);
         Run("updater replaces a running helper", UpdaterRunningReplacement);
         Run("updater removal is journaled", UpdaterRemoval);
+        Run("stale and competing update admissions are refused", StaleAdmission);
+        Run("legacy backend bootstrap installs the helper once", LegacyBootstrap);
         Run("store and legacy WhatBar identities are recognised", StoreIdentityCompatibility);
         Run("clean install plans both components and one startup entry", CleanInstall);
         Run("missing WidBar blocks with the official Store page", MissingWidBar);
@@ -1638,8 +1641,34 @@ internal static class Program
     private static bool Has(InstallPlan plan, PlanActionKind kind) =>
         plan.Actions.Any(action => action.Kind == kind);
 
+    private static void ProductionQualificationIsolation()
+    {
+        Check(!BackendUpdateService.QualificationBuild, "the probe unexpectedly uses a qualification compile");
+        var refused = false;
+        try
+        {
+            BackendUpdateService.NormalizeRepositoryBase("http://127.0.0.1:8080", qualification: true);
+        }
+        catch (InvalidOperationException)
+        {
+            refused = true;
+        }
+        Check(refused, "a production build accepted a qualification release host");
+        refused = false;
+        try
+        {
+            BackendUpdateService.NormalizeApiBase("http://127.0.0.1:8080/api", qualification: true);
+        }
+        catch (InvalidOperationException)
+        {
+            refused = true;
+        }
+        Check(refused, "a production build accepted a qualification API host");
+    }
+
     private static void UpdateReleaseHost()
     {
+        BackendUpdateService.EnableQualificationForTests();
         Check(BackendUpdateService.NormalizeRepositoryBase(
             BackendUpdateService.OfficialRepositoryBase, qualification: false)
             == BackendUpdateService.OfficialRepositoryBase,
@@ -2067,6 +2096,115 @@ internal static class Program
         Check(new InstallerExecutor(environment).Execute(plan, request with { Apply = true }), "helper removal applies");
         Check(!File.Exists(helper), "helper removed");
         Check(!environment.DirectoryExists(target), "backend removed with the helper");
+    }
+
+    private static void StaleAdmission()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-admission-" + Guid.NewGuid().ToString("N"));
+        using var environment = new RealFileEnvironment(root);
+        var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
+        var source4 = Path.Combine(root, "payload-4");
+        var source5 = Path.Combine(root, "payload-5");
+        var source6 = Path.Combine(root, "payload-6");
+        TestFixtures.CreatePayloadV2(environment, target, "0.21.3", compatibilityRevision: 1);
+        TestFixtures.CreatePayloadV2(environment, source4, "0.21.3", compatibilityRevision: 4);
+        TestFixtures.CreatePayloadV2(environment, source5, "0.21.3", compatibilityRevision: 5);
+        TestFixtures.CreatePayloadV2(environment, source6, "0.21.3", compatibilityRevision: 6);
+        environment.WriteAllText(InstallerPaths.CompatibilityMarker(environment.LocalAppData),
+            "WhatBar-compatible ZapFast. Updates are managed by WhatBar.\n");
+
+        InstallRequest RequestFor(string source, int observedRevision) =>
+            Request(zapFastOnly: true, source: source, version: "0.21.3") with
+            {
+                VerifyAdmissionSnapshot = true,
+                ExpectedInstalledZapFastVersion = new Version(0, 21, 3),
+                ExpectedInstalledCompatibilityRevision = observedRevision,
+                ExpectedWidgetVersion = null,
+            };
+
+        var first = RequestFor(source5, 1);
+        var firstPlan = new InstallerPlanner(environment).Plan(first);
+        Check(firstPlan.CanApply, "initial update planned");
+        Check(new InstallerExecutor(environment).Execute(firstPlan, first with { Apply = true }),
+            "initial update applies");
+
+        var stale = RequestFor(source4, 1);
+        var stalePlan = new InstallerPlanner(environment).Plan(stale);
+        Check(!new InstallerExecutor(environment).Execute(stalePlan, stale with { Apply = true }),
+            "stale downgrade admission was accepted");
+        Check(BackendUpdateService.ReadInstalledRevisionFrom(
+            Path.Combine(target, "whatbar-build.json")) == 5,
+            "stale downgrade changed the backend");
+
+        var competingA = RequestFor(source6, 5);
+        var competingB = RequestFor(source6, 5);
+        var planA = new InstallerPlanner(environment).Plan(competingA);
+        var planB = new InstallerPlanner(environment).Plan(competingB);
+        Check(new InstallerExecutor(environment).Execute(planA, competingA with { Apply = true }),
+            "first competing update applies");
+        Check(!new InstallerExecutor(environment).Execute(planB, competingB with { Apply = true }),
+            "second competing update was accepted");
+        Check(BackendUpdateService.ReadInstalledRevisionFrom(
+            Path.Combine(target, "whatbar-build.json")) == 6,
+            "competing update changed the installed revision");
+    }
+
+    private static void LegacyBootstrap()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-bootstrap-" + Guid.NewGuid().ToString("N"));
+        using var environment = new RealFileEnvironment(root);
+        var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
+        var bootstrap = Path.Combine(root, "payload-bootstrap");
+        var routine = Path.Combine(root, "payload-routine");
+        TestFixtures.CreatePayloadV2(environment, target, "0.21.3", compatibilityRevision: 1);
+        TestFixtures.CreatePayloadV2(environment, bootstrap, "0.21.3", compatibilityRevision: 2);
+        TestFixtures.CreatePayloadV2(environment, routine, "0.21.3", compatibilityRevision: 3);
+        environment.WriteAllText(InstallerPaths.CompatibilityMarker(environment.LocalAppData),
+            "WhatBar-compatible ZapFast. Updates are managed by WhatBar.\n");
+        var helper = InstallerPaths.UpdaterPath(environment.LocalAppData);
+        Directory.CreateDirectory(Path.GetDirectoryName(helper)!);
+        File.WriteAllText(helper, "legacy-helper-without-update");
+        var helperA = Path.Combine(root, "helper-a", "WhatBar-Installer.exe");
+        var helperB = Path.Combine(root, "helper-b", "WhatBar-Installer.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(helperA)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(helperB)!);
+        File.WriteAllText(helperA, "helper-a");
+        File.WriteAllText(helperB, "helper-b");
+
+        var bootstrapRequest = Request(
+            zapFastOnly: true, source: bootstrap, version: "0.21.3", updaterSource: helperA) with
+        {
+            RequireUpdater = true,
+            VerifyAdmissionSnapshot = true,
+            ExpectedInstalledZapFastVersion = new Version(0, 21, 3),
+            ExpectedInstalledCompatibilityRevision = 1,
+            ExpectedWidgetVersion = null,
+        };
+        var bootstrapPlan = new InstallerPlanner(environment).Plan(bootstrapRequest);
+        Check(bootstrapPlan.CanApply && Has(bootstrapPlan, PlanActionKind.UpdateUpdater),
+            "legacy bootstrap does not install the helper");
+        Check(new InstallerExecutor(environment).Execute(bootstrapPlan, bootstrapRequest with { Apply = true }),
+            "legacy bootstrap applies");
+        Check(File.ReadAllText(helper) == "helper-a", "bootstrap did not replace the legacy helper");
+
+        var routineRequest = Request(
+            zapFastOnly: true, source: routine, version: "0.21.3", updaterSource: helperB) with
+        {
+            RequireUpdater = true,
+            VerifyAdmissionSnapshot = true,
+            ExpectedInstalledZapFastVersion = new Version(0, 21, 3),
+            ExpectedInstalledCompatibilityRevision = 2,
+            ExpectedWidgetVersion = null,
+        };
+        var routinePlan = new InstallerPlanner(environment).Plan(routineRequest);
+        Check(routinePlan.CanApply && Has(routinePlan, PlanActionKind.UpdateUpdater),
+            "routine update after bootstrap is blocked");
+        Check(new InstallerExecutor(environment).Execute(routinePlan, routineRequest with { Apply = true }),
+            "routine update after bootstrap applies");
+        Check(File.ReadAllText(helper) == "helper-b", "routine update did not replace the helper");
+        Check(BackendUpdateService.ReadInstalledRevisionFrom(
+            Path.Combine(target, "whatbar-build.json")) == 3,
+            "routine update did not reach revision 3");
     }
 
     private static int ValidateReleaseZip(string zipPath)

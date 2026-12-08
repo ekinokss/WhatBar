@@ -78,7 +78,8 @@ internal static class TestFixtures
         string sourceTag = "v0.21.3",
         string sourceCommit = "a6f0f624a4a82dbdc5b0b08e721794fbe943348a",
         string toolchain = "1.98.0",
-        string? binaryHashOverride = null)
+        string? binaryHashOverride = null,
+        int compatibilityRevision = 1)
     {
         environment.CreateDirectory(directory);
         var files = new Dictionary<string, string>
@@ -110,6 +111,7 @@ internal static class TestFixtures
             source_tag = sourceTag,
             source_commit = sourceCommit,
             toolchain,
+            compatibility_revision = compatibilityRevision,
             build_profile = "release",
             binary_sha256 = binaryHashOverride ?? environment.GetFileSha256(executable),
             source_manifest_sha256 = new string('B', 64),
