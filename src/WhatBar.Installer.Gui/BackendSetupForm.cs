@@ -242,6 +242,10 @@ internal sealed class BackendSetupForm : Form
         ZapFastSourceDirectory = NullIfWhite(_payload.Text),
         ExpectedZapFastVersion = NullIfWhite(_version.Text),
         RecoveryPlanPath = NullIfWhite(_recovery.Text),
+        UpdaterSourcePath = File.Exists(Path.Combine(AppContext.BaseDirectory, "WhatBar-Installer.exe"))
+            ? Path.Combine(AppContext.BaseDirectory, "WhatBar-Installer.exe")
+            : null,
+        RequireUpdater = true,
         NoStartup = !_startup.Checked,
         Apply = apply,
     };
@@ -310,34 +314,7 @@ internal sealed class BackendSetupForm : Form
         AppendLog(ok == true
             ? "Backend operation completed."
             : "Backend operation did not complete; review the log and journal.");
-        if (ok == true)
-        {
-            InstallUpdateCli();
-        }
         InvalidateReview("Review again before another operation.");
-    }
-
-    private void InstallUpdateCli()
-    {
-        try
-        {
-            var source = Path.Combine(AppContext.BaseDirectory, "WhatBar-Installer.exe");
-            if (!File.Exists(source))
-            {
-                AppendLog("Update CLI was not beside the setup utility; use the release ZIP for the next update.");
-                return;
-            }
-            var target = Path.Combine(
-                InstallerPaths.ZapFastProgramRoot(_environment.LocalAppData),
-                "WhatBar-Installer.exe");
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target, overwrite: true);
-            AppendLog("Update CLI installed for the WhatBar update notification.");
-        }
-        catch (Exception error)
-        {
-            AppendLog("Update CLI could not be installed: " + error.Message);
-        }
     }
 
     private async void ShowStatus()

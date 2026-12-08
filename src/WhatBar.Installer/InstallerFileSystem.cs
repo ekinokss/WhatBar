@@ -30,6 +30,22 @@ public sealed class InstallerFileSystem : IInstallerFileSystem
         }
     }
 
+    public byte[]? ReadAllBytes(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public void WriteAllText(string path, string text)
     {
         var parent = Path.GetDirectoryName(Path.GetFullPath(path));

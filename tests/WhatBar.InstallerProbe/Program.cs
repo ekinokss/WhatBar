@@ -1,4 +1,8 @@
 using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using WhatBar.Installer;
 
@@ -14,10 +18,32 @@ internal static class Program
         {
             return ValidateReleaseZip(args[1]);
         }
+        if (args.Length == 2 && args[0] == "--credential-target")
+        {
+            Console.WriteLine(WindowsCredentialStore.TargetForStateDirectory(args[1]));
+            Console.WriteLine(WindowsCredentialStore.UserForStateDirectory(args[1]));
+            return 0;
+        }
+        if (args.Length == 4 && args[0] == "--write-credential")
+        {
+            WindowsCredentialStore.WriteSecret(
+                args[1], args[2], Convert.FromBase64String(args[3]));
+            return 0;
+        }
+        if (args.Length == 2 && args[0] == "--delete-credential")
+        {
+            return WindowsCredentialStore.Delete(args[1]) ? 0 : 1;
+        }
         Run("update release host confines qualification override", UpdateReleaseHost);
+        Run("update release decision rejects inconsistent records",
+            () => UpdateReleaseDecision().GetAwaiter().GetResult());
         Run("update recovery plan is generated and valid", UpdateRecoveryPlan);
         Run("automatic update recovery copies profile files", UpdateAutomaticRecovery);
         Run("update extraction rejects traversal", UpdateExtractionRejectsTraversal);
+        Run("update extraction rejects ambiguous entries", UpdateExtractionRejectsAmbiguous);
+        Run("update helper installs and replaces inside the journal", UpdaterLifecycle);
+        Run("updater replaces a running helper", UpdaterRunningReplacement);
+        Run("updater removal is journaled", UpdaterRemoval);
         Run("clean install plans both components and one startup entry", CleanInstall);
         Run("missing WidBar blocks with the official Store page", MissingWidBar);
         Run("official ZapFast requires explicit replacement", OfficialRequiresExplicitReplacement);
@@ -307,7 +333,7 @@ internal static class Program
         Check(Has(plan, PlanActionKind.RetainStartup), "retention is explicit");
         var executor = new InstallerExecutor(environment);
         Check(executor.Execute(plan, Request(uninstall: true, uninstallWhatBar: true, apply: true)), "WhatBar-only uninstall applies");
-        Check(environment.UninstalledMsix.Contains(InstallerPaths.WhatBarPackageName), "WhatBar removed");
+        Check(environment.UninstalledMsix.Contains("WhatBar.Widget"), "WhatBar removed");
         Check(environment.RunEntries.Any(entry => entry.Name == InstallerPaths.StartupValueName), "backend startup remains");
     }
 
@@ -1570,12 +1596,14 @@ internal static class Program
         bool zapFastOnly = false,
         string version = "0.21.3",
         string? recoveryPlan = null,
-        string? source = TestFixtures.Source) => new()
+        string? source = TestFixtures.Source,
+        string? updaterSource = null) => new()
     {
         WhatBarMsixPath = uninstall || recover || recoverResume || recoverClear || zapFastOnly ? null : TestFixtures.Msix,
         ZapFastSourceDirectory = uninstall || recoverResume || recoverClear ? null : source,
         ExpectedZapFastVersion = version,
         RecoveryPlanPath = uninstall || recoverResume || recoverClear ? null : recoveryPlan,
+        UpdaterSourcePath = uninstall || recoverResume || recoverClear ? null : updaterSource,
         Apply = apply,
         ReplaceOfficial = replaceOfficial,
         RecoverResume = recoverResume,
@@ -1594,12 +1622,18 @@ internal static class Program
     private static void UpdateReleaseHost()
     {
         Check(BackendUpdateService.NormalizeRepositoryBase(
-            BackendUpdateService.OfficialRepositoryBase) == BackendUpdateService.OfficialRepositoryBase,
+            BackendUpdateService.OfficialRepositoryBase, qualification: false)
+            == BackendUpdateService.OfficialRepositoryBase,
             "the official release host was rejected");
-        Check(BackendUpdateService.NormalizeRepositoryBase("http://127.0.0.1:8080/")
+        Check(BackendUpdateService.NormalizeRepositoryBase("http://127.0.0.1:8080/", qualification: true)
             == "http://127.0.0.1:8080", "a loopback qualification host was rejected");
-        Check(BackendUpdateService.NormalizeRepositoryBase("http://localhost:8080")
+        Check(BackendUpdateService.NormalizeRepositoryBase("http://localhost:8080", qualification: true)
             == "http://localhost:8080", "localhost qualification host was rejected");
+        Check(BackendUpdateService.NormalizeApiBase(
+            BackendUpdateService.OfficialApiBase, qualification: false)
+            == BackendUpdateService.OfficialApiBase, "the official API host was rejected");
+        Check(BackendUpdateService.NormalizeApiBase("http://127.0.0.1:8080/api", qualification: true)
+            == "http://127.0.0.1:8080/api", "a loopback API host was rejected");
         foreach (var rejected in new[]
                  {
                      "http://example.invalid", "ftp://127.0.0.1", "not a url",
@@ -1608,13 +1642,170 @@ internal static class Program
             var refused = false;
             try
             {
-                BackendUpdateService.NormalizeRepositoryBase(rejected);
+                BackendUpdateService.NormalizeRepositoryBase(rejected, qualification: false);
             }
             catch (ArgumentException)
             {
                 refused = true;
             }
             Check(refused, "unsafe release host was accepted: " + rejected);
+        }
+        var loopbackRefused = false;
+        try
+        {
+            BackendUpdateService.NormalizeRepositoryBase("http://127.0.0.1:8080", qualification: false);
+        }
+        catch (ArgumentException)
+        {
+            loopbackRefused = true;
+        }
+        Check(loopbackRefused, "loopback was accepted without qualification");
+    }
+
+    private static async Task UpdateReleaseDecision()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        using var http = new HttpListener();
+        http.Prefixes.Add($"http://127.0.0.1:{port}/");
+        http.Start();
+        var tag = "backend-v0.21.3-r3";
+        var sha = new string('A', 64);
+        var assetName = "WhatBar-Backend-0.21.3-m8a.zip";
+        var record = ReleaseRecord(tag, "0.21.3", 3, "prerelease", "active", assetName, sha);
+        var scenario = new ReleaseScenario(record, record, sha, draft: false);
+        var server = Task.Run(async () =>
+        {
+            try
+            {
+                while (http.IsListening)
+                {
+                    var context = await http.GetContextAsync();
+                    string? payload = null;
+                    if (context.Request.Url!.AbsolutePath.EndsWith("/backend-channel.json", StringComparison.Ordinal))
+                    {
+                        payload = scenario.Attached;
+                    }
+                    else if (context.Request.Url.AbsolutePath.Contains("/api/releases/tags/", StringComparison.Ordinal))
+                    {
+                        payload = JsonSerializer.Serialize(new
+                        {
+                            tag_name = tag,
+                            draft = scenario.Draft,
+                            prerelease = true,
+                            body = "Release notes\n<!-- whatbar-channel\n" + scenario.Body + "\n-->\n",
+                            assets = new object[]
+                            {
+                                new { name = "backend-channel.json", size = 1, digest = "sha256:" + sha },
+                                new { name = assetName, size = 1234, digest = "sha256:" + scenario.Digest },
+                            },
+                        });
+                    }
+                    if (payload is null)
+                    {
+                        context.Response.StatusCode = 404;
+                    }
+                    else
+                    {
+                        var bytes = Encoding.UTF8.GetBytes(payload);
+                        context.Response.StatusCode = 200;
+                        context.Response.ContentLength64 = bytes.Length;
+                        context.Response.OutputStream.Write(bytes);
+                    }
+                    context.Response.Close();
+                }
+            }
+            catch (HttpListenerException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        });
+        try
+        {
+            var baseUrl = $"http://127.0.0.1:{port}";
+            var release = await BackendUpdateService.GetReleaseAsync(
+                tag, new Version(1, 0, 1, 0), new Version(0, 21, 2), 2,
+                baseUrl, baseUrl + "/api", qualification: true, CancellationToken.None);
+            Check(release.Tag == tag && release.CompatibilityRevision == 3, "valid release was rejected");
+
+            scenario.Attached = record.Replace("\"channel\": \"prerelease\"", "\"channel\": \"stable\"", StringComparison.Ordinal);
+            await ExpectReleaseFailure(
+                tag, new Version(1, 0, 1, 0), new Version(0, 21, 2), 2, baseUrl,
+                "release body/attached mismatch was accepted");
+            scenario.Attached = record;
+
+            scenario.Body = record.Replace("\"status\": \"active\"", "\"status\": \"withdrawn\"", StringComparison.Ordinal);
+            await ExpectReleaseFailure(
+                tag, new Version(1, 0, 1, 0), new Version(0, 21, 2), 2, baseUrl,
+                "withdrawn release was accepted");
+            scenario.Body = record;
+
+            scenario.Digest = new string('B', 64);
+            await ExpectReleaseFailure(
+                tag, new Version(1, 0, 1, 0), new Version(0, 21, 2), 2, baseUrl,
+                "mismatched GitHub digest was accepted");
+            scenario.Digest = sha;
+
+            await ExpectReleaseFailure(
+                tag, new Version(1, 0, 1, 0), new Version(0, 21, 3), 3, baseUrl,
+                "already-installed revision was offered");
+        }
+        finally
+        {
+            http.Stop();
+            await server;
+        }
+    }
+
+    private sealed class ReleaseScenario(string body, string attached, string digest, bool draft)
+    {
+        public string Body { get; set; } = body;
+        public string Attached { get; set; } = attached;
+        public string Digest { get; set; } = digest;
+        public bool Draft { get; set; } = draft;
+    }
+
+    private static string ReleaseRecord(
+        string tag, string version, int revision, string channel, string status,
+        string assetName, string sha) =>
+        JsonSerializer.Serialize(new
+        {
+            schema = 1,
+            product = "WhatBar.Backend",
+            channel,
+            status,
+            tag,
+            upstream_version = version,
+            compatibility_revision = revision,
+            asset = new { name = assetName, size = 1234, sha256 = sha },
+            release_url = "https://github.com/ekinokss/WhatBar/releases/tag/" + tag,
+            supported_widget_versions = new[] { "1.0.0.0", "1.0.1.0" },
+            attestation = new { status = "none" },
+            runtime = new
+            {
+                name = "Microsoft.WindowsDesktop.App",
+                version = "10.0.15",
+                architecture = "x64",
+                redistributed = false,
+            },
+        });
+
+    private static async Task ExpectReleaseFailure(
+        string tag, Version? widget, Version? installed, int revision, string baseUrl, string message)
+    {
+        try
+        {
+            await BackendUpdateService.GetReleaseAsync(
+                tag, widget, installed, revision, baseUrl, baseUrl + "/api",
+                qualification: true, CancellationToken.None);
+            Check(false, message);
+        }
+        catch (InvalidOperationException)
+        {
         }
     }
 
@@ -1624,19 +1815,29 @@ internal static class Program
         Directory.CreateDirectory(root);
         try
         {
-            var backup = Path.Combine(root, "backup");
-            Directory.CreateDirectory(backup);
-            File.WriteAllText(Path.Combine(backup, "archive.db"), "synthetic archive");
-            File.WriteAllText(Path.Combine(backup, "credential-key.bin"), "synthetic key");
-            var profile = Path.Combine(root, "profile");
-            Directory.CreateDirectory(profile);
             var environment = new RealFileEnvironment(Path.Combine(root, "installer"));
-            var planPath = BackendUpdateService.CreateRecoveryPlan(
-                environment, [profile], backup, Path.Combine(root, "plan"));
-            Check(planPath is not null, "recovery plan path was not returned");
+            var stateRoot = Path.Combine(environment.LocalAppData, "paolino", "zapfast", "data");
+            var state = Path.Combine(stateRoot, "accounts", "1");
+            var config = Path.Combine(environment.RoamingAppData, "paolino", "zapfast", "config");
+            Directory.CreateDirectory(state);
+            Directory.CreateDirectory(config);
+            File.WriteAllBytes(Path.Combine(state, "archive.db"),
+                "SQLite format 3\0"u8.ToArray().Concat(Enumerable.Repeat((byte)0, 128)).ToArray());
+            File.WriteAllText(Path.Combine(state, "session.db"), "synthetic session");
+            File.WriteAllText(Path.Combine(config, "accounts.json"), "{\"accounts\":[\"1\"]}");
+            var result = RecoveryBackupService.Prepare(
+                environment, [config, stateRoot], "backend-v0.21.3-r2",
+                DateTimeOffset.UtcNow, "probe");
+            Check(File.Exists(result.PlanPath), "recovery plan path was not returned");
+            Check(!result.BackupDirectory.StartsWith(state + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase),
+                "recovery backup was placed inside the account");
             Check(RecoveryPlanReader.TryLoad(
-                environment, planPath, [profile], out var plan, out var error), error);
-            Check(plan is not null && plan.ProfilePaths.Count == 1, "recovery plan does not cover the profile");
+                environment, result.PlanPath, [config, stateRoot], out var plan, out var error), error);
+            Check(plan is not null && plan.Schema == 2, "recovery plan is not schema 2");
+            Check(plan!.Accounts.Count == 1 && plan.Accounts[0].ArchivePlaintext,
+                "plaintext archive backup was not recorded");
+            Check(plan.ConfigFiles.Count == 1, "configuration backup was not recorded");
         }
         finally
         {
@@ -1648,27 +1849,42 @@ internal static class Program
     {
         var root = Path.Combine(Path.GetTempPath(), "whatbar-update-auto-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        string? credentialTarget = null;
         try
         {
-            var profile = Path.Combine(root, "profile");
-            Directory.CreateDirectory(Path.Combine(profile, "session"));
-            File.WriteAllText(Path.Combine(profile, "session", "archive.db"), "synthetic archive");
-            File.WriteAllText(Path.Combine(profile, "session", "credential-key.bin"), "synthetic key");
             var environment = new RealFileEnvironment(Path.Combine(root, "installer"));
-            var planPath = BackendUpdateService.CreateAutomaticRecoveryPlan(
-                environment, [profile], "backend-v0.21.3-r2", out var backup);
-            Check(Directory.Exists(backup), "automatic recovery backup directory is missing");
-            Check(!backup.StartsWith(profile + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
-                "automatic recovery backup was placed inside the profile");
+            var stateRoot = Path.Combine(environment.LocalAppData, "paolino", "zapfast", "data");
+            var state = Path.Combine(stateRoot, "accounts", "1");
+            var config = Path.Combine(environment.RoamingAppData, "paolino", "zapfast", "config");
+            Directory.CreateDirectory(state);
+            Directory.CreateDirectory(config);
+            File.WriteAllBytes(Path.Combine(state, "archive.db"), "synthetic encrypted archive"u8.ToArray());
+            File.WriteAllText(Path.Combine(state, "session.db"), "synthetic session");
+            File.WriteAllText(Path.Combine(config, "accounts.json"), "{\"accounts\":[\"1\"]}");
+            credentialTarget = WindowsCredentialStore.TargetForStateDirectory(state);
+            var secret = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+            WindowsCredentialStore.WriteSecret(credentialTarget, WindowsCredentialStore.UserForStateDirectory(state), secret);
+            var result = RecoveryBackupService.Prepare(
+                environment, [config, stateRoot], "backend-v0.21.3-r2",
+                DateTimeOffset.UtcNow, "probe");
+            Check(File.Exists(result.PlanPath), "recovery plan path was not returned");
             Check(RecoveryPlanReader.TryLoad(
-                environment, planPath, [profile], out var plan, out var error), error);
-            Check(plan is not null && plan.ProfilePaths.Count == 1,
-                "automatic recovery plan does not cover the profile");
-            Check(File.Exists(Path.Combine(backup, "archive.db")), "archive backup is missing");
-            Check(File.Exists(Path.Combine(backup, "credential-key.bin")), "credential-key backup is missing");
+                environment, result.PlanPath, [config, stateRoot], out var plan, out var error), error);
+            Check(plan is not null && plan.Accounts.Count == 1, "account backup was not recorded");
+            Check(!plan!.Accounts[0].ArchivePlaintext, "encrypted archive was treated as plaintext");
+            Check(plan.Accounts[0].Credential is not null, "Credential Manager backup was not recorded");
+            Check(File.Exists(plan.Accounts[0].Credential!.BackupPath), "credential backup is missing");
+            var protectedBytes = File.ReadAllBytes(plan.Accounts[0].Credential.BackupPath);
+            var recovered = WindowsCredentialStore.Unprotect(protectedBytes);
+            Check(recovered.SequenceEqual(secret), "protected credential did not round-trip");
+            CryptographicOperations.ZeroMemory(recovered);
         }
         finally
         {
+            if (credentialTarget is not null)
+            {
+                WindowsCredentialStore.Delete(credentialTarget);
+            }
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
@@ -1701,6 +1917,136 @@ internal static class Program
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void UpdateExtractionRejectsAmbiguous()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-update-zip2-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var zip = Path.Combine(root, "ambiguous.zip");
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                foreach (var name in new[] { "one.txt", "ONE.TXT" })
+                {
+                    var entry = archive.CreateEntry(name);
+                    using var writer = new StreamWriter(entry.Open());
+                    writer.Write("duplicate");
+                }
+            }
+            var rejected = false;
+            try
+            {
+                BackendUpdateService.ExtractSafely(zip, Path.Combine(root, "out"));
+            }
+            catch (InvalidOperationException)
+            {
+                rejected = true;
+            }
+            Check(rejected, "safe extractor accepted ambiguous case-insensitive entries");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void UpdaterLifecycle()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-updater-" + Guid.NewGuid().ToString("N"));
+        using var environment = new RealFileEnvironment(root);
+        var source = Path.Combine(root, "payload-0.21.4");
+        var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
+        TestFixtures.CreatePayloadV2(environment, source, "0.21.4");
+        TestFixtures.CreatePayloadV2(environment, target, "0.21.3");
+        environment.WriteAllText(InstallerPaths.CompatibilityMarker(environment.LocalAppData),
+            "WhatBar-compatible ZapFast. Updates are managed by WhatBar.\n");
+        var updaterTarget = InstallerPaths.UpdaterPath(environment.LocalAppData);
+        var first = Path.Combine(root, "helper-v1", "WhatBar-Installer.exe");
+        var second = Path.Combine(root, "helper-v2", "WhatBar-Installer.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(first)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(second)!);
+        File.WriteAllText(first, "helper-version-1");
+        File.WriteAllText(second, "helper-version-2");
+
+        var request = Request(zapFastOnly: true, source: source, version: "0.21.4", updaterSource: first);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply && Has(plan, PlanActionKind.InstallUpdater), "updater install planned");
+        Check(new InstallerExecutor(environment).Execute(plan, request with { Apply = true }), "updater install applies");
+        Check(File.ReadAllText(updaterTarget) == "helper-version-1", "updater installed");
+
+        var source2 = Path.Combine(root, "payload-0.21.5");
+        TestFixtures.CreatePayloadV2(environment, source2, "0.21.5");
+        var request2 = Request(zapFastOnly: true, source: source2, version: "0.21.5", updaterSource: second);
+        var plan2 = new InstallerPlanner(environment).Plan(request2);
+        Check(plan2.CanApply && Has(plan2, PlanActionKind.UpdateUpdater), "updater replacement planned");
+        Check(new InstallerExecutor(environment).Execute(plan2, request2 with { Apply = true }), "updater replacement applies");
+        Check(File.ReadAllText(updaterTarget) == "helper-version-2", "updater replaced while the operation ran");
+        Check(!File.Exists(updaterTarget + ".previous-" + InstallJournal.Read(environment)!.OperationId[..8]),
+            "previous helper was cleaned up");
+    }
+
+    private static void UpdaterRunningReplacement()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-updater-running-" + Guid.NewGuid().ToString("N"));
+        using var environment = new RealFileEnvironment(root);
+        var source = Path.Combine(root, "payload-0.21.4");
+        var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
+        TestFixtures.CreatePayloadV2(environment, source, "0.21.4");
+        TestFixtures.CreatePayloadV2(environment, target, "0.21.3");
+        environment.WriteAllText(InstallerPaths.CompatibilityMarker(environment.LocalAppData),
+            "WhatBar-compatible ZapFast. Updates are managed by WhatBar.\n");
+        var updaterTarget = InstallerPaths.UpdaterPath(environment.LocalAppData);
+        Directory.CreateDirectory(Path.GetDirectoryName(updaterTarget)!);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), updaterTarget, overwrite: true);
+        var helperSource = Path.Combine(root, "next-helper", "WhatBar-Installer.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(helperSource)!);
+        File.WriteAllText(helperSource, "next-helper");
+        using var running = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = updaterTarget,
+            Arguments = "/k",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
+        try
+        {
+            Thread.Sleep(500);
+            var request = Request(zapFastOnly: true, source: source, version: "0.21.4", updaterSource: helperSource);
+            var plan = new InstallerPlanner(environment).Plan(request);
+            Check(plan.CanApply && Has(plan, PlanActionKind.UpdateUpdater), "running-helper replacement planned");
+            Check(new InstallerExecutor(environment).Execute(plan, request with { Apply = true }),
+                "running-helper replacement applies");
+            Check(File.ReadAllText(updaterTarget) == "next-helper", "running helper was replaced");
+        }
+        finally
+        {
+            if (running is { HasExited: false })
+            {
+                running.Kill(entireProcessTree: true);
+                running.WaitForExit(5000);
+            }
+        }
+    }
+
+    private static void UpdaterRemoval()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-updater-remove-" + Guid.NewGuid().ToString("N"));
+        using var environment = new RealFileEnvironment(root);
+        var target = InstallerPaths.ZapFastTargetDirectory(environment.LocalAppData);
+        TestFixtures.CreatePayloadV2(environment, target, "0.21.3");
+        environment.WriteAllText(InstallerPaths.CompatibilityMarker(environment.LocalAppData),
+            "WhatBar-compatible ZapFast. Updates are managed by WhatBar.\n");
+        var helper = InstallerPaths.UpdaterPath(environment.LocalAppData);
+        Directory.CreateDirectory(Path.GetDirectoryName(helper)!);
+        File.WriteAllText(helper, "helper-to-remove");
+        var request = Request(uninstall: true, uninstallZapFast: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply && Has(plan, PlanActionKind.RemoveUpdater), "helper removal planned");
+        Check(new InstallerExecutor(environment).Execute(plan, request with { Apply = true }), "helper removal applies");
+        Check(!File.Exists(helper), "helper removed");
+        Check(!environment.DirectoryExists(target), "backend removed with the helper");
     }
 
     private static int ValidateReleaseZip(string zipPath)

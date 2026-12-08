@@ -10,6 +10,7 @@ public interface IInstallerFileSystem
     bool FileExists(string path);
     bool DirectoryExists(string path);
     string? ReadAllText(string path);
+    byte[]? ReadAllBytes(string path);
     void WriteAllText(string path, string text);
     IReadOnlyList<string> EnumerateFiles(string path, bool recursive);
     string? GetFileSha256(string path);
@@ -61,7 +62,9 @@ public sealed class InstallerLockUnavailableException(string message) : Exceptio
 public static class InstallerPaths
 {
     public const string WidBarStoreProductId = "9pkldnm83tp9";
-    public const string WhatBarPackageName = "WhatBar.Widget";
+    public const string WhatBarPackageName = "ekinoks.WhatBar";
+    public const string LegacyWhatBarPackageName = "WhatBar.Widget";
+    public const string WhatBarStorePublisher = "CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21";
     public const string CompatibilityMarkerName = "whatbar-compat.txt";
     public const string PayloadManifestName = "whatbar-payload.json";
     public const string StartupValueName = "WhatBar ZapFast";
@@ -76,8 +79,15 @@ public static class InstallerPaths
     public static string ZapFastExecutable(string localAppData) =>
         Path.Combine(ZapFastTargetDirectory(localAppData), "zapfast.exe");
 
+    public static string UpdaterPath(string localAppData) =>
+        Path.Combine(ZapFastProgramRoot(localAppData), "WhatBar-Installer.exe");
+
     public static string CompatibilityMarker(string localAppData) =>
         Path.Combine(ZapFastTargetDirectory(localAppData), CompatibilityMarkerName);
+
+    public static bool IsWhatBarPackageName(string? value) =>
+        string.Equals(value, WhatBarPackageName, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(value, LegacyWhatBarPackageName, StringComparison.OrdinalIgnoreCase);
 
     public static string InstallerStateDirectory(string localAppData) =>
         Path.Combine(localAppData, "WhatBar", "installer");
@@ -90,6 +100,9 @@ public static class InstallerPaths
 
     public static string LogPath(string localAppData) =>
         Path.Combine(InstallerStateDirectory(localAppData), "logs", "installer.log");
+
+    public static string RecoveryRoot(string localAppData) =>
+        Path.Combine(localAppData, "WhatBar", "recovery");
 
     public static bool IsProductCode(string? value) =>
         !string.IsNullOrWhiteSpace(value)
@@ -104,6 +117,15 @@ public static class InstallerPaths
     /// </summary>
     public static IReadOnlyList<string> PreservedDirectories(string roamingAppData, string localAppData) =>
     [
+        Path.Combine(roamingAppData, "paolino", "zapfast", "config"),
+        Path.Combine(localAppData, "paolino", "zapfast", "data"),
+        Path.Combine(localAppData, "paolino", "zapfast", "cache"),
+        Path.Combine(roamingAppData, "paolino", "fastsapp", "config"),
+        Path.Combine(localAppData, "paolino", "fastsapp", "data"),
+        Path.Combine(localAppData, "paolino", "fastsapp", "cache"),
+        Path.Combine(roamingAppData, "paolino", "fastwhatsapp", "config"),
+        Path.Combine(localAppData, "paolino", "fastwhatsapp", "data"),
+        Path.Combine(localAppData, "paolino", "fastwhatsapp", "cache"),
         Path.Combine(roamingAppData, "zapfast"),
         Path.Combine(localAppData, "zapfast"),
         Path.Combine(roamingAppData, "fastsapp"),
@@ -113,9 +135,22 @@ public static class InstallerPaths
         Path.Combine(localAppData, "WhatBar"),
     ];
 
-    /// <summary>The subset that can contain an actual WhatsApp account profile.</summary>
+    /// <summary>
+    /// The ZapFast profile roots. The pinned upstream uses
+    /// <c>ProjectDirs::from("me", "paolino", "zapfast")</c>: configuration at
+    /// <c>%APPDATA%\paolino\zapfast\config</c> and session/archive state at
+    /// <c>%LOCALAPPDATA%\paolino\zapfast\data</c>. Earlier app names are kept
+    /// for interrupted or older installations, as are the direct directories
+    /// used by pre-ProjectDirs builds.
+    /// </summary>
     public static IReadOnlyList<string> ProfileDirectories(string roamingAppData, string localAppData) =>
     [
+        Path.Combine(roamingAppData, "paolino", "zapfast", "config"),
+        Path.Combine(localAppData, "paolino", "zapfast", "data"),
+        Path.Combine(roamingAppData, "paolino", "fastsapp", "config"),
+        Path.Combine(localAppData, "paolino", "fastsapp", "data"),
+        Path.Combine(roamingAppData, "paolino", "fastwhatsapp", "config"),
+        Path.Combine(localAppData, "paolino", "fastwhatsapp", "data"),
         Path.Combine(roamingAppData, "zapfast"),
         Path.Combine(localAppData, "zapfast"),
         Path.Combine(roamingAppData, "fastsapp"),

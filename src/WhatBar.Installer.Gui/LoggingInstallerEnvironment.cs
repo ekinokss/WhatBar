@@ -16,6 +16,7 @@ internal sealed class LoggingInstallerEnvironment(
     public bool FileExists(string path) => inner.FileExists(path);
     public bool DirectoryExists(string path) => inner.DirectoryExists(path);
     public string? ReadAllText(string path) => inner.ReadAllText(path);
+    public byte[]? ReadAllBytes(string path) => inner.ReadAllBytes(path);
     public void WriteAllText(string path, string text) => inner.WriteAllText(path, text);
     public IReadOnlyList<string> EnumerateFiles(string path, bool recursive) => inner.EnumerateFiles(path, recursive);
     public string? GetFileSha256(string path) => inner.GetFileSha256(path);

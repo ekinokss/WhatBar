@@ -17,7 +17,8 @@ param(
     [string]$LockFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'upstream.lock'),
     [string]$EvaluatedFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'evaluated-upstream.json'),
     [string]$Repository,
-    [string]$PublishedRepository = 'https://github.com/ekinokss/WhatBar.git',
+    [string]$PublishedRepository = 'ekinokss/WhatBar',
+    [string]$PublishedReleasesJson,
     [string]$ManualRef,
     [switch]$IncludeHead
 )
@@ -107,16 +108,31 @@ foreach ($tag in $tags.Keys) {
 $pinnedVersion = $null
 [void][version]::TryParse(([string]$lock.tag).TrimStart('v', 'V'), [ref]$pinnedVersion)
 $publishedVersions = @()
-$publishedLines = & git ls-remote --tags $PublishedRepository 2>$null
-if ($LASTEXITCODE -eq 0) {
-    foreach ($line in $publishedLines) {
-        if ($line -match 'refs/tags/backend-v(\d+\.\d+\.\d+)(?:-r\d+)?(?:\^\{\})?$') {
-            $candidateVersion = $null
-            if ([version]::TryParse($Matches[1], [ref]$candidateVersion)) {
-                $publishedVersions += $candidateVersion
-            }
+try {
+    if ($PublishedReleasesJson) {
+        $publishedReleases = Get-Content -LiteralPath $PublishedReleasesJson -Raw | ConvertFrom-Json
+    } else {
+        $publishedJson = & gh api "repos/$PublishedRepository/releases?per_page=100" --paginate --slurp 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "Could not list published releases for $PublishedRepository" }
+        $pages = $publishedJson | ConvertFrom-Json
+        $publishedReleases = @($pages | ForEach-Object { @($_) })
+    }
+    foreach ($release in @($publishedReleases)) {
+        $draft = if ($null -ne $release.draft) { [bool]$release.draft } else { [bool]$release.isDraft }
+        if ($draft) { continue }
+        $tagName = if ($release.tag_name) { [string]$release.tag_name } else { [string]$release.tagName }
+        if ($tagName -notmatch '^backend-v(\d+\.\d+\.\d+)(?:-r\d+)?$') { continue }
+        $assets = @($release.assets)
+        $hasChannel = @($assets | Where-Object { $_.name -eq 'backend-channel.json' }).Count -gt 0
+        $hasZip = @($assets | Where-Object { $_.name -like 'WhatBar-Backend-*.zip' }).Count -gt 0
+        if (-not $hasChannel -or -not $hasZip) { continue }
+        $candidateVersion = $null
+        if ([version]::TryParse($Matches[1], [ref]$candidateVersion)) {
+            $publishedVersions += $candidateVersion
         }
     }
+} catch {
+    Write-Warning "Published-release floor unavailable; using the accepted pin only: $($_.Exception.Message)"
 }
 $publishedVersion = $publishedVersions | Sort-Object -Descending | Select-Object -First 1
 if ($publishedVersion) {

@@ -2,7 +2,7 @@
 
 Date: 2026-12-08
 
-Status: **R1 automation candidate. Public automatic publication is disabled.
+Status: **R2 automation candidate. Public automatic publication is disabled.
 No new backend release was published and no production deployment was made.**
 
 Test evidence is in [`M8A-TEST-EVIDENCE.md`](M8A-TEST-EVIDENCE.md). Hosted run
@@ -44,16 +44,20 @@ Workflow: `.github/workflows/upstream-compatibility-evaluation.yml`
 - Runs `cargo vendor`, selects the MPL-licensed crate sources and builds the
   corresponding-source kit.
 - Packages the exact qualified binary with notices, checksums, SBOM and source
-  kit via `scripts/package_backend_candidate.py`.
+  kit via `scripts/package_backend_candidate.py`. The build provenance records
+  the actual Rust/Cargo toolchain, workflow, run ID and run URL.
+- Reconstructs the candidate from its packaged source kit with `-SkipBuild`,
+  verifies every production file and checks the dependency notices.
 - Uploads `backend-candidate` only after qualification; failure opens or
   updates one deduplicated `[M8A] Upstream compatibility failure: <ref>` issue.
 
-Published `backend-v*` tags automatically raise the discovery floor: the
-daily job will not rebuild an already published upstream version and cannot
-select an older tag after a newer release exists. `evaluated-upstream.json`
-remains the reviewed skip list for held or rejected candidates. The accepted
-pin files are still updated through a separate reviewed change when source
-provenance should be advanced.
+The discovery floor is derived from **complete published GitHub releases**
+that contain both `backend-channel.json` and `WhatBar-Backend-*.zip`, not from
+bare Git tags. An interrupted release that has no complete asset set does not
+raise the floor, so the unpublished candidate remains eligible for a retry.
+`evaluated-upstream.json` remains the reviewed skip list for held or rejected
+candidates. The accepted pin files are still updated through a separate
+reviewed change when source provenance should be advanced.
 
 ## Release channel format
 
@@ -74,16 +78,20 @@ The record is also attached as `backend-channel.json`. It identifies:
 - stable, prerelease or withdrawn channel;
 - upstream version and WhatBar compatibility revision;
 - exact asset name, size and SHA-256;
-- supported Store widget versions;
+- supported Store widget versions (`ekinoks.WhatBar` and the legacy
+  `WhatBar.Widget` identity are both recognised);
 - source commit and patch-set hash;
 - .NET 10 Desktop Runtime prerequisite;
-- attestation status.
+- publication attestation status and subject digest.
 
+The attached record is authoritative. Notification and installation both
+fetch the release body and the attached record and reject them if they differ.
 There is no mutable “latest” pointer. The updater lists published releases,
 reads the highest compatible immutable record, and ignores drafts, withdrawn
-records and prereleases when the stable channel is requested. A withdrawal is
-published by editing only the release body channel record; assets and tags are
-never overwritten or moved.
+records, unknown channels, downgrades, already-installed revisions and
+prereleases when the stable channel is requested. A withdrawal is published by
+editing only the release body channel record; assets and tags are never
+overwritten or moved.
 
 ## Gated publication
 
@@ -95,13 +103,18 @@ Workflow: `.github/workflows/backend-release-publish.yml`
   immutable commit, qualification and the exact digest.
 - The exact candidate artifact from the evaluation run is downloaded and
   re-uploaded; it is never rebuilt between qualification and publication.
+- A successful discovery run with no candidate is a successful no-op; it does
+  not try to download a nonexistent candidate artifact.
 - An already-published exact release is an idempotent no-op; a differing
   existing release or a tag pointing at another commit stops publication.
-- A tag left by an interrupted publication is reused only when it points at
-  the verified build commit.
-- GitHub artifact attestation covers the exact ZIP bytes. The build commit and
-  toolchain are inside `whatbar-build.json`; the publication job does not
-  claim to have compiled the binary.
+- A draft release left by an interrupted publication is removed before the
+  exact verified assets are created again. A tag left by an interrupted
+  publication is reused only when it points at the verified build commit.
+- GitHub artifact attestation covers the exact ZIP bytes. The build commit,
+  actual toolchain and build workflow/run context are inside
+  `whatbar-build.json`; the publication job does not claim to have compiled the
+  binary. The channel record is promoted to `attestation.status=github` only
+  after the attestation step succeeds.
 - Automatic publication is a one-time owner opt-in: set
   `WHATBAR_BACKEND_AUTO_PUBLISH=true` and optionally
   `WHATBAR_BACKEND_CHANNEL=stable|prerelease`. Set
@@ -129,9 +142,11 @@ gh workflow run backend-release-publish.yml \
 ```
 
 GitHub only dispatches a workflow that exists on the default branch. The R1
-branch's hosted `backend-v0.21.3-r2` candidate was therefore checked with the
-same read-only verification outside the workflow; no tag or release was
-created. After merge, run the dry-run above before any `confirm=publish`.
+hosted candidate was therefore checked with the same read-only verification
+outside the workflow; no tag or release was created. The R2 workflow adds the
+no-candidate no-op, published-release floor, draft recovery, build-context and
+attestation promotion checks. After merge, run the dry-run above before any
+`confirm=publish`.
 
 ## WhatBar-managed update notification
 
@@ -143,14 +158,19 @@ The compatibility build:
 - reads only the approved WhatBar release records;
 - checks every six hours with a 10-second request timeout and bounded
   exponential backoff;
+- reads the installed `ekinoks.WhatBar` (or legacy `WhatBar.Widget`) package
+  version from the per-user package repository and requires the release to list
+  that exact widget version;
+- requires the release body and attached `backend-channel.json` to agree;
 - distinguishes stable, prerelease and withdrawn records, and prefers a stable
   update over a prerelease when both exist;
 - compares upstream version and compatibility revision, so the installed
   revision is not offered again;
-- requires the exact official release URL and a `WhatBar-Backend-*.zip` asset;
+- requires the exact official release URL, a `WhatBar-Backend-*.zip` basename,
+  the GitHub asset digest and a GitHub build attestation;
 - shows the available version/revision in the connection banner on every page
   and in Settings;
-- sends only a GitHub Releases GET request, with no account, conversation,
+- sends only GitHub REST GET requests, with no account, conversation,
   credential or profile data;
 - never offers an official unpatched ZapFast binary.
 
@@ -158,20 +178,50 @@ The existing WhatBar backend setup utility remains the installer. Once it has
 placed `WhatBar-Installer.exe` beside the backend, the banner and Settings offer
 **Update with WhatBar**. That command:
 
-1. reads and validates the attached `backend-channel.json`;
-2. downloads the exact ZIP and verifies its size and SHA-256;
-3. extracts it with a traversal-safe extractor;
-4. waits for ZapFast to exit, without force-closing it;
-5. copies `archive.db` and `credential-key.bin` to
-   `%LOCALAPPDATA%\WhatBar\backups\<tag>-<timestamp>` and builds the recovery
-   plan automatically, or verifies a folder passed with `--backup-dir`;
-6. runs the existing installer planner/executor and prints its progress;
-7. restarts ZapFast after a successful replacement, or prints the journaled
-   `recover --resume` guidance after a failure.
+1. reads the attached `backend-channel.json` and the release metadata, and
+   requires the body and attached record to match;
+2. verifies the GitHub asset digest and downloads the exact ZIP, bounded by a
+   declared maximum size;
+3. verifies the ZIP SHA-256 and a GitHub build attestation with Sigstore;
+4. extracts it with a traversal-safe, duplicate-safe, size-bounded extractor;
+5. waits for ZapFast to exit, without force-closing it;
+6. backs up the real profile layout under
+   `%LOCALAPPDATA%\paolino\zapfast\data\accounts\<id>`: archive, session and
+   sidecar databases, configuration, and the Windows Credential Manager archive
+   key protected with DPAPI in a current-user ACL-restricted directory;
+7. re-reads the active release immediately before mutation and refuses a
+   withdrawal or changed asset;
+8. runs the existing installer planner/executor, installs the next
+   `WhatBar-Installer.exe` inside the same journal, and prints its progress;
+9. restarts ZapFast after a successful replacement, reporting failure
+   truthfully, or prints the journaled `recover --resume` guidance.
 
-The installer preserves account/session/archive/settings data and provides
-journaled recovery. `--yes` skips only the confirmation prompt; it never skips
-digest verification, the recovery backup or the running-application guard.
+`--yes` skips only the confirmation prompt; it never skips digest, attestation,
+recovery, running-application or helper-installation checks. A checksum is
+described as exact-byte verification, not as publisher authentication. The
+GitHub attestation is the authenticated build-provenance check.
+
+## Updater lifecycle
+
+The update helper is not copied after the fact. `InstallUpdater`,
+`UpdateUpdater` and `RemoveUpdater` are journaled installer actions in both the
+GUI and CLI paths. The helper is staged and verified, the previous helper is
+renamed aside, and the new helper is activated. This allows a running helper to
+be replaced on Windows without deleting the executing file. A failed helper
+installation leaves the operation failed and resumable; the updater does not
+report success until the helper action completes. An unfinished journal keeps
+its payload and recovery plan.
+
+## Release verification
+
+Production downloads are restricted to `https://github.com/ekinokss/WhatBar`
+and approved GitHub asset-delivery hosts. Arbitrary HTTPS hosts are rejected;
+loopback HTTP is available only with the explicit qualification switch. The
+attached record, release body, release tag, asset basename, size, GitHub digest
+and Sigstore attestation must all agree. Withdrawals are rechecked immediately
+before installation. Downgrades and already-installed revisions are rejected.
+Unknown channels, unsafe ZIP entries, duplicate entry names and oversized
+archives are rejected before the installer engine runs.
 
 ## Maintenance runbook
 
@@ -201,8 +251,14 @@ digest verification, the recovery backup or the running-application guard.
 - Automatic public publication is **not enabled**.
 - No new backend release was published.
 - No production deployment or Store submission change was made.
-- `backend-v0.21.3-r2` is a qualified candidate only. It has no tag or release
-  and must not be published without owner approval.
+- The R2 locally qualified candidate has no tag or release and must not be
+  published without owner approval.
 - The update button runs the installed WhatBar update CLI, which delegates all
   mutations to the existing installer planner/executor. When the CLI is absent,
   the button opens the approved release page instead.
+- The hosted publication dry run remains a post-merge activation gate because
+  GitHub will not dispatch this new workflow until it exists on the default
+  branch.
+- Real GitHub build-attestation verification is exercised only by a real
+  published release; local qualification uses an explicit loopback switch and
+  never claims publisher authentication.

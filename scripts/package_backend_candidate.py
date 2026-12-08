@@ -77,6 +77,8 @@ Microsoft component. It is not a legal clearance.
 - ZapFast MIT: `licenses/ZapFast-MIT.txt`.
 - MPL-2.0: `licenses/MPL-2.0.txt` and `corresponding-source/MPL/`.
 - Rust/font/icon notices: `licenses/` and `licenses/rust-dependencies.csv`.
+- Update-helper Sigstore verification: `licenses/Sigstore.Net-NOTICE.txt` and
+  `licenses/Apache-2.0.txt`; Bouncy Castle: `licenses/BouncyCastle-MIT.txt`.
 
 This notice is not legal advice or a legal clearance.
 """
@@ -143,6 +145,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--toolchain", default="rustc 1.98.0 / cargo 1.98.0")
+    parser.add_argument("--build-workflow")
+    parser.add_argument("--build-run-id")
+    parser.add_argument("--build-run-url")
+    parser.add_argument("--built-at")
     args = parser.parse_args(argv)
 
     for path, label in (
@@ -185,6 +191,14 @@ def main(argv: list[str] | None = None) -> int:
             "patch_set_sha256": args.patch_set_sha256.upper(),
             "binary_sha256": binary_hash,
             "build_command": "cargo build --release --locked --bin zapfast",
+            "build_context": {
+                "kind": "github-actions" if args.build_workflow else "local",
+                "repository": "ekinokss/WhatBar",
+                "workflow": args.build_workflow,
+                "run_id": args.build_run_id,
+                "run_url": args.build_run_url,
+                "built_at": args.built_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            },
             **({"source_manifest_sha256": sha256(args.source_manifest)}
                if args.source_manifest and args.source_manifest.is_file() else {}),
         })

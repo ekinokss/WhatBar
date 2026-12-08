@@ -67,6 +67,7 @@ jobs:
         id: discover
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           MANUAL_REF: ${{ github.event.inputs.candidate_ref }}
         run: |
           $result = ./integrations/zapfast/scripts/discover-upstream.ps1 -ManualRef $env:MANUAL_REF | ConvertFrom-Json
@@ -237,6 +238,7 @@ jobs:
           $backendTag = $metadata.backend_tag
           $releaseUrl = "https://github.com/${{ github.repository }}/releases/tag/$backendTag"
           $env:CANDIDATE_VERSION = $version
+          $toolchain = "$(& rustc +1.98.0 --version) / $(& cargo +1.98.0 --version)"
           python scripts/package_backend_candidate.py `
             --candidate-exe (Join-Path $report 'zapfast-candidate.exe') `
             --setup-exe (Join-Path $report 'backend-setup\WhatBar.Backend.Setup.exe') `
@@ -255,9 +257,56 @@ jobs:
             --source-kit (Join-Path $env:RUNNER_TEMP 'zapfast-source-kit') `
             --source-manifest (Join-Path $report 'candidate-expected-source-manifest.json') `
             --cargo-metadata (Join-Path $report 'cargo-metadata.json') `
+            --toolchain $toolchain `
+            --build-workflow '${{ github.workflow }}' `
+            --build-run-id '${{ github.run_id }}' `
+            --build-run-url '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}' `
+            --built-at (Get-Date).ToUniversalTime().ToString('o') `
             --repo-root . `
             --output (Join-Path $report "WhatBar-Backend-$version-m8a.zip")
           if ($LASTEXITCODE -ne 0) { throw 'candidate packaging failed' }
+
+      - name: Verify candidate source reconstruction and notices
+        if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+          $zip = Get-ChildItem $report -Filter 'WhatBar-Backend-*-m8a.zip' | Select-Object -First 1
+          $verify = Join-Path $env:RUNNER_TEMP 'candidate-verify'
+          if (Test-Path $verify) { Remove-Item $verify -Recurse -Force }
+          New-Item -ItemType Directory -Force $verify | Out-Null
+          Expand-Archive $zip.FullName -DestinationPath $verify -Force
+          $kit = Join-Path $verify 'corresponding-source\ZapFast'
+          foreach ($name in @('reconstruct.ps1', 'upstream.lock', 'patch-set.json',
+                              'expected-source-manifest.json', 'COMPATIBILITY-REVISION.txt',
+                              'patches')) {
+            if (-not (Test-Path (Join-Path $kit $name))) { throw "Source kit is missing $name" }
+          }
+          $candidate = Get-Content (Join-Path $report 'candidate-metadata.json') -Raw | ConvertFrom-Json
+          $reconstruct = Join-Path $env:RUNNER_TEMP 'candidate-reconstruct'
+          if (Test-Path $reconstruct) { Remove-Item $reconstruct -Recurse -Force }
+          pwsh -NoProfile -File (Join-Path $kit 'reconstruct.ps1') `
+            -WorkspacePath $reconstruct `
+            -KitRoot $kit `
+            -LockFile (Join-Path $kit 'upstream.lock') `
+            -PatchSetFile (Join-Path $kit 'patch-set.json') `
+            -PatchDirectory (Join-Path $kit 'patches') `
+            -ExpectedManifestFile (Join-Path $kit 'expected-source-manifest.json') `
+            -CompatibilityRevision $candidate.compatibility_revision `
+            -SkipBuild
+          if ($LASTEXITCODE -ne 0) { throw 'candidate source reconstruction failed' }
+          $notices = Get-Content (Join-Path $verify 'THIRD-PARTY-NOTICES.md') -Raw
+          foreach ($required in @('MPL-2.0', 'BouncyCastle', 'Sigstore.Net', 'licenses/MPL-2.0.txt')) {
+            if ($notices -notmatch [regex]::Escape($required)) {
+              throw "Third-party notices are missing $required"
+            }
+          }
+          foreach ($required in @('MPL', 'ZapFast', 'WhatBar')) {
+            if (-not (Test-Path (Join-Path $verify "corresponding-source\$required"))) {
+              throw "Corresponding source is missing $required/"
+            }
+          }
 
       - name: Validate candidate through installer contract
         if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
@@ -310,6 +359,8 @@ jobs:
               evaluation = 'PASS'
               license_diff = 'PASS'
               source_kit = 'PASS'
+              source_reconstruction = 'PASS'
+              notices = 'PASS'
               installer_validator = 'PASS'
               installer_planner = 'PASS'
               bridgeprobe = 'PASS'
