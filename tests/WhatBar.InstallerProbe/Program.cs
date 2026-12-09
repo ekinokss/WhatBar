@@ -1,9 +1,13 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Http;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using WhatBar.Installer;
 
 namespace WhatBar.InstallerProbe;
@@ -24,6 +28,25 @@ internal static class Program
             Console.WriteLine(WindowsCredentialStore.UserForStateDirectory(args[1]));
             return 0;
         }
+        if (args.Length == 2 && args[0] == "--repair-state-dir")
+        {
+            try
+            {
+                InstallerStateAccess.RepairDirectory(args[1]);
+                Console.WriteLine("repaired=" + args[1]);
+                Console.WriteLine("can_write=" + InstallerStateAccess.CanWrite(args[1]));
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error.GetType().Name + ": " + error.Message);
+                return 1;
+            }
+        }
+        if (args.Length == 3 && args[0] == "--download-public-release")
+        {
+            return DownloadPublicRelease(args[1], args[2]).GetAwaiter().GetResult();
+        }
         if (args.Length == 4 && args[0] == "--write-credential")
         {
             WindowsCredentialStore.WriteSecret(
@@ -35,6 +58,10 @@ internal static class Program
             return WindowsCredentialStore.Delete(args[1]) ? 0 : 1;
         }
         Run("production builds expose no qualification bypass", ProductionQualificationIsolation);
+        Run("production HTTP client identifies WhatBar", ProductionHttpClient);
+        Run("rate limit failures are actionable", RateLimitFailure);
+        Run("attestation policy pins the publication workflow", AttestationPolicy);
+        Run("installer state ACL uses the persistent user SID", InstallerStateAcl);
         Run("update release host confines qualification override", UpdateReleaseHost);
         Run("update release decision rejects inconsistent records",
             () => UpdateReleaseDecision().GetAwaiter().GetResult());
@@ -1641,6 +1668,114 @@ internal static class Program
     private static bool Has(InstallPlan plan, PlanActionKind kind) =>
         plan.Actions.Any(action => action.Kind == kind);
 
+    private static void ProductionHttpClient()
+    {
+        using var client = BackendUpdateService.CreateClientForTests(TimeSpan.FromSeconds(5));
+        Check(client.DefaultRequestHeaders.UserAgent.Count > 0, "the production HTTP client sends no User-Agent");
+        var agent = client.DefaultRequestHeaders.UserAgent.ToString();
+        Check(agent.Contains("WhatBar-Installer", StringComparison.Ordinal),
+            "the production User-Agent does not identify WhatBar: " + agent);
+        Check(client.DefaultRequestHeaders.Accept.Any(value =>
+                string.Equals(value.MediaType, "application/vnd.github+json", StringComparison.OrdinalIgnoreCase)),
+            "the production HTTP client does not accept the GitHub JSON media type");
+    }
+
+    private static void RateLimitFailure()
+    {
+        using var response = new HttpResponseMessage((HttpStatusCode)403);
+        response.Headers.TryAddWithoutValidation("X-RateLimit-Remaining", "0");
+        response.Headers.TryAddWithoutValidation("X-RateLimit-Reset", "1800000000");
+        var message = string.Empty;
+        try
+        {
+            BackendUpdateService.EnsureSuccessForTests(response, "The GitHub release metadata");
+        }
+        catch (InvalidOperationException error)
+        {
+            message = error.Message;
+        }
+        Check(message.Contains("rate limit", StringComparison.OrdinalIgnoreCase),
+            "a rate-limited request did not produce a rate-limit message: " + message);
+        Check(message.Contains("The GitHub release metadata", StringComparison.Ordinal),
+            "a failed request did not name the operation: " + message);
+    }
+
+    private static void AttestationPolicy()
+    {
+        var accepted = new[]
+        {
+            "repo:ekinokss@63476529/WhatBar@1479096452:ref:refs/heads/main",
+            "repo:ekinokss@1/WhatBar@2:ref:refs/heads/main",
+        };
+        foreach (var subject in accepted)
+        {
+            Check(Regex.IsMatch(subject, BackendUpdateService.AttestationSubjectPattern),
+                "the attestation policy rejected a trusted GitHub subject: " + subject);
+        }
+        var rejected = new[]
+        {
+            "repo:attacker@63476529/WhatBar@1479096452:ref:refs/heads/main",
+            "repo:ekinokss@63476529/Other@1479096452:ref:refs/heads/main",
+            "repo:ekinokss@63476529/WhatBar@1479096452:ref:refs/heads/dev",
+            "repo:ekinokss@63476529/WhatBar@1479096452:ref:refs/tags/v1",
+        };
+        foreach (var subject in rejected)
+        {
+            Check(!Regex.IsMatch(subject, BackendUpdateService.AttestationSubjectPattern),
+                "the attestation policy accepted an untrusted GitHub subject: " + subject);
+        }
+        Check(BackendUpdateService.AttestationWorkflowIdentity
+                == "https://github.com/ekinokss/WhatBar/.github/workflows/backend-release-publish.yml@refs/heads/main",
+            "the attestation workflow identity is not the publication workflow on main");
+    }
+
+    private static void InstallerStateAcl()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-state-" + Guid.NewGuid().ToString("N"));
+        using var environment = new RealFileEnvironment(root);
+        try
+        {
+            InstallerStateAccess.EnsureCreated(environment.LocalAppData);
+            var state = InstallerPaths.InstallerStateDirectory(environment.LocalAppData);
+            Check(Directory.Exists(state), "the installer state directory was not created");
+            Check(InstallerStateAccess.CanWrite(state), "the current user cannot write the installer state directory");
+
+            var journal = Path.Combine(state, "journal.json");
+            File.WriteAllText(journal, "{\"status\":\"completed\"}");
+            var stale = new SecurityIdentifier("S-1-5-5-0-123456");
+            var directory = new DirectoryInfo(state);
+            var security = directory.GetAccessControl();
+            security.AddAccessRule(new FileSystemAccessRule(
+                stale, FileSystemRights.Read, AccessControlType.Allow));
+            directory.SetAccessControl(security);
+
+            InstallerStateAccess.Repair(environment.LocalAppData);
+
+            var repaired = new DirectoryInfo(state).GetAccessControl();
+            var rules = repaired.GetAccessRules(true, true, typeof(SecurityIdentifier))
+                .Cast<FileSystemAccessRule>()
+                .ToList();
+            var user = WindowsIdentity.GetCurrent().User
+                ?? throw new InvalidOperationException("the current user has no SID");
+            Check(rules.Any(rule => rule.IdentityReference.Value == user.Value
+                    && (rule.FileSystemRights & FileSystemRights.FullControl) == FileSystemRights.FullControl
+                    && rule.AccessControlType == AccessControlType.Allow),
+                "the repaired state ACL does not grant the persistent user SID full control");
+            Check(!rules.Any(rule => InstallerStateAccess.IsTransientLogonSession(rule.IdentityReference.Value)),
+                "the repaired state ACL still contains a transient logon-session SID");
+            Check(!rules.Any(rule => rule.IdentityReference.Value
+                    == new SecurityIdentifier(WellKnownSidType.WorldSid, null).Value),
+                "the repaired state ACL grants Everyone");
+            Check(File.ReadAllText(journal) == "{\"status\":\"completed\"}",
+                "the state repair changed the journal contents");
+            Check(InstallerStateAccess.CanWrite(state), "the repaired state directory is still not writable");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
     private static void ProductionQualificationIsolation()
     {
         Check(!BackendUpdateService.QualificationBuild, "the probe unexpectedly uses a qualification compile");
@@ -2217,6 +2352,57 @@ internal static class Program
         Check(BackendUpdateService.ReadInstalledRevisionFrom(
             Path.Combine(target, "whatbar-build.json")) == 3,
             "routine update did not reach revision 3");
+    }
+
+    private static async Task<int> DownloadPublicRelease(string channelPath, string destinationDirectory)
+    {
+        try
+        {
+            var text = File.ReadAllText(channelPath);
+            using var document = JsonDocument.Parse(text);
+            var root = document.RootElement;
+            var asset = root.GetProperty("asset");
+            var version = root.GetProperty("upstream_version").GetString()
+                ?? throw new InvalidOperationException("upstream_version missing");
+            var sha = asset.GetProperty("sha256").GetString()
+                ?? throw new InvalidOperationException("asset.sha256 missing");
+            var widgets = root.GetProperty("supported_widget_versions")
+                .EnumerateArray()
+                .Select(item => item.GetString() ?? string.Empty)
+                .ToArray();
+            var release = new BackendUpdateService.Release(
+                root.GetProperty("tag").GetString()!,
+                version,
+                root.GetProperty("compatibility_revision").GetInt32(),
+                root.GetProperty("channel").GetString()!,
+                root.GetProperty("status").GetString()!,
+                asset.GetProperty("name").GetString()!,
+                asset.GetProperty("size").GetInt64(),
+                sha,
+                "sha256:" + sha.ToLowerInvariant(),
+                root.GetProperty("release_url").GetString()!,
+                widgets,
+                root.GetProperty("attestation").GetProperty("status").GetString()!,
+                text,
+                text);
+            var context = new BackendUpdateService.InstallContext(
+                BackendUpdateService.OfficialRepositoryBase,
+                BackendUpdateService.OfficialApiBase,
+                false);
+            Directory.CreateDirectory(destinationDirectory);
+            var downloaded = await BackendUpdateService.DownloadAsync(
+                release, context, destinationDirectory, progress: null, CancellationToken.None);
+            Console.WriteLine("downloaded=" + downloaded);
+            Console.WriteLine("sha256=" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(downloaded))));
+            Console.WriteLine("attestation=github");
+            Console.WriteLine("embedded_sigstore_verification=passed");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.GetType().Name + ": " + error.Message);
+            return 1;
+        }
     }
 
     private static int ValidateReleaseZip(string zipPath)

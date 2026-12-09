@@ -1,4 +1,6 @@
 using WhatBar.Installer;
+using System.Security.Cryptography;
+using System.Security.Principal;
 
 var environment = new WindowsInstallerEnvironment();
 CommandOptions options;
@@ -17,10 +19,23 @@ if (options.ShowHelp)
     return 0;
 }
 
+if (options.Command is "repair-state")
+{
+    return RepairState(environment);
+}
+
 if (options.Command is "status")
 {
-    PrintStatus(environment);
-    return 0;
+    try
+    {
+        PrintStatus(environment);
+        return 0;
+    }
+    catch (InstallerStateAccessException error)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 2;
+    }
 }
 
 if (options.Command is "update")
@@ -54,33 +69,74 @@ if (options.Command is "plan")
     request = request with { Apply = false };
 }
 
-var planner = new InstallerPlanner(environment);
-var plan = planner.Plan(request);
-Console.WriteLine(request.Uninstall
-    ? "Uninstall plan:"
-    : request.ZapFastOnly
-        ? "Backend install plan:"
-        : "Install plan:");
-foreach (var action in plan.Actions)
+try
 {
-    Console.WriteLine($"  [{(action.Mutates ? "change" : "info")}] {action.Description}");
-}
-if (plan.Blockers.Count > 0)
-{
-    Console.WriteLine("Blockers:");
-    foreach (var blocker in plan.Blockers)
+    var planner = new InstallerPlanner(environment);
+    var plan = planner.Plan(request);
+    Console.WriteLine(request.Uninstall
+        ? "Uninstall plan:"
+        : request.ZapFastOnly
+            ? "Backend install plan:"
+            : "Install plan:");
+    foreach (var action in plan.Actions)
     {
-        Console.WriteLine("  - " + blocker);
+        Console.WriteLine($"  [{(action.Mutates ? "change" : "info")}] {action.Description}");
     }
+    if (plan.Blockers.Count > 0)
+    {
+        Console.WriteLine("Blockers:");
+        foreach (var blocker in plan.Blockers)
+        {
+            Console.WriteLine("  - " + blocker);
+        }
+    }
+    if (!request.Apply)
+    {
+        Console.WriteLine("Dry run: no changes made. Pass --apply to execute this plan.");
+        return plan.CanApply ? 0 : 1;
+    }
+
+    var executor = new InstallerExecutor(environment);
+    return executor.Execute(plan, request) ? 0 : 1;
 }
-if (!request.Apply)
+catch (InstallerStateAccessException error)
 {
-    Console.WriteLine("Dry run: no changes made. Pass --apply to execute this plan.");
-    return plan.CanApply ? 0 : 1;
+    Console.Error.WriteLine(error.Message);
+    return 2;
 }
 
-var executor = new InstallerExecutor(environment);
-return executor.Execute(plan, request) ? 0 : 1;
+static int RepairState(WindowsInstallerEnvironment environment)
+{
+    using var identity = WindowsIdentity.GetCurrent();
+    var principal = new WindowsPrincipal(identity);
+    if (!principal.IsInRole(WindowsBuiltInRole.Administrator))
+    {
+        Console.Error.WriteLine(
+            "The repair-state command must run once from an elevated prompt. " +
+            "It changes only the installer state directory ACL and preserves the journal and recovery data.");
+        return 2;
+    }
+    var path = InstallerPaths.InstallerStateDirectory(environment.LocalAppData);
+    var journal = InstallerPaths.JournalPath(environment.LocalAppData);
+    string? beforeHash = null;
+    if (File.Exists(journal))
+    {
+        beforeHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(journal)));
+    }
+    Console.WriteLine("Installer state directory: " + path);
+    Console.WriteLine("Before: " + InstallerStateAccess.Describe(environment.LocalAppData));
+    InstallerStateAccess.Repair(environment.LocalAppData);
+    string? afterHash = null;
+    if (File.Exists(journal))
+    {
+        afterHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(journal)));
+    }
+    Console.WriteLine("After:  " + InstallerStateAccess.Describe(environment.LocalAppData));
+    var preserved = string.Equals(beforeHash, afterHash, StringComparison.Ordinal);
+    Console.WriteLine($"Journal preserved: {preserved}");
+    Console.WriteLine("Recovery data was not modified.");
+    return preserved ? 0 : 1;
+}
 
 static void PrintStatus(IInstallerEnvironment environment)
 {
@@ -144,7 +200,8 @@ static void PrintHelp()
           WhatBar.Installer install-zapfast [options] [--apply]
           WhatBar.Installer uninstall [--whatbar] [--zapfast] [--apply]
           WhatBar.Installer recover --resume|--clear [--confirm-clear] [--apply]
-          WhatBar.Installer update --tag backend-vX.Y.Z [--backup-dir PATH] [--yes]
+          WhatBar.Installer repair-state
+          WhatBar.Installer update --tag backend-vX.Y.Z [--verify-only] [--backup-dir PATH] [--yes]
 
         Options:
           --whatbar-msix PATH          WhatBar MSIX to install or update; its
@@ -170,6 +227,9 @@ static void PrintHelp()
           --api-base-url URL           GitHub API base; production is restricted
                                        to the official WhatBar API
           --yes                        Skip the interactive update confirmation
+          --verify-only                Verify the release metadata, asset digest,
+                                       embedded Sigstore attestation and payload
+                                       without changing the installation
           --apply                      Execute the plan; without it only prints
           --help                       This help
 
@@ -177,6 +237,10 @@ static void PrintHelp()
         Store widget. The installer never starts ZapFast, never force-closes a
         running client, never exports credentials and never deletes, moves or
         restores an account, session, archive or settings database.
+
+        repair-state is a one-time elevated ACL repair for installer state
+        directories created by older elevated setups. It does not touch the
+        WhatsApp profile or the recovery backup.
         """);
 #if WHATBAR_QUALIFICATION
     Console.WriteLine("          --qualification              Allow a loopback fixture release host (qualification build only)");
@@ -204,6 +268,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
     RecoveryBackupService.Result? recovery = null;
     try
     {
+        InstallerStateAccess.EnsureAccessible(environment.LocalAppData);
         var repositoryBase = BackendUpdateService.NormalizeRepositoryBase(options.ReleaseBaseUrl, qualification);
         var apiBase = BackendUpdateService.NormalizeApiBase(options.ApiBaseUrl, qualification);
         var context = new BackendUpdateService.InstallContext(repositoryBase, apiBase, qualification);
@@ -237,7 +302,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         {
             Console.WriteLine("ZapFast must be closed before replacement. The installer never force-closes it.");
         }
-        if (!options.Yes)
+        if (!options.Yes && !options.VerifyOnly)
         {
             Console.Write("Download, verify and install this compatible backend update? [y/N] ");
             var answer = Console.ReadLine();
@@ -272,6 +337,21 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         if (!File.Exists(updaterSource))
         {
             throw new InvalidOperationException("The release ZIP does not contain the next update helper.");
+        }
+        if (options.VerifyOnly)
+        {
+            var payloadIdentity = PayloadIdentityValidator.Validate(
+                environment, payload, Version.Parse(release.UpstreamVersion), out var payloadError);
+            if (payloadIdentity is null)
+            {
+                throw new InvalidOperationException("The release payload is not valid: " + payloadError);
+            }
+            Console.WriteLine($"Release {release.Tag} verified: metadata, attached channel record and asset digest match.");
+            Console.WriteLine($"  payload: ZapFast {payloadIdentity.Version}, manifest {payloadIdentity.ManifestSha256}");
+            Console.WriteLine($"  helper: {environment.GetFileSha256(updaterSource)}");
+            Console.WriteLine("  embedded Sigstore attestation verification passed.");
+            Console.WriteLine("Verify-only: no files were changed.");
+            return 0;
         }
         if (state.ZapFast.Running)
         {
@@ -350,7 +430,15 @@ static void PreserveOrDeleteTemporary(IInstallerEnvironment environment, string 
     {
         return;
     }
-    var journal = InstallJournal.Read(environment);
+    InstallJournal.Record? journal;
+    try
+    {
+        journal = InstallJournal.Read(environment);
+    }
+    catch (InstallerStateAccessException)
+    {
+        journal = null;
+    }
     if (journal is { Status: not "completed" })
     {
         Console.WriteLine("Preserved the update payload and recovery plan because the journal is unfinished:");
@@ -397,6 +485,7 @@ internal sealed record CommandOptions
     public string ApiBaseUrl { get; private init; } = BackendUpdateService.OfficialApiBase;
     public bool Qualification { get; private init; }
     public bool Yes { get; private init; }
+    public bool VerifyOnly { get; private init; }
 
     public static CommandOptions Parse(string[] args)
     {
@@ -478,6 +567,9 @@ internal sealed record CommandOptions
 #endif
                 case "--yes":
                     options = options with { Yes = true };
+                    break;
+                case "--verify-only":
+                    options = options with { VerifyOnly = true };
                     break;
                 default:
                     if (argument.StartsWith('-')) throw new ArgumentException($"Unknown option: {argument}");
