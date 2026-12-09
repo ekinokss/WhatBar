@@ -5,8 +5,8 @@ conversations from [ZapFast](https://github.com/crmne/zapfast). It is a
 lightweight notification display, not a second WhatsApp client.
 
 > **Unofficial integration / pre-release.** WhatBar is not affiliated with
-> WhatsApp, Meta, ZapFast or WidBar. No public installer is available. The
-> project is under active preparation.
+> WhatsApp, Meta, ZapFast or WidBar. No public Store installer is available
+> yet. The compatible backend is distributed separately from GitHub Releases.
 
 ## Features
 
@@ -30,6 +30,10 @@ lightweight notification display, not a second WhatsApp client.
 - WidBar 1.3.x; the current qualification used WidBar 1.3.8.0.
 - ZapFast 0.21.3 with the WhatBar compatibility patch series in this
   repository. A stock ZapFast does not expose the WhatBar bridge.
+- Microsoft Visual C++ 2015-2022 Redistributable (x64). The compatible
+  ZapFast binary loads `VCRUNTIME140.dll`; a missing runtime makes it exit
+  with `STATUS_DLL_NOT_FOUND` (`0xC0000135`). This is separate from the .NET
+  Desktop Runtime.
 - .NET 10 SDK (10.0.404 or later) and an MSBuild installation that can resolve
   both .NET 10 and the Windows Application Packaging Project/DesktopBridge
   targets; the current Windows 11 qualification used a task-local .NET 10 SDK
@@ -40,7 +44,10 @@ lightweight notification display, not a second WhatsApp client.
 The Store widget is self-contained .NET 10. The separately downloaded backend
 setup and CLI are framework-dependent and require the official Microsoft .NET
 10 Desktop Runtime 10.0.x (x64) to be installed. The runtime is not included in
-the backend ZIP and remains subject to Microsoft's own terms.
+the backend ZIP and remains subject to Microsoft's own terms. The compatible
+ZapFast backend also requires the Microsoft Visual C++ 2015-2022 Redistributable
+(x64); both prerequisites are Microsoft components and are not redistributed by
+WhatBar.
 
 ## Status
 
@@ -50,9 +57,20 @@ download, installer, release date or supported-platform promise is implied.
 
 The accepted distribution plan is a Microsoft Store MSIX for the widget and a
 separate, unsigned compatible ZapFast backend from GitHub Releases. The project
-does not purchase a code-signing certificate or use SignPath. No Store listing
-or public backend release exists yet. See
-[`docs/public/HYBRID-DISTRIBUTION.md`](docs/public/HYBRID-DISTRIBUTION.md).
+does not purchase a code-signing certificate or use SignPath. The Store listing
+is prepared but not submitted; the backend release channel is live.
+
+Backend release status on 2026-12-09:
+
+- Current compatible backend: `backend-v0.21.3-r8` (prerelease), upstream
+  ZapFast v0.21.3, compatibility revision 8, SHA-256
+  `0947FDDB35195AFE35F85F03522E7508D73C4D58E4500149C230B0AF3E67B324`.
+- `backend-v0.21.3-r7` is **withdrawn**: its update helper did not send the
+  GitHub-required User-Agent, so it could not bootstrap or update. Its assets,
+  checksums, tag and attestations are preserved for audit; do not install it.
+- Automatic publication of qualified prerelease candidates is enabled with the
+  publication stop switch cleared. See `store/M8A-AUTOMATION.md` for the
+  operational runbook and activation controls.
 
 ## Build
 
@@ -87,6 +105,49 @@ pwsh -NoProfile -File integrations/zapfast/scripts/reconstruct.ps1 `
 The reconstruction is fail-closed, uses the repository-pinned Rust toolchain
 and never installs or launches the binary. See
 [`integrations/zapfast/README.md`](integrations/zapfast/README.md).
+
+## Backend installation and updates
+
+Preflight prerequisites on Windows:
+
+- Microsoft .NET 10 Desktop Runtime 10.0.x (x64)
+- Microsoft Visual C++ 2015-2022 Redistributable (x64)
+
+One-time bootstrap from the published `backend-v0.21.3` package (that package
+predates the updater and its installed helper has no `update` command):
+
+1. Download the current `WhatBar-Backend-*.zip` and `backend-channel.json` from
+   the GitHub release. Prefer the `backend-v0.21.3-r8` or later release.
+2. Verify the ZIP SHA-256 against the release and verify its GitHub build
+   attestation (`gh attestation verify <zip> --repo ekinokss/WhatBar`).
+3. Extract the ZIP and run the **new** `WhatBar-Installer.exe` once:
+   `WhatBar-Installer.exe update --tag backend-v0.21.3-r8 --yes`.
+   The new CLI downloads and verifies the public release, creates the automatic
+   recovery backup, replaces the backend and installs the corrected helper.
+   Do not run the old helper from the published 0.21.3 package; it cannot
+   perform this flow.
+4. The initial production installation was bootstrapped this way on 2026-12-09
+   and now has revision 8 and the corrected helper installed.
+
+Routine updates use the installed helper, either from the ZapFast connection
+banner or by running `WhatBar-Installer.exe update --tag <release>`. Updates
+are journaled, automatically back up the archive/session databases and the
+DPAPI-protected Credential Manager key, and preserve the account, settings,
+startup registration and Store widget.
+
+`WhatBar-Installer.exe update --tag <release> --verify-only` performs the full
+metadata, asset digest, embedded Sigstore and payload verification without
+changing any file.
+
+If an older elevated installation left the per-user installer state directory
+with a stale logon-session ACL, run this once from an elevated prompt:
+
+```powershell
+WhatBar-Installer.exe repair-state
+```
+
+The repair changes only the installer state directory ACL, preserves the
+journal and recovery data, and restores normal non-elevated updates.
 
 ## Privacy architecture
 
@@ -128,14 +189,15 @@ The original Pidgin GPLv2 notification sounds are **not** part of the WhatBar
 compatibility build. The embedded sounds are original procedural assets in
 [`integrations/zapfast/assets/sounds`](integrations/zapfast/assets/sounds).
 
-## Planned installation and releases
+## Installation and releases
 
-There is no public download or installer yet. The accepted distribution plan
-is:
+The Store widget has not been submitted or listed yet. The accepted
+distribution plan is:
 
 - WhatBar widget: Microsoft Store MSIX, signed by Microsoft after certification.
 - Compatible ZapFast backend: separate unsigned GitHub Releases download,
-  installed by a backend-only setup utility.
+  installed by the backend-only setup/CLI. The prerelease channel is live; the
+  current compatible backend is `backend-v0.21.3-r8`.
 - WidBar Showcase: a catalog entry added only after the Store product ID exists.
 
 The Store package does not contain the backend, and the backend setup utility

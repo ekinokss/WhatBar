@@ -250,3 +250,37 @@ stays disabled.
 - No automatic public publication enablement.
 - No Store submission modification.
 - No production deployment.
+
+## R4 production hotfix and activation (2026-12-09)
+
+This section supersedes the R2 "not performed" status above.
+
+- PR #13 merged linearly at `ff2abd2dd6593a0f0b6693ca96c777fcf13c162b`;
+  package and reconstruct checks passed.
+- `backend-v0.21.3-r7` was withdrawn: tag, original assets, checksums and
+  attestations preserved; release notes warn against installation and a
+  separate withdrawn channel record was added.
+- Fixed the production GitHub User-Agent/Accept headers, actionable rate-limit
+  and network errors, the embedded Sigstore OIDC subject + publication-workflow
+  SAN policy, and the installer state ACL repair (`repair-state`).
+- Genuine r7 data verified the fixed HTTP client, redirect handling, asset
+  digest and embedded Sigstore verifier before r8 publication.
+- r8 hosted evaluation `48233172688` from main `ff2abd2`: all gates PASS.
+  Candidate `backend-v0.21.3-r8`, revision 8, SHA-256
+  `0947FDDB35195AFE35F85F03522E7508D73C4D58E4500149C230B0AF3E67B324`,
+  size 40,633,094.
+- Dry run `48243674191`: PASS. Publication `48243945268`: PASS. Release
+  `backend-v0.21.3-r8` is a prerelease at target `ff2abd2`; asset digest and
+  attestation subject match.
+- The r8 production helper passed `update --verify-only` against the genuine
+  public release with its embedded Sigstore verifier before any mutation.
+- Production bootstrap ran non-elevated: recovery plan schema 2 verified with
+  one encrypted account and one DPAPI credential; backend updated to revision
+  8; helper hash matched the release; ZapFast restarted, linked and accepted
+  two bridge consumers; startup and Store widget 1.0.1.0 preserved.
+- Activated: `WHATBAR_BACKEND_AUTO_PUBLISH=true`,
+  `WHATBAR_BACKEND_PUBLICATION_STOP=false`, channel `prerelease`.
+- Prerequisites documented: .NET 10 Desktop Runtime 10.0.x (x64) and Visual C++
+  2015-2022 Redistributable (x64).
+
+Evidence: `gdrive:Dev-Backups/WhatBar/verification/m8a-r4-2026-12-09/`.
