@@ -1,7 +1,8 @@
 # Hybrid distribution architecture
 
-Status: release candidate qualified offline in the shared
-`DevTest-Win11` guest; no public release or Store submission yet.
+Status: backend prerelease channel live as of 2026-12-09
+(`backend-v0.21.3-r8`); `backend-v0.21.3-r7` withdrawn. The Microsoft Store
+widget remains prepared but not submitted.
 
 Qualification record:
 [`../audits/m7e-d-qualification.md`](../audits/m7e-d-qualification.md). It

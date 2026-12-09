@@ -1,15 +1,38 @@
 # M8A automated backend release and update channel
 
-Date: 2026-12-08
+Date: 2026-12-09
 
-Status: **R2 automation candidate. Public automatic publication is disabled.
-No new backend release was published and no production deployment was made.**
+Status: **LIVE. Automatic prerelease publication is enabled and the publication
+stop switch is cleared. Current compatible backend: `backend-v0.21.3-r8`.**
+`backend-v0.21.3-r7` is withdrawn and must not be installed.
 
-Test evidence is in [`M8A-TEST-EVIDENCE.md`](M8A-TEST-EVIDENCE.md). Hosted run
-`47936866990` qualified `backend-v0.21.3-r2` from `v0.21.3` plus compatibility
-revision 2, and the exact candidate passed the VM update/recovery
-qualification. The publication dry run returned `DRY_RUN_PASS` without creating
-a tag or release.
+Release history:
+
+- `backend-v0.21.3-r8` (current, prerelease): upstream ZapFast v0.21.3,
+  compatibility revision 8, SHA-256
+  `0947FDDB35195AFE35F85F03522E7508D73C4D58E4500149C230B0AF3E67B324`,
+  published 2026-12-09. The exact candidate was produced by hosted evaluation
+  run `48233172688` from main `ff2abd2`, dry-run verified, published through
+  `48243945268`, and bootstrapped on the production host non-elevated with the
+  embedded Sigstore verifier.
+- `backend-v0.21.3-r7` (withdrawn): publication succeeded but production
+  bootstrap failed because the helper sent no GitHub User-Agent. The tag,
+  original assets, checksums and attestations are preserved; the release body
+  now carries a withdrawal warning and a withdrawn channel block. Do not use.
+- `backend-v0.21.3` (published baseline): the one-time bootstrap source. Its
+  installed helper has no `update` command.
+
+Repository variables (2026-12-09):
+
+- `WHATBAR_BACKEND_AUTO_PUBLISH=true`
+- `WHATBAR_BACKEND_PUBLICATION_STOP=false`
+- `WHATBAR_BACKEND_CHANNEL=prerelease`
+
+Qualification evidence for the R1/R2 history remains in
+[`M8A-TEST-EVIDENCE.md`](M8A-TEST-EVIDENCE.md). Hosted run `47936866990`
+qualified `backend-v0.21.3-r2`; R3 run `48186170830` qualified r7; R4 run
+`48233172688` qualified r8.
+
 
 ## Certification baseline
 
@@ -115,13 +138,17 @@ Workflow: `.github/workflows/backend-release-publish.yml`
   `whatbar-build.json`; the publication job does not claim to have compiled the
   binary. The channel record is promoted to `attestation.status=github` only
   after the attestation step succeeds.
-- Automatic publication is a one-time owner opt-in: set
-  `WHATBAR_BACKEND_AUTO_PUBLISH=true` and optionally
-  `WHATBAR_BACKEND_CHANNEL=stable|prerelease`. Set
-  `WHATBAR_BACKEND_PUBLICATION_STOP=true` as the manual stop switch. Routine
-  compatible releases do not need per-release approval.
-- The default manual path is `dry-run`; the workflow does not configure
-  repository variables or environments.
+- Automatic publication is live for qualified prerelease candidates:
+  `WHATBAR_BACKEND_AUTO_PUBLISH=true`, `WHATBAR_BACKEND_CHANNEL=prerelease`,
+  `WHATBAR_BACKEND_PUBLICATION_STOP=false`. A successful daily evaluation on
+  `main` triggers the publication workflow automatically; routine compatible
+  upgrades need no per-release approval.
+- Set `WHATBAR_BACKEND_PUBLICATION_STOP=true` as the immediate stop switch.
+  While it is true the publish job is skipped even if a candidate is ready.
+- The manual `dry-run`/`publish` dispatch remains available for controlled
+  activation or recovery, but it is not required for routine updates.
+- The workflow does not configure repository variables or environments; the
+  owner settings above are the source of truth.
 
 Dry-run:
 
@@ -220,23 +247,48 @@ its payload and recovery plan.
 
 ## Bootstrap from published backend-v0.21.3
 
+Preflight prerequisites:
+
+- Microsoft .NET 10 Desktop Runtime 10.0.x (x64).
+- Microsoft Visual C++ 2015-2022 Redistributable (x64). The compatible ZapFast
+  binary loads `VCRUNTIME140.dll`; without it the process exits with
+  `0xC0000135` (`STATUS_DLL_NOT_FOUND`). The production host currently has
+  .NET 10.0.14 and VC++ 14.51.36247.0.
+
 The published `backend-v0.21.3` package predates the new updater
 infrastructure; its installed helper has no `update` command. The one-time
 bootstrap is deliberate:
 
-1. Download the final WhatBar backend release ZIP from the approved release page.
-2. Verify its published SHA-256 and GitHub build attestation.
-3. Extract it and run the **new** `WhatBar-Installer.exe update --tag backend-vX.Y.Z`
-   once. This new CLI verifies the release, creates the real schema-2 recovery
-   backup, replaces the backend and installs the new helper inside the same
-   journal.
+1. Download the current `backend-v0.21.3-r8` or later backend ZIP and channel
+   record from the approved release page.
+2. Verify the ZIP SHA-256 and GitHub build attestation.
+3. Extract it and run the **new** `WhatBar-Installer.exe update --tag
+   backend-v0.21.3-r8 --yes` once. The new CLI verifies the release with its
+   embedded Sigstore verifier, creates the real schema-2 recovery backup,
+   replaces the backend, installs the corrected helper and restarts ZapFast
+   inside the journal.
 4. Do not run the old installed helper for this bootstrap; it cannot perform
-   the new flow.
+   the new flow. Do not install the withdrawn r7 release.
+5. Use `--verify-only` first if you want a no-change preflight of metadata,
+   asset digest, attestation and payload.
 
 After that single bootstrap, the installed helper understands `update`, and
-every routine upgrade uses the banner/CLI automated flow. The bootstrap path is
-covered by the installer probe and by the guest test that upgraded a
-`backend-v0.21.3` installation with the new helper.
+every routine upgrade uses the banner/CLI automated flow. The production host
+was bootstrapped this way on 2026-12-09 and verified at revision 8.
+
+If an older elevated setup left `%LOCALAPPDATA%\WhatBar\installer` with a stale
+logon-session SID, a non-elevated update reports that the state directory is
+inaccessible. Run this once from an elevated prompt:
+
+```powershell
+WhatBar-Installer.exe repair-state
+```
+
+The repair sets a persistent current-user SID plus Administrators and SYSTEM on
+the installer state directory and its children, preserves the journal and
+recovery data, and does not touch the WhatsApp profile. Subsequent updates and
+recovery run normally without elevation.
+
 
 ## Release verification
 
@@ -246,10 +298,19 @@ Loopback HTTP and attestation bypasses exist only in qualification builds
 compiled with `WHATBAR_QUALIFICATION`; the distributed production executable
 has no `--qualification` option and ignores the environment variable. The
 attached record, release body, release tag, asset basename, size, GitHub digest
-and Sigstore attestation must all agree. Withdrawals are rechecked immediately
-before installation. Downgrades and already-installed revisions are rejected.
-Unknown channels, unsafe ZIP entries, duplicate entry names and oversized
-archives are rejected before the installer engine runs.
+and Sigstore attestation must all agree. HTTP clients send the persistent
+WhatBar User-Agent and GitHub JSON Accept header; anonymous requests without
+them are rejected by GitHub with HTTP 403. Rate-limit and network failures
+produce actionable errors.
+
+The embedded Sigstore verifier pins GitHub's real OIDC subject
+`repo:ekinokss@<id>/WhatBar@<id>:ref:refs/heads/main` and the exact Fulcio SAN
+`https://github.com/ekinokss/WhatBar/.github/workflows/backend-release-publish.yml@refs/heads/main`.
+Withdrawals are rechecked immediately before installation. Downgrades and
+already-installed revisions are rejected. Unknown channels, unsafe ZIP entries,
+duplicate entry names and oversized archives are rejected before the installer
+engine runs. `update --verify-only` exercises the complete verification path
+without changing files.
 
 ## Maintenance runbook
 
@@ -260,33 +321,37 @@ archives are rejected before the installer engine runs.
    fix.
 3. **Successful candidate.** Review `candidate-metadata.json`,
    `license-diff.json`, the package manifest and the generated source kit.
-4. **Dry-run publication.** Run the publish workflow with `confirm=dry-run`.
-   Confirm tag, asset name, size, SHA-256, channel and supported widget
-   versions.
-5. **Publish.** An owner dispatches the workflow with `confirm=publish` (or
-   opts into automatic publication once) and the workflow publishes the exact
-   verified artifact. Update `evaluated-upstream.json` and the accepted pin
-   through a reviewed change.
+4. **Publication.** A successful daily evaluation on `main` now triggers the
+   publication workflow automatically. It verifies the originating run,
+   immutable commit, qualification gates and exact digest, creates the release
+   and attestation, and publishes the exact candidate without rebuilding it.
+   The manual `confirm=publish` path remains available for controlled runs.
+5. **Post-publication verification.** Verify the public release metadata,
+   asset digest and attestation; run `update --verify-only` with the installed
+   helper before applying an update to a real profile.
 6. **Withdrawal.** If a published build must be withdrawn, edit only the
    release body channel record to `channel: withdrawn` and `status: withdrawn`
-   with a reason. Do not delete or overwrite assets and do not move the tag.
+   with a reason, and add a withdrawal notice/asset. Do not delete or overwrite
+   original assets and do not move the tag. The r7 withdrawal on 2026-12-09 is
+   the reference example.
 7. **Compatibility revision.** If the same upstream version needs a new
    WhatBar fix, increment `compatibility_revision`, publish tag
    `backend-vX.Y.Z-rN`, and keep the old release immutable.
 
-## Current limits
+## Current status and limits
 
-- Automatic public publication is **not enabled**.
-- No new backend release was published.
-- No production deployment or Store submission change was made.
-- The R2 locally qualified candidate has no tag or release and must not be
-  published without owner approval.
+- Automatic prerelease publication is **enabled** (`WHATBAR_BACKEND_AUTO_PUBLISH=true`,
+  `WHATBAR_BACKEND_PUBLICATION_STOP=false`, channel `prerelease`).
+- Current compatible backend: `backend-v0.21.3-r8`; production host updated and
+  running revision 8 with the corrected helper.
+- `backend-v0.21.3-r7` is withdrawn; do not install it.
+- The Store widget remains the prepared 1.0.1.0 package; no Store submission or
+  Store update was made.
+- Real-account production use remains subject to the unofficial WhatsApp client
+  risk described in the README.
+- The hosted publication dry run and real GitHub build-attestation
+  verification are now exercised by published releases; the production helper
+  verifies the Sigstore bundle with genuine GitHub data.
 - The update button runs the installed WhatBar update CLI, which delegates all
   mutations to the existing installer planner/executor. When the CLI is absent,
   the button opens the approved release page instead.
-- The hosted publication dry run remains a post-merge activation gate because
-  GitHub will not dispatch this new workflow until it exists on the default
-  branch.
-- Real GitHub build-attestation verification is exercised only by a real
-  published release; local qualification uses an explicit loopback switch and
-  never claims publisher authentication.
