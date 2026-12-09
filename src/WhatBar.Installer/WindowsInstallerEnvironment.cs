@@ -333,12 +333,14 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
 
     public string? ReadJournal()
     {
+        InstallerStateAccess.EnsureAccessible(LocalAppData);
         var path = InstallerPaths.JournalPath(LocalAppData);
         return File.Exists(path) ? File.ReadAllText(path) : null;
     }
 
     public void WriteJournal(string json)
     {
+        InstallerStateAccess.EnsureCreated(LocalAppData);
         var path = InstallerPaths.JournalPath(LocalAppData);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".new";
@@ -354,6 +356,7 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
 
     public IDisposable AcquireInstallerLock()
     {
+        InstallerStateAccess.EnsureCreated(LocalAppData);
         var path = InstallerPaths.LockPath(LocalAppData);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try

@@ -22,6 +22,25 @@ public static class BackendUpdateService
     public const string OfficialApiBase = "https://api.github.com/repos/ekinokss/WhatBar";
 
     /// <summary>
+    /// GitHub rejects anonymous REST requests that do not identify a client.
+    /// Every production HTTP client must send this exact persistent value.
+    /// </summary>
+    public const string HttpUserAgent = "WhatBar-Installer/1.0";
+
+    /// <summary>
+    /// GitHub's Actions OIDC subject includes immutable owner and repository
+    /// identifiers, for example
+    /// <c>repo:ekinokss@63476529/WhatBar@1479096452:ref:refs/heads/main</c>.
+    /// The regex pins the owner, repository and trusted ref.
+    /// </summary>
+    public const string AttestationSubjectPattern =
+        "^repo:ekinokss@\\d+/WhatBar@\\d+:ref:refs/heads/main$";
+
+    /// <summary>The exact backend publication workflow and ref recorded in the Fulcio SAN.</summary>
+    public const string AttestationWorkflowIdentity =
+        "https://github.com/ekinokss/WhatBar/.github/workflows/backend-release-publish.yml@refs/heads/main";
+
+    /// <summary>
     /// Qualification hosts and attestation bypasses are compiled only into
     /// explicit qualification builds. Distributed production executables have
     /// no command-line or environment switch that can disable verification.
@@ -151,10 +170,12 @@ public static class BackendUpdateService
 
         var attached = await FetchTextAsync(
             $"{repositoryBase}/releases/download/{tag}/backend-channel.json",
-            repositoryBase, apiBase, qualification, MaxJsonBytes, cancellationToken);
+            repositoryBase, apiBase, qualification, MaxJsonBytes,
+            "The attached release channel record", cancellationToken);
         var releaseJson = await FetchTextAsync(
             $"{apiBase}/releases/tags/{tag}",
-            repositoryBase, apiBase, qualification, MaxJsonBytes, cancellationToken);
+            repositoryBase, apiBase, qualification, MaxJsonBytes,
+            "The GitHub release metadata", cancellationToken);
         using var attachedDocument = ParseJson(attached, "attached channel record");
         using var releaseDocument = ParseJson(releaseJson, "release metadata");
         var attachedRecord = attachedDocument.RootElement;
@@ -392,7 +413,7 @@ public static class BackendUpdateService
         var url = $"{context.RepositoryBase}/releases/download/{release.Tag}/{release.AssetName}";
         using var client = CreateClient(TimeSpan.FromMinutes(10));
         using var response = await SendWithRedirectsAsync(client, url, context, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        EnsureSuccess(response, "The release asset download");
         if (response.Content.Headers.ContentLength is { } length && length > MaxAssetBytes)
         {
             throw new InvalidOperationException("The release asset exceeds the maximum download size.");
@@ -529,7 +550,7 @@ public static class BackendUpdateService
         var url = $"{context.ApiBase}/attestations/{digest}";
         var text = await FetchTextAsync(
             url, context.RepositoryBase, context.ApiBase, context.Qualification,
-            MaxJsonBytes, cancellationToken);
+            MaxJsonBytes, "The GitHub build attestation", cancellationToken);
         using var document = ParseJson(text, "GitHub attestation");
         if (!document.RootElement.TryGetProperty("attestations", out var attestations)
             || attestations.ValueKind != JsonValueKind.Array
@@ -552,13 +573,21 @@ public static class BackendUpdateService
         var verifier = provider.GetRequiredService<Verifier>();
         var policy = VerificationPolicy.ForRegexSubject(
             "https://token.actions.githubusercontent.com",
-            "^https://github\\.com/ekinokss/WhatBar/\\.github/workflows/backend-release-publish\\.yml@refs/heads/main$");
+            AttestationSubjectPattern);
         try
         {
             var result = await verifier.VerifyAsync(bundle, artifact, policy, cancellationToken);
             if (!result.IsSuccess)
             {
                 throw new InvalidOperationException("The GitHub build attestation did not verify.");
+            }
+            if (!string.Equals(
+                    result.SignerIdentity.SubjectAlternativeNameUri,
+                    AttestationWorkflowIdentity,
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The GitHub build attestation workflow identity does not match " + AttestationWorkflowIdentity + ".");
             }
         }
         catch (Exception error) when (error is not InvalidOperationException)
@@ -757,7 +786,49 @@ public static class BackendUpdateService
     private static HttpClient CreateClient(TimeSpan timeout)
     {
         var handler = new HttpClientHandler { AllowAutoRedirect = false };
-        return new HttpClient(handler) { Timeout = timeout };
+        var client = new HttpClient(handler) { Timeout = timeout };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(HttpUserAgent);
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return client;
+    }
+
+    internal static HttpClient CreateClientForTests(TimeSpan timeout) => CreateClient(timeout);
+
+    internal static void EnsureSuccessForTests(HttpResponseMessage response, string description) =>
+        EnsureSuccess(response, description);
+
+    private static void EnsureSuccess(HttpResponseMessage response, string description)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+        var status = (int)response.StatusCode;
+        var message = $"{description} failed with HTTP {status} ({response.ReasonPhrase ?? "error"}).";
+        if (response.Headers.RetryAfter is { } retryAfter)
+        {
+            message += retryAfter.Delta is { } delta
+                ? $" GitHub asked to retry after {Math.Max(0, (int)delta.TotalSeconds)} seconds."
+                : " GitHub asked to retry later.";
+        }
+        if (response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining)
+            && string.Equals(remaining.FirstOrDefault(), "0", StringComparison.Ordinal))
+        {
+            var reset = response.Headers.TryGetValues("X-RateLimit-Reset", out var resetValues)
+                ? resetValues.FirstOrDefault()
+                : null;
+            message += " The GitHub API rate limit is exhausted";
+            if (long.TryParse(reset, out var epoch))
+            {
+                message += $" until {DateTimeOffset.FromUnixTimeSeconds(epoch):u}";
+            }
+            message += "; retry later.";
+        }
+        else if (status is 403 or 429)
+        {
+            message += " This can indicate a rate limit, a blocked network or proxy, or an invalid GitHub request.";
+        }
+        throw new InvalidOperationException(message);
     }
 
     private static async Task<HttpResponseMessage> SendWithRedirectsAsync(
@@ -770,7 +841,22 @@ public static class BackendUpdateService
         for (var attempt = 0; attempt < 5; attempt++)
         {
             ValidateDownloadUri(current, context);
-            var response = await client.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            HttpResponseMessage response;
+            try
+            {
+                response = await client.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            }
+            catch (HttpRequestException error)
+            {
+                throw new InvalidOperationException(
+                    "The GitHub request could not be completed. Check the network connection, proxy or firewall settings. "
+                    + error.Message, error);
+            }
+            catch (TaskCanceledException error) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new InvalidOperationException(
+                    "The GitHub request timed out. Check the network connection or proxy settings.", error);
+            }
             if ((int)response.StatusCode is >= 300 and < 400
                 && response.Headers.Location is { } location)
             {
@@ -815,12 +901,13 @@ public static class BackendUpdateService
         string apiBase,
         bool qualification,
         int maximumBytes,
+        string description,
         CancellationToken cancellationToken)
     {
         var context = new InstallContext(repositoryBase, apiBase, qualification);
         using var client = CreateClient(TimeSpan.FromSeconds(30));
         using var response = await SendWithRedirectsAsync(client, url, context, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        EnsureSuccess(response, description);
         if (response.Content.Headers.ContentLength is { } length && length > maximumBytes)
         {
             throw new InvalidOperationException("The release metadata exceeds the maximum allowed size.");
