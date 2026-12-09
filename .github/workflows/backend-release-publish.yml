@@ -184,16 +184,16 @@ jobs:
           $buildFile = Get-ChildItem $buildRoot -Recurse -Filter 'whatbar-build.json' | Select-Object -First 1
           if (-not $buildFile) { throw 'Candidate build provenance is missing.' }
           $build = Get-Content $buildFile.FullName -Raw | ConvertFrom-Json
-          if ($build.build_context.kind -ne 'github-actions'
-              -or $build.build_context.repository -ne 'ekinokss/WhatBar'
-              -or $build.build_context.workflow -ne 'upstream-compatibility-evaluation'
-              -or $build.build_context.run_id -ne $env:RUN_ID
-              -or $build.build_context.run_url -notmatch "/actions/runs/$($env:RUN_ID)$") {
+          if ($build.build_context.kind -ne 'github-actions' -or
+              $build.build_context.repository -ne 'ekinokss/WhatBar' -or
+              $build.build_context.workflow -ne 'upstream-compatibility-evaluation' -or
+              $build.build_context.run_id -ne $env:RUN_ID -or
+              $build.build_context.run_url -notmatch "/actions/runs/$($env:RUN_ID)$") {
             throw 'Candidate build provenance does not describe this evaluation run.'
           }
-          if ($build.whatbar_commit -ne $env:RUN_SHA
-              -or $build.compatibility_revision -ne $record.compatibility_revision
-              -or $build.patch_set_sha256 -ne $record.source.patch_set_sha256) {
+          if ($build.whatbar_commit -ne $env:RUN_SHA -or
+              $build.compatibility_revision -ne $record.compatibility_revision -or
+              $build.patch_set_sha256 -ne $record.source.patch_set_sha256) {
             throw 'Candidate build provenance disagrees with the channel record.'
           }
           $expected = (Get-Content $sums.FullName -Raw).Trim().Split(' ')[0]
