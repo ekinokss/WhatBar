@@ -12,7 +12,7 @@
   <Identity
     Name="WhatBar.Widget"
     Publisher="CN=WhatBar-Dev"
-    Version="0.1.0.0" />
+    Version="1.0.1.0" />
 
   <Properties>
     <DisplayName>WhatBar</DisplayName>
@@ -93,6 +93,7 @@
   </Applications>
 
   <Capabilities>
+    <Capability Name="internetClient" />
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
 </Package>
