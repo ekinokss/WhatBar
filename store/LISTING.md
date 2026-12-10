@@ -1,9 +1,9 @@
 # Store listing copy
 
-Status: proposed owner review for the M8B-R1 1.1.0.0 update. The currently
-adopted Store package remains `ekinoks.WhatBar` 1.0.1.0. The Store identity,
+Status: final 1.1.0.0 upload copy prepared for owner submission. The currently
+published Store package remains `ekinoks.WhatBar` 1.0.1.0. The Store identity,
 product ID and product links are assigned. The privacy-policy URL is live over
-HTTPS. This file is not yet an adopted listing.
+HTTPS. Nothing in this file has been submitted to Microsoft.
 
 ## Listing fields
 

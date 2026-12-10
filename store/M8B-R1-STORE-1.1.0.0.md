@@ -1,7 +1,8 @@
 # M8B-R1 Store 1.1.0.0 preparation
 
-Status: **PROPOSED — NOT SUBMITTED, NOT ADOPTED.** The currently adopted Store
-package remains `ekinoks.WhatBar` 1.0.1.0.
+Status: **FINAL 1.1.0.0 UPLOAD PREPARATION - NOT SUBMITTED.** The currently
+published Store package remains `ekinoks.WhatBar` 1.0.1.0. The legal text was
+adopted on 2026-12-11; see `docs/legal/M8C-ADOPTION.md`.
 
 ## Version and identity
 
@@ -10,7 +11,7 @@ package remains `ekinoks.WhatBar` 1.0.1.0.
 | Store identity | `ekinoks.WhatBar` |
 | Publisher | `CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21` |
 | Package family name | `ekinoks.WhatBar_02zscfqw94596` |
-| Proposed version | `1.1.0.0` |
+| Target version | `1.1.0.0` |
 | Architecture | x64 |
 | WidBar plugin id | `com.ekin.whatbar` |
 | Previous published package | `ekinoks.WhatBar` 1.0.1.0 |

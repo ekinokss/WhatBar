@@ -1,6 +1,6 @@
 # WhatBar Application Distribution Terms
 
-**Version 1.1 (proposed) - 2026-12-10. Not adopted until owner approval.**
+**Version 1.1 - 2026-12-10.**
 
 These terms apply to the WhatBar application for Windows and, where expressly
 stated, the separate WhatBar-compatible backend distributed through GitHub
