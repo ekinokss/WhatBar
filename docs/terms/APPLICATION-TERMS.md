@@ -164,28 +164,35 @@ terms and for any consequences of using WhatBar with your account.
 ## 6. Separate unsigned backend
 
 The compatible ZapFast backend is a separate download from GitHub Releases. It
-is not included in the Microsoft Store package, and the Store package does not
-install, update or uninstall it. The backend, setup utility and CLI are
+is not included in the Microsoft Store package. The Store app is an onboarding
+and status surface: it does not download or execute the unsigned backend
+itself. Its install, migration, update and resume actions open the official
+release page or the separately installed WhatBar setup app, which performs the
+authenticated download and installation. The backend, setup utility and CLI are
 unsigned. Windows may show an unknown-publisher or SmartScreen warning, and
-Smart App Control may block them.
-
-The setup and CLI are framework-dependent .NET 10 applications. Install the
-official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) separately before
-running them. The runtime is not in the backend ZIP and is not distributed by
-WhatBar; it remains subject to Microsoft's terms.
-
-Verify the published SHA-256 checksums against the exact files you downloaded
-before running anything. No attestation is currently published for the backend
-release. A checksum is not Authenticode or a verified Windows publisher
-identity. Do not disable SmartScreen, Smart App Control,
+Smart App Control may block them. Do not disable SmartScreen, Smart App Control,
 certificate validation or execution policy, and do not install a self-signed
 root certificate to make the backend run.
 
-The backend setup utility can replace program files and create or remove a
-WhatBar-owned startup entry. It is designed to preserve the WhatsApp account,
-session, archive and settings directories. Review its plan, keep backups, and
-uninstall the backend separately if you no longer want it. The backend's own
-notices and licenses apply in addition to these terms.
+The setup and CLI are framework-dependent .NET 10 applications. Install the
+official Microsoft .NET 10 Desktop Runtime 10.0.x (x64) and the Microsoft Visual
+C++ 2015-2022 Redistributable (x64) separately before running the backend. The
+compatible ZapFast binary requires `VCRUNTIME140.dll`. These Microsoft
+components are not in the backend ZIP and are not distributed by WhatBar; they
+remain subject to Microsoft's terms.
+
+Verify the published SHA-256 checksum against the exact downloaded file. The
+release channel also publishes a GitHub build attestation for the exact ZIP.
+An attestation proves build provenance; it is not an Authenticode or verified
+Windows publisher signature. A checksum alone is not a publisher identity.
+
+The backend setup utility can download the selected public release, verify its
+digest and attestation, prepare a recovery backup, replace program files and
+create or remove a WhatBar-owned startup entry. It is designed to preserve the
+WhatsApp account, session, archive and settings directories. Review its
+confirmation, keep backups, and uninstall the backend separately if you no
+longer want it. The backend's own notices and licenses apply in addition to
+these terms.
 
 ## 7. Privacy
 
