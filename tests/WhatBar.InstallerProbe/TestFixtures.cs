@@ -7,6 +7,7 @@ internal static class TestFixtures
 {
     public const string Msix = @"C:\payload\WhatBar_0.1.0.0_x64.msix";
     public const string Source = @"C:\payload\zapfast";
+    public const string SetupSource = @"C:\payload\WhatBar-Backend-Setup.exe";
     public const string MsixIdentityPublisher = "CN=WhatBar-Dev";
 
     public static void CreateMsix(
@@ -31,6 +32,15 @@ internal static class TestFixtures
 
     private static void CreateMsixCore(IInstallerEnvironment environment, string path, string version) =>
         environment.WriteAllText(path, "synthetic msix " + version);
+
+    public static void CreateSetup(
+        IInstallerEnvironment environment,
+        string content = "synthetic consumer setup app",
+        string path = SetupSource)
+    {
+        environment.CreateDirectory(Path.GetDirectoryName(path)!);
+        environment.WriteAllText(path, content);
+    }
 
     public static PayloadIdentity CreatePayload(
         IInstallerEnvironment environment,

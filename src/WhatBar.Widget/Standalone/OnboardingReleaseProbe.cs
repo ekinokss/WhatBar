@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Text.Json;
+using WhatBar.Core.Backend;
 
 namespace WhatBar.Widget.Standalone;
 
@@ -14,6 +15,7 @@ internal sealed record LatestBackendRelease(
 /// <summary>
 /// Read-only release discovery for the onboarding surface. It requests only
 /// public release metadata and never downloads or executes a backend artifact.
+/// The eligibility rules are shared with the CLI and graphical setup.
 /// </summary>
 internal static class OnboardingReleaseProbe
 {
@@ -59,94 +61,54 @@ internal static class OnboardingReleaseProbe
                 {
                     return Cache(key, null, "GitHub returned an unexpected release list.");
                 }
-                LatestBackendRelease? best = null;
-                Version? bestVersion = null;
-                var bestStable = false;
+                var records = new List<BackendReleaseRecord>();
                 foreach (var release in document.RootElement.EnumerateArray())
                 {
+                    if (release.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
                     if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True)
                     {
                         continue;
                     }
-                    var tag = release.TryGetProperty("tag_name", out var tagValue) ? tagValue.GetString() : null;
-                    if (string.IsNullOrWhiteSpace(tag) || !tag.StartsWith("backend-v", StringComparison.Ordinal))
+                    if (!release.TryGetProperty("tag_name", out var tagValue)
+                        || tagValue.ValueKind != JsonValueKind.String)
                     {
                         continue;
                     }
-                    var body = release.TryGetProperty("body", out var bodyValue) ? bodyValue.GetString() : null;
-                    if (string.IsNullOrWhiteSpace(body))
+                    var tag = tagValue.GetString();
+                    if (string.IsNullOrWhiteSpace(tag)
+                        || !release.TryGetProperty("body", out var bodyValue)
+                        || bodyValue.ValueKind != JsonValueKind.String)
                     {
                         continue;
                     }
-                    using var record = TryParseBodyRecord(body);
-                    if (record is null)
+                    if (BackendReleaseContract.TryParseChannelBlock(bodyValue.GetString(), tag, out var record, out _)
+                        && record is not null)
                     {
-                        continue;
-                    }
-                    var root = record.RootElement;
-                    if (!string.Equals(root.GetProperty("tag").GetString(), tag, StringComparison.Ordinal)
-                        || !string.Equals(root.GetProperty("status").GetString(), "active", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-                    var channel = root.GetProperty("channel").GetString();
-                    if (channel is not ("stable" or "prerelease"))
-                    {
-                        continue;
-                    }
-                    if (!Version.TryParse(root.GetProperty("upstream_version").GetString(), out var version)
-                        || !root.GetProperty("compatibility_revision").TryGetInt32(out var revision)
-                        || revision < 1)
-                    {
-                        continue;
-                    }
-                    var supported = root.GetProperty("supported_widget_versions").EnumerateArray()
-                        .Select(item => item.GetString())
-                        .Where(item => !string.IsNullOrWhiteSpace(item))
-                        .ToArray();
-                    if (!supported.Contains(widgetVersion.ToString(), StringComparer.Ordinal))
-                    {
-                        continue;
-                    }
-                    if (installedVersion is not null)
-                    {
-                        if (version < installedVersion)
+                        if (release.TryGetProperty("prerelease", out var prerelease)
+                            && prerelease.ValueKind is JsonValueKind.True or JsonValueKind.False
+                            && prerelease.GetBoolean() != (record.Channel == "prerelease"))
                         {
                             continue;
                         }
-                        if (version == installedVersion && revision <= installedRevision)
-                        {
-                            continue;
-                        }
+                        records.Add(record);
                     }
-                    var asset = root.GetProperty("asset").GetProperty("name").GetString();
-                    if (string.IsNullOrWhiteSpace(asset) || !asset.EndsWith(".zip", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-                    var stable = string.Equals(channel, "stable", StringComparison.Ordinal);
-                    var better = best is null
-                        || version > bestVersion
-                        || (version == bestVersion && stable && !bestStable)
-                        || (version == bestVersion && stable == bestStable && revision > best!.CompatibilityRevision);
-                    if (!better)
-                    {
-                        continue;
-                    }
-                    var releaseUrl = root.TryGetProperty("release_url", out var urlValue)
-                        ? urlValue.GetString()
-                        : null;
-                    best = new LatestBackendRelease(
-                        tag,
-                        version.ToString(),
-                        revision,
-                        channel,
-                        releaseUrl ?? "https://github.com/ekinokss/WhatBar/releases",
-                        asset);
-                    bestVersion = version;
-                    bestStable = stable;
                 }
-                return Cache(key, best, null);
+                var best = BackendReleaseContract.SelectBest(
+                    records, widgetVersion, installedVersion, installedRevision);
+                if (best is null)
+                {
+                    return Cache(key, null, null);
+                }
+                return Cache(key, new LatestBackendRelease(
+                    best.Tag,
+                    best.UpstreamVersionText,
+                    best.CompatibilityRevision,
+                    best.Channel,
+                    best.ReleaseUrl,
+                    best.AssetName), null);
             }
             catch (OperationCanceledException)
             {
@@ -173,31 +135,6 @@ internal static class OnboardingReleaseProbe
         _cached = release;
         _cachedError = error;
         return (release, error);
-    }
-
-    private static JsonDocument? TryParseBodyRecord(string body)
-    {
-        const string startMarker = "<!-- whatbar-channel";
-        const string endMarker = "-->";
-        var start = body.IndexOf(startMarker, StringComparison.Ordinal);
-        if (start < 0)
-        {
-            return null;
-        }
-        start += startMarker.Length;
-        var end = body.IndexOf(endMarker, start, StringComparison.Ordinal);
-        if (end < 0)
-        {
-            return null;
-        }
-        try
-        {
-            return JsonDocument.Parse(body[start..end].Trim());
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 
     private static HttpClient CreateClient()

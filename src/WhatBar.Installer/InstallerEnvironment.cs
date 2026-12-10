@@ -83,6 +83,9 @@ public static class InstallerPaths
     public static string UpdaterPath(string localAppData) =>
         Path.Combine(ZapFastProgramRoot(localAppData), "WhatBar-Installer.exe");
 
+    public static string ConsumerSetupPath(string localAppData) =>
+        Path.Combine(ZapFastProgramRoot(localAppData), "WhatBar-Backend-Setup.exe");
+
     public static string CompatibilityMarker(string localAppData) =>
         Path.Combine(ZapFastTargetDirectory(localAppData), CompatibilityMarkerName);
 

@@ -34,6 +34,25 @@ def require_file(path: Path, label: str) -> None:
         raise SystemExit(f"missing {label}: {path}")
 
 
+def store_compatibility(repo_root: Path) -> tuple[list[str], str, str]:
+    path = repo_root / "config" / "store-compatibility.json"
+    if not path.is_file():
+        raise SystemExit(f"missing Store compatibility policy: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    current = data.get("current_store_version")
+    published = data.get("published_store_version")
+    versions = data.get("supported_widget_versions")
+    if not isinstance(current, str) or not isinstance(published, str):
+        raise SystemExit("Store compatibility policy lacks current/published versions")
+    if not isinstance(versions, list) or not versions:
+        raise SystemExit("Store compatibility policy has no supported widget versions")
+    for value in versions:
+        backend_channel.widget_version(value)
+    if current not in versions or published not in versions:
+        raise SystemExit("Store compatibility policy must support both the current and published Store versions")
+    return sorted(versions, key=lambda value: tuple(int(part) for part in value.split('.'))), current, published
+
+
 def add_zip_file(archive: zipfile.ZipFile, path: Path, root: Path) -> None:
     """Add a file with a fixed valid timestamp.
 
@@ -210,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--patch-set-sha256", required=True)
     parser.add_argument("--compatibility-revision", required=True, type=int)
     parser.add_argument("--channel", choices=("stable", "prerelease"), required=True)
-    parser.add_argument("--supported-widget", action="append", required=True)
+    parser.add_argument("--supported-widget", action="append")
     parser.add_argument("--release-url", required=True)
     parser.add_argument("--source-kit", required=True, type=Path)
     parser.add_argument("--source-manifest", type=Path)
@@ -224,6 +243,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--build-run-url")
     parser.add_argument("--built-at")
     args = parser.parse_args(argv)
+
+    policy_versions, current_store, published_store = store_compatibility(args.repo_root)
+    if args.supported_widget:
+        if len(set(args.supported_widget)) != len(args.supported_widget):
+            raise SystemExit("supported widget versions contain duplicates")
+        missing = [value for value in (current_store, published_store) if value not in args.supported_widget]
+        if missing:
+            raise SystemExit(
+                "supported widget versions must include the current and published Store versions: "
+                + ", ".join(missing))
+        args.supported_widget = sorted(
+            args.supported_widget,
+            key=lambda value: tuple(int(part) for part in value.split('.')))
+    else:
+        args.supported_widget = policy_versions
 
     for path, label in (
         (args.candidate_exe, "candidate executable"),

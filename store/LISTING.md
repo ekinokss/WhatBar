@@ -1,7 +1,9 @@
 # Store listing copy
 
-Status: ready for owner review. The Store identity, product ID and product
-links are assigned. The privacy-policy URL is live over HTTPS.
+Status: proposed owner review for the M8B-R1 1.1.0.0 update. The currently
+adopted Store package remains `ekinoks.WhatBar` 1.0.1.0. The Store identity,
+product ID and product links are assigned. The privacy-policy URL is live over
+HTTPS. This file is not yet an adopted listing.
 
 ## Listing fields
 
@@ -17,7 +19,7 @@ links are assigned. The privacy-policy URL is live over HTTPS.
 | Primary language | English (United States) |
 | Supported architecture | x64 |
 | Minimum Windows | Windows 11 22H2 (build 22621) |
-| Package version | `1.0.1.0` |
+| Package version | `1.1.0.0` (proposed; adopted package remains `1.0.1.0`) |
 | Store logo | `assets/StoreLogo-300x300.png` |
 | Screenshots | Four files under `assets/screenshots/` |
 | Support URL | `https://github.com/ekinokss/WhatBar/issues` |
@@ -42,6 +44,13 @@ compatibility backend from GitHub Releases. WhatBar is an unofficial
 integration and is not affiliated with, endorsed by or supported by WhatsApp,
 Meta, ZapFast or WidBar. Live WhatsApp data requires a WhatsApp account linked
 in ZapFast. The built-in demo works without an account or backend.
+
+The WhatBar onboarding window explains the one-time external setup handoff. It
+does not download or run the unsigned backend itself. Its install, migration,
+update and resume actions open the official release page or the separately
+installed WhatBar setup app. The backend and setup app are unsigned; Windows
+may warn, and Smart App Control may block them. WhatBar does not bypass those
+controls.
 
 WhatBar is a lightweight WidBar widget that shows unread WhatsApp conversations
 from the separately installed ZapFast compatibility backend. It keeps WhatsApp

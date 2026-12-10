@@ -179,7 +179,7 @@ new file mode 100644
 index 0000000..47ec731
 --- /dev/null
 +++ b/src/whatbar_update.rs
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,691 @@
 +//! WhatBar-managed backend update notification.
 +//!
 +//! The compatibility build never uses ZapFast's upstream updater. This module
@@ -412,9 +412,7 @@ index 0000000..47ec731
 +        serde_json::from_str(&text).map_err(|error| error.to_string())?;
 +    let current = semver(env!("CARGO_PKG_VERSION"))
 +        .ok_or_else(|| "the build version is not semantic".to_string())?;
-+    let mut best_stable: Option<(u64, u64, u64, u32, Available)> = None;
-+    let mut best_prerelease: Option<(u64, u64, u64, u32, Available)> = None;
-+    let mut invalid = 0usize;
++    let mut best: Option<((u64, u64, u64, u8, u32), Available)> = None;
 +    for release in releases {
 +        if release.draft {
 +            continue;
@@ -426,19 +424,15 @@ index 0000000..47ec731
 +            continue;
 +        };
 +        if validate_record(&record, &release, &widget).is_none() {
-+            invalid += 1;
 +            continue;
 +        }
 +        let Ok(attached) = fetch_attached(&client, &record.tag) else {
-+            invalid += 1;
 +            continue;
 +        };
 +        if attached != record {
-+            invalid += 1;
 +            continue;
 +        }
 +        let Some(version) = semver(&record.upstream_version) else {
-+            invalid += 1;
 +            continue;
 +        };
 +        let newer = version > current
@@ -457,27 +451,17 @@ index 0000000..47ec731
 +            version.0,
 +            version.1,
 +            version.2,
++            if record.channel == "stable" { 1 } else { 0 },
 +            record.compatibility_revision,
 +        );
-+        let slot = if record.channel == "stable" {
-+            &mut best_stable
-+        } else {
-+            &mut best_prerelease
-+        };
-+        if slot
++        if best
 +            .as_ref()
-+            .is_none_or(|(major, minor, patch, revision, _)| {
-+                rank > (*major, *minor, *patch, *revision)
-+            })
++            .is_none_or(|(current_rank, _)| rank > *current_rank)
 +        {
-+            *slot = Some((rank.0, rank.1, rank.2, rank.3, candidate));
++            best = Some((rank, candidate));
 +        }
 +    }
-+    let best = best_stable.or(best_prerelease);
-+    if best.is_none() && invalid > 0 {
-+        return Err(format!("{invalid} invalid WhatBar release record(s)"));
-+    }
-+    Ok(best.map(|(_, _, _, _, available)| available))
++    Ok(best.map(|(_, available)| available))
 +}
 +
 +fn validate_record(record: &ChannelRecord, release: &GhRelease, widget: &str) -> Option<()> {
@@ -511,7 +495,12 @@ index 0000000..47ec731
 +        || record.asset.name.contains('/')
 +        || record.asset.name.contains('\\')
 +        || record.asset.size == 0
++        || record.asset.size > 256 * 1024 * 1024
 +        || record.supported_widget_versions.is_empty()
++        || record
++            .supported_widget_versions
++            .iter()
++            .any(|value| !widget_version(value))
 +    {
 +        return None;
 +    }
@@ -579,6 +568,16 @@ index 0000000..47ec731
 +        return None;
 +    }
 +    semver(version)
++}
++
++fn widget_version(value: &str) -> bool {
++    let mut parts = value.split('.');
++    for _ in 0..4 {
++        if parts.next().is_none_or(|part| part.parse::<u32>().is_err()) {
++            return false;
++        }
++    }
++    parts.next().is_none()
 +}
 +
 +fn semver(value: &str) -> Option<(u64, u64, u64)> {
@@ -670,7 +669,7 @@ index 0000000..47ec731
 +
 +    fn record(tag: &str, version: &str, revision: u32, channel: &str, status: &str) -> String {
 +        format!(
-+            "{BLOCK_START}\n{{\n  \"schema\": 1,\n  \"product\": \"WhatBar.Backend\",\n  \"channel\": \"{channel}\",\n  \"status\": \"{status}\",\n  \"tag\": \"{tag}\",\n  \"upstream_version\": \"{version}\",\n  \"compatibility_revision\": {revision},\n  \"asset\": {{\"name\": \"WhatBar-Backend-{version}-m8a.zip\", \"size\": 1, \"sha256\": \"{}\"}},\n  \"release_url\": \"https://github.com/ekinokss/WhatBar/releases/tag/{tag}\",\n  \"supported_widget_versions\": [\"1.0.0.0\", \"1.0.1.0\"],\n  \"attestation\": {{\"status\": \"github\", \"subject_sha256\": \"{}\"}}\n}}\n{BLOCK_END}",
++            "{BLOCK_START}\n{{\n  \"schema\": 1,\n  \"product\": \"WhatBar.Backend\",\n  \"channel\": \"{channel}\",\n  \"status\": \"{status}\",\n  \"tag\": \"{tag}\",\n  \"upstream_version\": \"{version}\",\n  \"compatibility_revision\": {revision},\n  \"asset\": {{\"name\": \"WhatBar-Backend-{version}-m8a.zip\", \"size\": 1, \"sha256\": \"{}\"}},\n  \"release_url\": \"https://github.com/ekinokss/WhatBar/releases/tag/{tag}\",\n  \"supported_widget_versions\": [\"1.0.1.0\", \"1.1.0.0\"],\n  \"attestation\": {{\"status\": \"github\", \"subject_sha256\": \"{}\"}}\n}}\n{BLOCK_END}",
 +            "A".repeat(64),
 +            "A".repeat(64)
 +        )
@@ -780,7 +779,29 @@ index 0000000..47ec731
 +            validate_record(
 +                &parsed,
 +                &release("backend-v0.22.0", &text, false),
++                "1.1.0.0"
++            )
++            .is_some()
++        );
++        assert!(
++            validate_record(
++                &parsed,
++                &release("backend-v0.22.0", &text, false),
 +                "9.9.9.9"
++            )
++            .is_none()
++        );
++        assert!(widget_version("1.0.1.0"));
++        assert!(widget_version("1.1.0.0"));
++        assert!(!widget_version("1.0.1"));
++        assert!(!widget_version("1.0.1.0.0"));
++        let oversized = text.replace("\"size\": 1", "\"size\": 268435457");
++        let parsed = parse_record(&oversized).unwrap();
++        assert!(
++            validate_record(
++                &parsed,
++                &release("backend-v0.22.0", &oversized, false),
++                "1.1.0.0"
 +            )
 +            .is_none()
 +        );

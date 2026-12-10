@@ -8,6 +8,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using WhatBar.Core.Backend;
 using WhatBar.Installer;
 
 namespace WhatBar.InstallerProbe;
@@ -60,6 +61,9 @@ internal static class Program
         Run("production builds expose no qualification bypass", ProductionQualificationIsolation);
         Run("production HTTP client identifies WhatBar", ProductionHttpClient);
         Run("rate limit failures are actionable", RateLimitFailure);
+        Run("shared release contract selects the same eligible release", ReleaseContractSelection);
+        Run("release discovery skips malformed records without losing valid candidates",
+            () => ReleaseDiscoverySkipsMalformed().GetAwaiter().GetResult());
         Run("attestation policy pins the publication workflow", AttestationPolicy);
         Run("installer state ACL uses the persistent user SID", InstallerStateAcl);
         Run("update release host confines qualification override", UpdateReleaseHost);
@@ -75,7 +79,11 @@ internal static class Program
         Run("stale and competing update admissions are refused", StaleAdmission);
         Run("legacy backend bootstrap installs the helper once", LegacyBootstrap);
         Run("store and legacy WhatBar identities are recognised", StoreIdentityCompatibility);
+        Run("store 1.1.0.0 identity and compatibility are prepared", Store110Compatibility);
         Run("clean install plans both components and one startup entry", CleanInstall);
+        Run("consumer setup installs with the backend payload", SetupInstallsWithPayload);
+        Run("consumer setup is replaced on update and removed on uninstall", SetupLifecycle);
+        Run("failed backend installation leaves no setup executable", SetupFailureLeavesNothing);
         Run("missing WidBar blocks with the official Store page", MissingWidBar);
         Run("official ZapFast requires explicit replacement", OfficialRequiresExplicitReplacement);
         Run("official ZapFast with an empty ARP location is recognised", OfficialWithEmptyInstallLocation);
@@ -102,6 +110,11 @@ internal static class Program
         Run("recover without a journal does not install", RecoverWithoutJournal);
         Run("apply records a journal and never starts ZapFast", ApplyJournal);
         Run("failed apply is resumable from its journal", FailedApplyIsResumable);
+        Run("setup cancellation stops a fresh install before mutation", CancellationBeforeFreshInstall);
+        Run("setup cancellation stops an update before mutation", CancellationBeforeUpdate);
+        Run("setup cancellation stops a resume before mutation", CancellationBeforeResume);
+        Run("cancellation after the journal boundary does not stop the mutation", CancellationAfterMutationBoundary);
+        Run("setup signal state is robust and machine readable", SetupSignalContract);
         Run("changed payload is refused on resume", ChangedPayloadRefusedOnResume);
         Run("recover clear removes the journal", RecoverClearRemovesJournal);
         Run("dry run does not mutate", DryRunDoesNotMutate);
@@ -189,6 +202,29 @@ internal static class Program
             "legacy development identity was not recognised");
     }
 
+    private static void Store110Compatibility()
+    {
+        var environment = Base();
+        environment.Packages.Add(new PackageInfo(
+            "ekinoks.WhatBar", "1.1.0.0",
+            InstallerPaths.WhatBarStorePublisher, @"C:\Program Files\WindowsApps\WhatBar", false));
+        var detected = new InstallationDetector(environment).Detect();
+        Check(detected.WhatBar.Installed && detected.WhatBar.Version == new Version(1, 1, 0, 0),
+            "the future Store 1.1.0.0 identity/version was not recognised");
+
+        var sha = new string('C', 64);
+        var body = ContractBody("backend-v0.21.4-r1", "0.21.4", 1, "stable", "active",
+            ["1.0.1.0", "1.1.0.0"], sha);
+        Check(BackendReleaseContract.TryParseChannelBlock(body, "backend-v0.21.4-r1", out var record, out var error),
+            "future Store compatibility record was rejected: " + error);
+        Check(BackendReleaseContract.SelectBest(
+            [record!], new Version(1, 1, 0, 0), null, 0)?.Tag == "backend-v0.21.4-r1",
+            "the 1.1.0.0 Store widget is not supported");
+        Check(BackendReleaseContract.SelectBest(
+            [record!], new Version(1, 0, 1, 0), null, 0)?.Tag == "backend-v0.21.4-r1",
+            "the published 1.0.1.0 Store widget is no longer supported");
+    }
+
     private static void CleanInstall()
     {
         var environment = Base();
@@ -200,6 +236,76 @@ internal static class Program
         var startup = plan.Actions.First(action => action.Kind == PlanActionKind.WriteStartup);
         Check(startup.Target == $"\"{InstallerPaths.ZapFastExecutable(environment.LocalAppData)}\" --whatbar-bridge --start-hidden", "startup is exact");
         Check(!Has(plan, PlanActionKind.ReplaceOfficialZapFast), "no official replacement on a fresh machine");
+    }
+
+    private static void SetupInstallsWithPayload()
+    {
+        var root = TempRoot("setup-install");
+        using var environment = new RealFileEnvironment(root);
+        var msix = Path.Combine(root, "payload", "WhatBar.msix");
+        var source = Path.Combine(root, "payload", "zapfast");
+        var setup = Path.Combine(root, "payload", "WhatBar-Backend-Setup.exe");
+        TestFixtures.CreateMsix(environment, msix);
+        TestFixtures.CreatePayload(environment, source, "0.21.3");
+        TestFixtures.CreateSetup(environment, "setup v1", setup);
+        var request = Request(apply: true, source: source, setupSource: setup, msixPath: msix);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply && Has(plan, PlanActionKind.InstallSetup), "consumer setup install planned");
+        Check(new InstallerExecutor(environment).Execute(plan, request), "consumer setup install applies");
+        var destination = InstallerPaths.ConsumerSetupPath(environment.LocalAppData);
+        Check(environment.FileExists(destination), "consumer setup installed");
+        Check(environment.GetFileSha256(destination) == environment.GetFileSha256(setup),
+            "consumer setup content matches the payload");
+        Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "setup installation journal completes");
+        Check(environment.Journal?.Contains("\"setup_sha256\"") == true, "setup identity is recorded in the journal");
+    }
+
+    private static void SetupLifecycle()
+    {
+        var root = TempRoot("setup-lifecycle");
+        using var environment = new RealFileEnvironment(root);
+        var msix = Path.Combine(root, "payload", "WhatBar.msix");
+        var source = Path.Combine(root, "payload", "zapfast");
+        var setup = Path.Combine(root, "payload", "WhatBar-Backend-Setup.exe");
+        TestFixtures.CreateMsix(environment, msix);
+        TestFixtures.CreatePayload(environment, source, "0.21.3");
+        TestFixtures.CreateSetup(environment, "setup v1", setup);
+        var install = Request(apply: true, source: source, setupSource: setup, msixPath: msix);
+        Check(new InstallerExecutor(environment).Execute(
+            new InstallerPlanner(environment).Plan(install), install), "initial setup install applies");
+        var destination = InstallerPaths.ConsumerSetupPath(environment.LocalAppData);
+
+        TestFixtures.CreateSetup(environment, "setup v2", setup);
+        var update = Request(apply: true, source: source, setupSource: setup, msixPath: msix);
+        var updatePlan = new InstallerPlanner(environment).Plan(update);
+        Check(updatePlan.CanApply && Has(updatePlan, PlanActionKind.UpdateSetup), "setup update planned");
+        Check(new InstallerExecutor(environment).Execute(updatePlan, update), "setup update applies");
+        Check(environment.ReadAllText(destination) == "setup v2", "setup update replaced the executable");
+
+        TestFixtures.CreateSetup(environment, "tampered setup", setup);
+        Check(!new InstallerExecutor(environment).Execute(updatePlan, update),
+            "tampered setup source was refused");
+        Check(environment.ReadAllText(destination) == "setup v2",
+            "failed setup update preserved the previous executable");
+
+        var uninstall = Request(uninstall: true, uninstallZapFast: true, apply: true);
+        var uninstallPlan = new InstallerPlanner(environment).Plan(uninstall);
+        Check(uninstallPlan.CanApply && Has(uninstallPlan, PlanActionKind.RemoveSetup), "setup removal planned");
+        Check(new InstallerExecutor(environment).Execute(uninstallPlan, uninstall), "setup removal applies");
+        Check(!environment.FileExists(destination), "setup executable removed on uninstall");
+    }
+
+    private static void SetupFailureLeavesNothing()
+    {
+        var environment = Base();
+        TestFixtures.CreateSetup(environment);
+        environment.FailInstallMsix = true;
+        var request = Request(apply: true, setupSource: TestFixtures.SetupSource);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(!new InstallerExecutor(environment).Execute(plan, request), "failed install stops");
+        Check(!environment.FileExists(InstallerPaths.ConsumerSetupPath(environment.LocalAppData)),
+            "failed install left no stale setup executable");
+        Check(environment.Journal?.Contains("\"status\": \"failed\"") == true, "failed install journal is preserved");
     }
 
     private static void MissingWidBar()
@@ -617,6 +723,168 @@ internal static class Program
         Check(executor.Execute(resumed, Request(apply: true, recoverResume: true)), "resume succeeds");
         Check(environment.InstalledMsix.Contains(TestFixtures.Msix), "resume installed WhatBar");
         Check(environment.Journal?.Contains("\"status\": \"completed\"") == true, "resumed journal completes");
+    }
+
+    private static void CancellationBeforeFreshInstall()
+    {
+        var environment = Base();
+        var request = Request(apply: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply, "fresh install plan can apply");
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-cancel-" + Guid.NewGuid().ToString("N"));
+        var state = Path.Combine(root, "state.json");
+        var cancel = Path.Combine(root, "cancel.request");
+        Directory.CreateDirectory(root);
+        try
+        {
+            SetupOperationSignal.RequestCancellation(cancel);
+            using var signal = new SetupOperationSignal(state, cancel, "install");
+            signal.Write("checking", null);
+            try
+            {
+                new InstallerExecutor(environment).Execute(plan, request, signal);
+                Check(false, "cancelled fresh install should not execute");
+            }
+            catch (SetupCancelledException)
+            {
+            }
+            Check(environment.ReadJournal() is null, "cancelled fresh install wrote no journal");
+            Check(!environment.FileExists(InstallerPaths.ZapFastExecutable(environment.LocalAppData)),
+                "cancelled fresh install left no backend");
+            Check(SetupOperationSignal.Read(state)?.MutationStarted == false,
+                "cancelled fresh install never crossed the mutation boundary");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void CancellationBeforeUpdate()
+    {
+        var environment = Base();
+        TestFixtures.CreateCompatibility(environment, "0.21.2");
+        var target = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
+        var before = environment.GetFileSha256(target);
+        var request = Request(apply: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        Check(plan.CanApply && plan.Actions.Any(action => action.Kind == PlanActionKind.UpdateZapFast),
+            "update plan can apply");
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-cancel-" + Guid.NewGuid().ToString("N"));
+        var state = Path.Combine(root, "state.json");
+        var cancel = Path.Combine(root, "cancel.request");
+        Directory.CreateDirectory(root);
+        try
+        {
+            SetupOperationSignal.RequestCancellation(cancel);
+            using var signal = new SetupOperationSignal(state, cancel, "update");
+            signal.Write("downloading", null);
+            try
+            {
+                new InstallerExecutor(environment).Execute(plan, request, signal);
+                Check(false, "cancelled update should not execute");
+            }
+            catch (SetupCancelledException)
+            {
+            }
+            Check(environment.GetFileSha256(target) == before, "cancelled update left the backend unchanged");
+            Check(environment.ReadJournal() is null, "cancelled update wrote no journal");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void CancellationBeforeResume()
+    {
+        var environment = Base();
+        environment.FailInstallMsix = true;
+        var failedRequest = Request(apply: true);
+        var failedPlan = new InstallerPlanner(environment).Plan(failedRequest);
+        Check(!new InstallerExecutor(environment).Execute(failedPlan, failedRequest), "setup failure recorded");
+        var journalBefore = environment.ReadJournal();
+        Check(journalBefore?.Contains("\"status\": \"failed\"") == true, "failed journal exists");
+        environment.FailInstallMsix = false;
+        var resumeRequest = Request(apply: true, recoverResume: true);
+        var resumePlan = new InstallerPlanner(environment).Plan(resumeRequest);
+        Check(resumePlan.CanApply && Has(resumePlan, PlanActionKind.ResumeJournal), "resume plan can apply");
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-cancel-" + Guid.NewGuid().ToString("N"));
+        var state = Path.Combine(root, "state.json");
+        var cancel = Path.Combine(root, "cancel.request");
+        Directory.CreateDirectory(root);
+        try
+        {
+            SetupOperationSignal.RequestCancellation(cancel);
+            using var signal = new SetupOperationSignal(state, cancel, "resume");
+            signal.Write("checking", null);
+            try
+            {
+                new InstallerExecutor(environment).Execute(resumePlan, resumeRequest, signal);
+                Check(false, "cancelled resume should not execute");
+            }
+            catch (SetupCancelledException)
+            {
+            }
+            Check(environment.ReadJournal() == journalBefore, "cancelled resume left the journal unchanged");
+            Check(environment.InstalledMsix.Count == 0, "cancelled resume performed no mutation");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void CancellationAfterMutationBoundary()
+    {
+        var environment = Base();
+        var request = Request(apply: true);
+        var plan = new InstallerPlanner(environment).Plan(request);
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-cancel-" + Guid.NewGuid().ToString("N"));
+        var state = Path.Combine(root, "state.json");
+        var cancel = Path.Combine(root, "cancel.request");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var signal = new SetupOperationSignal(state, cancel, "install");
+            signal.Write("ready", null);
+            signal.MutationStarting += () => SetupOperationSignal.RequestCancellation(cancel);
+            Check(new InstallerExecutor(environment).Execute(plan, request, signal),
+                "cancellation arriving after the journal boundary does not stop the mutation");
+            Check(environment.Journal?.Contains("\"status\": \"completed\"") == true,
+                "post-boundary cancellation leaves a completed journal");
+            Check(environment.InstalledMsix.Contains(TestFixtures.Msix),
+                "post-boundary cancellation completed the authorized action");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void SetupSignalContract()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whatbar-signal-" + Guid.NewGuid().ToString("N"));
+        var state = Path.Combine(root, "state.json");
+        var cancel = Path.Combine(root, "cancel.request");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var signal = new SetupOperationSignal(state, cancel, "update");
+            Check(SetupOperationSignal.Read(state) is null, "missing state is not an error");
+            signal.Write("downloading", "asset 1 of 1");
+            var snapshot = SetupOperationSignal.Read(state);
+            Check(snapshot?.Phase == "downloading" && snapshot.Message == "asset 1 of 1"
+                && !snapshot.MutationStarted, "state phase and message round-trip");
+            File.WriteAllText(state, "not json");
+            Check(SetupOperationSignal.Read(state) is null, "malformed state is ignored");
+            SetupOperationSignal.RequestCancellation(cancel);
+            Check(signal.IsCancellationRequested, "cancel request is visible");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private static void ChangedPayloadRefusedOnResume()
@@ -1672,13 +1940,18 @@ internal static class Program
         string version = "0.21.3",
         string? recoveryPlan = null,
         string? source = TestFixtures.Source,
-        string? updaterSource = null) => new()
+        string? updaterSource = null,
+        string? setupSource = null,
+        string? msixPath = null) => new()
     {
-        WhatBarMsixPath = uninstall || recover || recoverResume || recoverClear || zapFastOnly ? null : TestFixtures.Msix,
+        WhatBarMsixPath = uninstall || recover || recoverResume || recoverClear || zapFastOnly
+            ? null
+            : (msixPath ?? TestFixtures.Msix),
         ZapFastSourceDirectory = uninstall || recoverResume || recoverClear ? null : source,
         ExpectedZapFastVersion = version,
         RecoveryPlanPath = uninstall || recoverResume || recoverClear ? null : recoveryPlan,
         UpdaterSourcePath = uninstall || recoverResume || recoverClear ? null : updaterSource,
+        SetupSourcePath = uninstall || recoverResume || recoverClear ? null : setupSource,
         Apply = apply,
         ReplaceOfficial = replaceOfficial,
         RecoverResume = recoverResume,
@@ -1937,9 +2210,13 @@ internal static class Program
         {
             var baseUrl = $"http://127.0.0.1:{port}";
             var release = await BackendUpdateService.GetReleaseAsync(
-                tag, new Version(1, 0, 1, 0), new Version(0, 21, 2), 2,
+                tag, new Version(1, 1, 0, 0), new Version(0, 21, 2), 2,
                 baseUrl, baseUrl + "/api", qualification: true, CancellationToken.None);
             Check(release.Tag == tag && release.CompatibilityRevision == 3, "valid release was rejected");
+            var legacy = await BackendUpdateService.GetReleaseAsync(
+                tag, new Version(1, 0, 1, 0), new Version(0, 21, 2), 2,
+                baseUrl, baseUrl + "/api", qualification: true, CancellationToken.None);
+            Check(legacy.Tag == tag, "published 1.0.1.0 widget compatibility was lost");
 
             scenario.Attached = record.Replace("\"channel\": \"prerelease\"", "\"channel\": \"stable\"", StringComparison.Ordinal);
             await ExpectReleaseFailure(
@@ -1992,7 +2269,7 @@ internal static class Program
             compatibility_revision = revision,
             asset = new { name = assetName, size = 1234, sha256 = sha },
             release_url = "https://github.com/ekinokss/WhatBar/releases/tag/" + tag,
-            supported_widget_versions = new[] { "1.0.0.0", "1.0.1.0" },
+            supported_widget_versions = new[] { "1.0.1.0", "1.1.0.0" },
             attestation = new { status = "none" },
             runtime = new
             {
@@ -2002,6 +2279,159 @@ internal static class Program
                 redistributed = false,
             },
         });
+
+    private static void ReleaseContractSelection()
+    {
+        var sha = new string('A', 64);
+        var prerelease = ContractBody("backend-v0.21.3-r3", "0.21.3", 3, "prerelease", "active",
+            ["1.0.1.0", "1.1.0.0"], sha);
+        var stable = ContractBody("backend-v0.21.3-r4", "0.21.3", 4, "stable", "active",
+            ["1.0.1.0", "1.1.0.0"], sha);
+        var newer = ContractBody("backend-v0.21.4", "0.21.4", 1, "prerelease", "active",
+            ["1.1.0.0"], sha);
+        var oldWidget = ContractBody("backend-v0.21.5", "0.21.5", 1, "stable", "active",
+            ["1.0.1.0"], sha);
+        var withdrawn = ContractBody("backend-v0.21.6", "0.21.6", 1, "stable", "withdrawn",
+            ["1.1.0.0"], sha);
+        Check(BackendReleaseContract.TryParseChannelBlock(prerelease, "backend-v0.21.3-r3", out var first, out var error),
+            "prerelease record rejected: " + error);
+        Check(BackendReleaseContract.TryParseChannelBlock(stable, "backend-v0.21.3-r4", out var second, out error),
+            "stable record rejected: " + error);
+        Check(BackendReleaseContract.TryParseChannelBlock(newer, "backend-v0.21.4", out var third, out error),
+            "newer record rejected: " + error);
+        Check(BackendReleaseContract.TryParseChannelBlock(oldWidget, "backend-v0.21.5", out var fourth, out error),
+            "old-widget record rejected: " + error);
+        Check(BackendReleaseContract.TryParseChannelBlock(withdrawn, "backend-v0.21.6", out var fifth, out error),
+            "withdrawn record rejected: " + error);
+        var best = BackendReleaseContract.SelectBest(
+            [first!, second!, third!, fourth!, fifth!], new Version(1, 1, 0, 0), null, 0);
+        Check(best?.Tag == "backend-v0.21.4", "highest compatible version was not selected");
+        best = BackendReleaseContract.SelectBest(
+            [first!, second!], new Version(1, 1, 0, 0), new Version(0, 21, 3), 3);
+        Check(best?.Tag == "backend-v0.21.3-r4", "stable release did not win the same-version tie");
+        best = BackendReleaseContract.SelectBest(
+            [first!], new Version(1, 0, 1, 0), null, 0);
+        Check(best?.Tag == "backend-v0.21.3-r3", "published 1.0.1.0 compatibility was lost");
+
+        var wrongUrl = ContractBody("backend-v0.21.3-r5", "0.21.3", 5, "stable", "active",
+            ["1.1.0.0"], sha, url: "https://example.invalid/WhatBar/releases/tag/backend-v0.21.3-r5");
+        Check(!BackendReleaseContract.TryParseChannelBlock(wrongUrl, "backend-v0.21.3-r5", out _, out _),
+            "a non-official release URL was accepted");
+        var wrongAsset = ContractBody("backend-v0.21.3-r6", "0.21.3", 6, "stable", "active",
+            ["1.1.0.0"], sha, asset: "payload.exe");
+        Check(!BackendReleaseContract.TryParseChannelBlock(wrongAsset, "backend-v0.21.3-r6", out _, out _),
+            "a non-backend asset was accepted");
+        var badJson = "<!-- whatbar-channel\n{not json}\n-->";
+        Check(!BackendReleaseContract.TryParseChannelBlock(badJson, "backend-v0.21.3-r7", out _, out _),
+            "malformed channel JSON was accepted");
+        var noAttestation = ContractBody("backend-v0.21.3-r8", "0.21.3", 8, "stable", "active",
+            ["1.1.0.0"], sha, attestation: "none");
+        Check(BackendReleaseContract.TryParseChannelBlock(noAttestation, "backend-v0.21.3-r8", out var unattested, out error),
+            "unattested record rejected: " + error);
+        Check(BackendReleaseContract.SelectBest([unattested!], new Version(1, 1, 0, 0), null, 0) is null,
+            "an unattested release was offered as installable");
+    }
+
+    private static async Task ReleaseDiscoverySkipsMalformed()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        using var http = new HttpListener();
+        http.Prefixes.Add($"http://127.0.0.1:{port}/");
+        http.Start();
+        var sha = new string('B', 64);
+        var valid = ContractBody("backend-v0.21.3-r3", "0.21.3", 3, "prerelease", "active",
+            ["1.0.1.0", "1.1.0.0"], sha);
+        var stable = ContractBody("backend-v0.21.3-r4", "0.21.3", 4, "stable", "active",
+            ["1.0.1.0", "1.1.0.0"], sha);
+        var payload = JsonSerializer.Serialize(new object[]
+        {
+            new { tag_name = "backend-v0.21.3-r3", draft = false, prerelease = true, body = valid },
+            new { tag_name = "backend-v0.21.3-r4", draft = false, prerelease = false, body = "not json" },
+            new
+            {
+                tag_name = "backend-v0.21.3-r5",
+                draft = false,
+                prerelease = false,
+                body = ContractBody("backend-v0.21.3-r5", "0.21.3", 5, "stable", "active",
+                    ["1.1.0.0"], sha, url: "https://example.invalid/WhatBar/releases/tag/backend-v0.21.3-r5"),
+            },
+            new { tag_name = "backend-v0.21.3-r6", draft = false, prerelease = false, body = stable },
+        });
+        var server = Task.Run(async () =>
+        {
+            try
+            {
+                while (http.IsListening)
+                {
+                    var context = await http.GetContextAsync();
+                    var bytes = Encoding.UTF8.GetBytes(payload);
+                    context.Response.StatusCode = 200;
+                    context.Response.ContentLength64 = bytes.Length;
+                    context.Response.OutputStream.Write(bytes);
+                    context.Response.Close();
+                }
+            }
+            catch (HttpListenerException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        });
+        try
+        {
+            var best = await BackendReleaseDiscovery.FindLatestAsync(
+                new Version(1, 1, 0, 0), null, 0,
+                BackendUpdateService.OfficialRepositoryBase,
+                $"http://127.0.0.1:{port}");
+            Check(best?.Tag == "backend-v0.21.3-r3",
+                "malformed records obscured the valid prerelease or changed the selection: " + best?.Tag);
+        }
+        finally
+        {
+            http.Stop();
+            await server;
+        }
+    }
+
+    private static string ContractBody(
+        string tag,
+        string version,
+        int revision,
+        string channel,
+        string status,
+        string[] widgets,
+        string sha,
+        string? url = null,
+        string? asset = null,
+        string attestation = "github")
+    {
+        var record = JsonSerializer.Serialize(new
+        {
+            schema = 1,
+            product = "WhatBar.Backend",
+            channel,
+            status,
+            tag,
+            upstream_version = version,
+            compatibility_revision = revision,
+            asset = new
+            {
+                name = asset ?? $"WhatBar-Backend-{version}-m8a.zip",
+                size = 1234,
+                sha256 = sha,
+            },
+            release_url = url ?? "https://github.com/ekinokss/WhatBar/releases/tag/" + tag,
+            supported_widget_versions = widgets,
+            attestation = attestation == "github"
+                ? (object)new { status = "github", subject_sha256 = sha }
+                : (object)new { status = "none" },
+        });
+        return "Release notes\n<!-- whatbar-channel\n" + record + "\n-->\n";
+    }
 
     private static async Task ExpectReleaseFailure(
         string tag, Version? widget, Version? installed, int revision, string baseUrl, string message)

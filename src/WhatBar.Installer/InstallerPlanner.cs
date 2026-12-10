@@ -169,6 +169,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         if (backendManaged)
         {
             PlanUpdater(request, actions, blockers, removing: false);
+            PlanConsumerSetup(request, actions, blockers, removing: false);
             PlanStartup(request, state, actions, blockers);
         }
 
@@ -518,6 +519,68 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
             true, source, $"updater:{sourceHash.ToUpperInvariant()}"));
     }
 
+    private void PlanConsumerSetup(
+        InstallRequest request,
+        List<PlanAction> actions,
+        List<string> blockers,
+        bool removing)
+    {
+        var target = InstallerPaths.ConsumerSetupPath(environment.LocalAppData);
+        var targetExists = environment.FileExists(target);
+        if (removing)
+        {
+            if (targetExists)
+            {
+                actions.Add(Next(actions, PlanActionKind.RemoveSetup,
+                    "Remove the WhatBar consumer setup app as part of the journaled backend uninstall",
+                    true, target, "setup:" + environment.GetFileSha256(target)));
+            }
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(request.SetupSourcePath))
+        {
+            if (request.RequireSetup)
+            {
+                blockers.Add("The next WhatBar-Backend-Setup.exe was not supplied; refusing to complete an installation without its consumer setup app.");
+            }
+            else
+            {
+                actions.Add(Next(actions, PlanActionKind.Report,
+                    "No consumer setup app source was supplied; the existing setup app is left unchanged", false));
+            }
+            return;
+        }
+        var source = request.SetupSourcePath;
+        if (!environment.FileExists(source))
+        {
+            blockers.Add($"The next consumer setup app was not found: {source}");
+            return;
+        }
+        if (!Path.GetFileName(source).Equals("WhatBar-Backend-Setup.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            blockers.Add("The consumer setup app source must be named WhatBar-Backend-Setup.exe.");
+            return;
+        }
+        var sourceHash = environment.GetFileSha256(source);
+        if (string.IsNullOrWhiteSpace(sourceHash))
+        {
+            blockers.Add("The consumer setup app checksum could not be read.");
+            return;
+        }
+        if (targetExists && string.Equals(environment.GetFileSha256(target), sourceHash, StringComparison.OrdinalIgnoreCase))
+        {
+            actions.Add(Next(actions, PlanActionKind.Report,
+                "The installed WhatBar setup app already matches this release", false));
+            return;
+        }
+        actions.Add(Next(actions,
+            targetExists ? PlanActionKind.UpdateSetup : PlanActionKind.InstallSetup,
+            targetExists
+                ? "Replace the WhatBar setup app inside the journaled operation"
+                : "Install the WhatBar setup app inside the journaled operation",
+            true, source, $"setup:{sourceHash.ToUpperInvariant()}"));
+    }
+
     private void PlanStartup(InstallRequest request, DetectedState state, List<PlanAction> actions, List<string> blockers)
     {
         var canonical = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
@@ -693,6 +756,7 @@ public sealed class InstallerPlanner(IInstallerEnvironment environment)
         if (removeZapFast)
         {
             PlanUpdater(request, actions, blockers, removing: true);
+            PlanConsumerSetup(request, actions, blockers, removing: true);
         }
 
         var canonical = InstallerPaths.ZapFastExecutable(environment.LocalAppData);
