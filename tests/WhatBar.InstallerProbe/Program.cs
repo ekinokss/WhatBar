@@ -83,6 +83,7 @@ internal static class Program
         Run("clean install plans both components and one startup entry", CleanInstall);
         Run("consumer setup installs with the backend payload", SetupInstallsWithPayload);
         Run("consumer setup is replaced on update and removed on uninstall", SetupLifecycle);
+        Run("two consecutive release updates advance setup and helper", TwoConsecutiveSetupUpdates);
         Run("failed backend installation leaves no setup executable", SetupFailureLeavesNothing);
         Run("missing WidBar blocks with the official Store page", MissingWidBar);
         Run("official ZapFast requires explicit replacement", OfficialRequiresExplicitReplacement);
@@ -293,6 +294,48 @@ internal static class Program
         Check(uninstallPlan.CanApply && Has(uninstallPlan, PlanActionKind.RemoveSetup), "setup removal planned");
         Check(new InstallerExecutor(environment).Execute(uninstallPlan, uninstall), "setup removal applies");
         Check(!environment.FileExists(destination), "setup executable removed on uninstall");
+    }
+
+    private static void TwoConsecutiveSetupUpdates()
+    {
+        var root = TempRoot("setup-two-updates");
+        using var environment = new RealFileEnvironment(root);
+        var msix = Path.Combine(root, "payload", "WhatBar.msix");
+        var sourceA = Path.Combine(root, "source-a");
+        var sourceB = Path.Combine(root, "source-b");
+        var setupA = Path.Combine(root, "release-a", "WhatBar-Backend-Setup.exe");
+        var setupB = Path.Combine(root, "release-b", "WhatBar-Backend-Setup.exe");
+        var helperA = Path.Combine(root, "release-a", "WhatBar-Installer.exe");
+        var helperB = Path.Combine(root, "release-b", "WhatBar-Installer.exe");
+        TestFixtures.CreateMsix(environment, msix);
+        TestFixtures.CreatePayload(environment, sourceA, "0.21.3");
+        TestFixtures.CreatePayload(environment, sourceB, "0.21.4");
+        TestFixtures.CreateSetup(environment, "setup A", setupA);
+        TestFixtures.CreateSetup(environment, "setup B", setupB);
+        environment.WriteAllText(helperA, "helper A");
+        environment.WriteAllText(helperB, "helper B");
+        var setupTarget = InstallerPaths.ConsumerSetupPath(environment.LocalAppData);
+        var helperTarget = InstallerPaths.UpdaterPath(environment.LocalAppData);
+
+        var install = Request(apply: true, source: sourceA, setupSource: setupA,
+            updaterSource: helperA, msixPath: msix);
+        Check(new InstallerExecutor(environment).Execute(
+            new InstallerPlanner(environment).Plan(install), install), "release A applies");
+        Check(environment.ReadAllText(setupTarget) == "setup A", "release A setup installed");
+        Check(environment.ReadAllText(helperTarget) == "helper A", "release A helper installed");
+
+        var update = Request(apply: true, source: sourceB, setupSource: setupB,
+            updaterSource: helperB, msixPath: msix, version: "0.21.4");
+        var updatePlan = new InstallerPlanner(environment).Plan(update);
+        Check(updatePlan.CanApply, "release B plan applies");
+        Check(Has(updatePlan, PlanActionKind.UpdateZapFast), "release B updates the backend");
+        Check(Has(updatePlan, PlanActionKind.UpdateSetup), "release B updates the setup app");
+        Check(Has(updatePlan, PlanActionKind.UpdateUpdater), "release B updates the helper");
+        Check(new InstallerExecutor(environment).Execute(updatePlan, update), "release B applies");
+        Check(environment.ReadAllText(setupTarget) == "setup B", "setup advanced to release B");
+        Check(environment.ReadAllText(helperTarget) == "helper B", "helper advanced to release B");
+        Check(environment.GetFileVersion(InstallerPaths.ZapFastExecutable(environment.LocalAppData)) == "0.21.4",
+            "backend advanced to release B");
     }
 
     private static void SetupFailureLeavesNothing()

@@ -134,11 +134,13 @@ global read never executes inside a runtime-event batch.
 reads only the `whatbar-channel` records embedded in published WhatBar releases,
 checks every six hours with a 10-second request timeout and bounded exponential
 backoff, and never offers a withdrawn build. The row shows the available
-upstream version, compatibility revision and channel, and opens the exact
-WhatBar release page. Installation, checksum verification, replacement,
-restart and recovery remain the existing WhatBar backend installer's job. The
-check sends only the GitHub Releases GET request; it never sends account,
-conversation, credential or profile data.
+upstream version, compatibility revision and channel. **Update with WhatBar**
+opens the installed consumer setup app with the selected `--release` tag, or the
+official WhatBar download page when the setup app is not installed. The CLI
+remains an advanced/recovery fallback. Normal updates install the setup and
+helper from the authenticated release bundle; the GUI does not pass local
+component overrides. The check sends only the GitHub Releases GET request; it
+never sends account, conversation, credential or profile data.
 
 The sound WAVs are a deterministic asset overlay, not a binary patch. The
 original upstream `assets/sounds/alert.wav` and `receive.wav` are replaced

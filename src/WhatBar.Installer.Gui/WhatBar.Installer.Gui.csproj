@@ -12,6 +12,7 @@
     <RootNamespace>WhatBar.Installer.Gui</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <SelfContained>false</SelfContained>
+    <DefineConstants Condition="'$(WhatBarQualification)' == 'true'">$(DefineConstants);WHATBAR_QUALIFICATION</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

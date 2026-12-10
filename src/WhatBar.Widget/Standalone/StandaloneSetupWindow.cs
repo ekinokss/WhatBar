@@ -25,7 +25,7 @@ public sealed class StandaloneSetupWindow : Window
     private const string WidBarStoreUri = "ms-windows-store://pdp/?productid=9PKLDNM83TP9";
     private const string WidBarWebUri = "https://apps.microsoft.com/detail/9PKLDNM83TP9";
     private const string WidBarOpenUri = "widbar://open";
-    private const string ReleasePageUri = "https://github.com/ekinokss/WhatBar/releases";
+    private const string ReleasePageUri = "https://ekinokss.github.io/WhatBar/download/";
     private const string BackendDocsUri =
         "https://github.com/ekinokss/WhatBar/blob/main/docs/public/BACKEND-RELEASE.md";
     private const string PrivacyUri =
@@ -718,21 +718,21 @@ public sealed class StandaloneSetupWindow : Window
 
     private async Task ShowHandoffAsync(OnboardingInventory state)
     {
-        var release = state.LatestRelease?.ReleaseUrl ?? ReleasePageUri;
+        _ = state;
         var dialog = new ContentDialog
         {
-            Title = "Download the WhatBar setup app",
+            Title = "Open the official WhatBar download page",
             Content = new TextBlock
             {
                 Text = "Microsoft Store apps must not download and run an unsigned external installer directly. "
-                    + "Open the official release page, download the backend ZIP, and run the included WhatBar "
-                    + "setup app. It verifies the release, prepares recovery and installs the backend. Return here "
-                    + "afterwards; status refreshes automatically.\n\n"
-                    + "The backend is unsigned. Compare the published SHA-256 and attestation; neither is an "
-                    + "Authenticode publisher signature.",
+                    + "Open the official download page, which identifies the current compatible backend and "
+                    + "setup app. Download the release bundle, run the included WhatBar setup app, and return "
+                    + "here afterwards; status refreshes automatically.\n\n"
+                    + "The backend and setup app are unsigned. Compare the published SHA-256 and attestation; "
+                    + "neither is an Authenticode publisher signature.",
                 TextWrapping = TextWrapping.Wrap,
             },
-            PrimaryButtonText = "Open release page",
+            PrimaryButtonText = "Open download page",
             CloseButtonText = "Close",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Content.XamlRoot,
@@ -748,7 +748,7 @@ public sealed class StandaloneSetupWindow : Window
         }
         if (result == ContentDialogResult.Primary)
         {
-            await OpenAsync(release, ReleasePageUri);
+            await OpenAsync(ReleasePageUri, ReleasePageUri);
         }
     }
 

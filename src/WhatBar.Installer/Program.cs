@@ -52,7 +52,6 @@ var request = new InstallRequest
     RecoveryPlanPath = options.RecoveryPlan,
     UpdaterSourcePath = options.UpdaterSource ?? DefaultUpdaterSource(),
     RequireUpdater = options.Command is "install" or "install-zapfast" or "backend",
-    SetupSourcePath = options.SetupSource,
     Apply = options.Apply,
     ReplaceOfficial = options.ReplaceOfficial,
     NoStartup = options.NoStartup,
@@ -379,12 +378,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             throw new InvalidOperationException("The release ZIP does not contain the next update helper.");
         }
         var setupCandidate = Path.Combine(extracted, "WhatBar-Backend-Setup.exe");
-        var setupSource = options.SetupSource;
-        if (!string.IsNullOrWhiteSpace(setupSource) && !File.Exists(setupSource))
-        {
-            throw new InvalidOperationException("The supplied consumer setup app was not found: " + setupSource);
-        }
-        setupSource ??= File.Exists(setupCandidate) ? setupCandidate : null;
+        var setupSource = File.Exists(setupCandidate) ? setupCandidate : null;
         if (options.VerifyOnly)
         {
             var payloadIdentity = PayloadIdentityValidator.Validate(
@@ -564,7 +558,6 @@ internal sealed record CommandOptions
     public bool VerifyOnly { get; private init; }
     public string? StateFile { get; private init; }
     public string? CancelFile { get; private init; }
-    public string? SetupSource { get; private init; }
 
     public static CommandOptions Parse(string[] args)
     {
@@ -655,9 +648,6 @@ internal sealed record CommandOptions
                     break;
                 case "--cancel-file":
                     options = options with { CancelFile = Next(args, ref index, argument) };
-                    break;
-                case "--setup-source":
-                    options = options with { SetupSource = Next(args, ref index, argument) };
                     break;
                 default:
                     if (argument.StartsWith('-')) throw new ArgumentException($"Unknown option: {argument}");

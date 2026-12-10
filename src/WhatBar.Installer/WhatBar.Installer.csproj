@@ -11,6 +11,7 @@
     <RootNamespace>WhatBar.Installer</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SelfContained>false</SelfContained>
+    <DefineConstants Condition="'$(WhatBarQualification)' == 'true'">$(DefineConstants);WHATBAR_QUALIFICATION</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

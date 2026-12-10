@@ -27,7 +27,8 @@ public static class BackendReleaseDiscovery
         int installedRevision,
         string repositoryBase,
         string apiBase,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool requireAttestation = true)
     {
         _ = repositoryBase;
         var url = $"{apiBase}/releases?per_page={ReleasePageSize}";
@@ -84,7 +85,8 @@ public static class BackendReleaseDiscovery
             records,
             widgetVersion ?? new Version(0, 0, 0, 0),
             installedVersion,
-            installedRevision);
+            installedRevision,
+            requireAttestation);
         return best is null
             ? null
             : new DiscoveredBackendRelease(

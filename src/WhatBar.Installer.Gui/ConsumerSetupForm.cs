@@ -68,7 +68,12 @@ internal sealed class ConsumerSetupForm : Form
     private bool _suppressAutoRefresh;
     private bool _autoMigrate;
     private bool _autoResume;
+    private bool _requestedReleaseConsumed;
+    private readonly string? _requestedRelease;
     private readonly bool _elevatedForOfficial;
+    private readonly bool _qualification;
+    private readonly string? _releaseBaseUrl;
+    private readonly string? _apiBaseUrl;
     private readonly string? _setupSourceHash;
     private Process? _helper;
     private readonly System.Windows.Forms.Timer _signalTimer;
@@ -81,10 +86,24 @@ internal sealed class ConsumerSetupForm : Form
     private SetupOperationSnapshot? _signalSnapshot;
     private Action _primaryAction = () => { };
 
-    public ConsumerSetupForm(bool autoMigrate = false, bool autoResume = false)
+    public ConsumerSetupForm(bool autoMigrate = false, bool autoResume = false, string? requestedRelease = null)
     {
         _autoMigrate = autoMigrate;
         _autoResume = autoResume;
+        _requestedRelease = string.IsNullOrWhiteSpace(requestedRelease) ? null : requestedRelease.Trim();
+#if WHATBAR_QUALIFICATION
+        var releaseBase = Environment.GetEnvironmentVariable("WHATBAR_RELEASE_BASE_URL");
+        var apiBase = Environment.GetEnvironmentVariable("WHATBAR_API_BASE_URL");
+        if (Uri.TryCreate(releaseBase, UriKind.Absolute, out var releaseUri)
+            && releaseUri.IsLoopback
+            && Uri.TryCreate(apiBase, UriKind.Absolute, out var apiUri)
+            && apiUri.IsLoopback)
+        {
+            _qualification = true;
+            _releaseBaseUrl = releaseBase!.TrimEnd('/');
+            _apiBaseUrl = apiBase!.TrimEnd('/');
+        }
+#endif
         _elevatedForOfficial = (autoMigrate || autoResume) && IsAdministrator();
         try
         {
@@ -492,8 +511,9 @@ internal sealed class ConsumerSetupForm : Form
                             state.WhatBar.Version,
                             installed,
                             File.Exists(build) ? revision : 0,
-                            BackendUpdateService.OfficialRepositoryBase,
-                            BackendUpdateService.OfficialApiBase).ConfigureAwait(false);
+                            _releaseBaseUrl ?? BackendUpdateService.OfficialRepositoryBase,
+                            _apiBaseUrl ?? BackendUpdateService.OfficialApiBase,
+                            requireAttestation: !_qualification).ConfigureAwait(false);
                     }
                     catch (Exception error)
                     {
@@ -508,6 +528,25 @@ internal sealed class ConsumerSetupForm : Form
             _installedRevision = snapshot.revision;
             _latest = snapshot.latest;
             ApplyState(snapshot.discoveryError);
+            if (_requestedRelease is not null && !_requestedReleaseConsumed)
+            {
+                _requestedReleaseConsumed = true;
+                if (_latest is not null
+                    && string.Equals(_latest.Tag, _requestedRelease, StringComparison.Ordinal))
+                {
+                    BeginInvoke(new Action(() => _primaryAction()));
+                }
+                else
+                {
+                    ShowResult(
+                        "Selected backend release is unavailable",
+                        $"Release {_requestedRelease} is no longer eligible for this WhatBar version. " +
+                        "Check again for the current compatible release.",
+                        "Check again",
+                        async () => await RefreshAsync(force: true),
+                        Warn);
+                }
+            }
         }
         finally
         {
@@ -948,11 +987,17 @@ internal sealed class ConsumerSetupForm : Form
         SetupOperationSignal.Clear(_cancelPath);
         var fullArguments = new List<string>(arguments)
         {
-            "--updater-source", helper,
-            "--setup-source", Application.ExecutablePath,
             "--state-file", _statePath,
             "--cancel-file", _cancelPath,
         };
+        if (_qualification)
+        {
+            fullArguments.Add("--qualification");
+            fullArguments.Add("--release-base-url");
+            fullArguments.Add(_releaseBaseUrl!);
+            fullArguments.Add("--api-base-url");
+            fullArguments.Add(_apiBaseUrl!);
+        }
         _actionCard.Visible = false;
         _resultCard.Visible = false;
         _progressCard.Visible = true;
