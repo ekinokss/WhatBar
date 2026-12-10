@@ -79,8 +79,8 @@ if ($Publisher -or $Version -or $IdentityName) {
     if ($IdentityName) {
         $replaced = [regex]::Replace(
             $updated,
-            '(?<=<Identity\b[^>]*\bName=")[^"]*(?=")',
-            $IdentityName,
+            '(<Identity\b[^>]*?\bName=")[^"]*(")',
+            ('${1}' + $IdentityName + '${2}'),
             [System.Text.RegularExpressions.RegexOptions]::None)
         if ($replaced -eq $updated) {
             throw 'The staged manifest has no Identity Name attribute to replace.'
@@ -90,8 +90,8 @@ if ($Publisher -or $Version -or $IdentityName) {
     if ($Publisher) {
         $replaced = [regex]::Replace(
             $updated,
-            '(?<=<Identity\b[^>]*\bPublisher=")[^"]*(?=")',
-            $Publisher,
+            '(<Identity\b[^>]*?\bPublisher=")[^"]*(")',
+            ('${1}' + $Publisher + '${2}'),
             [System.Text.RegularExpressions.RegexOptions]::None)
         if ($replaced -eq $updated) {
             throw 'The staged manifest has no Publisher attribute to replace.'
@@ -101,8 +101,8 @@ if ($Publisher -or $Version -or $IdentityName) {
     if ($Version) {
         $replaced = [regex]::Replace(
             $updated,
-            '(?<=<Identity\b[^>]*\bVersion=")[^"]*(?=")',
-            $Version,
+            '(<Identity\b[^>]*?\bVersion=")[^"]*(")',
+            ('${1}' + $Version + '${2}'),
             [System.Text.RegularExpressions.RegexOptions]::None)
         if ($replaced -eq $updated) {
             throw 'The staged manifest has no Version attribute to replace.'

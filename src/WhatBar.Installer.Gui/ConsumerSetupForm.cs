@@ -69,6 +69,7 @@ internal sealed class ConsumerSetupForm : Form
     private bool _autoMigrate;
     private bool _autoResume;
     private readonly bool _elevatedForOfficial;
+    private readonly string? _setupSourceHash;
     private Process? _helper;
     private readonly System.Windows.Forms.Timer _signalTimer;
     private readonly string _statePath = Path.Combine(
@@ -85,6 +86,14 @@ internal sealed class ConsumerSetupForm : Form
         _autoMigrate = autoMigrate;
         _autoResume = autoResume;
         _elevatedForOfficial = (autoMigrate || autoResume) && IsAdministrator();
+        try
+        {
+            _setupSourceHash = _environment.GetFileSha256(Application.ExecutablePath);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _setupSourceHash = null;
+        }
         Text = "WhatBar setup";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -939,6 +948,8 @@ internal sealed class ConsumerSetupForm : Form
         SetupOperationSignal.Clear(_cancelPath);
         var fullArguments = new List<string>(arguments)
         {
+            "--updater-source", helper,
+            "--setup-source", Application.ExecutablePath,
             "--state-file", _statePath,
             "--cancel-file", _cancelPath,
         };
@@ -1220,12 +1231,20 @@ internal sealed class ConsumerSetupForm : Form
         var backend = _state?.ZapFast.Running == true
             ? "ZapFast is running."
             : "ZapFast is registered; open it to start the backend.";
-        var setup = _environment.FileExists(
-            InstallerPaths.ConsumerSetupPath(_environment.LocalAppData));
+        var setupPath = InstallerPaths.ConsumerSetupPath(_environment.LocalAppData);
+        var setupInstalled = _environment.FileExists(setupPath);
+        var setupMatches = setupInstalled
+            && !string.IsNullOrWhiteSpace(_setupSourceHash)
+            && string.Equals(
+                _environment.GetFileSha256(setupPath),
+                _setupSourceHash,
+                StringComparison.OrdinalIgnoreCase);
         ShowResult(
             "WhatBar is ready",
             "The compatible backend was installed and the update helper is registered"
-            + (setup ? ", and the consumer setup app is registered" : string.Empty)
+            + (setupMatches
+                ? ", and this consumer setup app is registered"
+                : setupInstalled ? ", and a consumer setup app is registered" : string.Empty)
             + ". " + backend +
             " Open ZapFast to sign in, then add WhatBar from WidBar's Layout page if you have not already.",
             "Open ZapFast",
