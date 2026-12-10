@@ -32,6 +32,7 @@ public interface IInstallerEnvironment : IInstallerFileSystem
     string RoamingAppData { get; }
     string StartupFolder { get; }
     string CommonStartupFolder { get; }
+    IReadOnlyList<string> ProgramFilesRoots { get; }
 
     IReadOnlyList<PackageInfo> GetPackages();
     IReadOnlyList<ProcessInfo> GetZapFastProcesses();

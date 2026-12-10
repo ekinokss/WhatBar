@@ -11,6 +11,7 @@
     <AssemblyName>WhatBar.Backend.Setup</AssemblyName>
     <RootNamespace>WhatBar.Installer.Gui</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <SelfContained>false</SelfContained>
   </PropertyGroup>
 
   <ItemGroup>

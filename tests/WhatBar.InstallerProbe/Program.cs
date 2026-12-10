@@ -78,6 +78,7 @@ internal static class Program
         Run("clean install plans both components and one startup entry", CleanInstall);
         Run("missing WidBar blocks with the official Store page", MissingWidBar);
         Run("official ZapFast requires explicit replacement", OfficialRequiresExplicitReplacement);
+        Run("official ZapFast with an empty ARP location is recognised", OfficialWithEmptyInstallLocation);
         Run("unverified official identity blocks", UnverifiedOfficialBlocks);
         Run("running ZapFast refuses install and uninstall", RunningRefuses);
         Run("portable ZapFast refuses a second session", PortableRefuses);
@@ -224,9 +225,34 @@ internal static class Program
         Check(replace.Target == "{11111111-1111-1111-1111-111111111111}", "replacement uses the verified product code");
     }
 
-    private static void UnverifiedOfficialBlocks()
+    private static void OfficialWithEmptyInstallLocation()
     {
         var environment = Base();
+        TestFixtures.AddOfficialMsi(environment);
+        var entry = environment.UninstallEntries.Single();
+        environment.UninstallEntries[0] = entry with { InstallLocation = string.Empty };
+        environment.MsiProducts[entry.ProductCode!] =
+            new MsiProductInfo("ZapFast", "ZapFast", "0.21.1", string.Empty);
+        var original = Path.Combine(environment.LocalAppData, "Programs", "ZapFast", "zapfast.exe");
+        environment.Files.Remove(original);
+        environment.Text.Remove(original);
+        environment.Bytes.Remove(original);
+        environment.FileHashes.Remove(original);
+        environment.FileSizes.Remove(original);
+        environment.Versions.Remove(original);
+        var official = @"C:\Program Files (x86)\ZapFast\zapfast.exe";
+        environment.WriteAllText(official, "synthetic official backend");
+        environment.Versions[official] = "0.21.1";
+        var plan = new InstallerPlanner(environment).Plan(Request(replaceOfficial: true));
+        Check(plan.CanApply, "official MSI with an empty ARP location can be replaced");
+        var replace = plan.Actions.FirstOrDefault(action => action.Kind == PlanActionKind.ReplaceOfficialZapFast);
+        Check(replace?.Target == entry.ProductCode, "empty-location replacement uses the verified product code");
+        Check(!plan.Blockers.Any(blocker => blocker.Contains("unverified", StringComparison.OrdinalIgnoreCase)),
+            "an empty ARP location is not treated as unverified");
+    }
+
+    private static void UnverifiedOfficialBlocks()
+    {        var environment = Base();
         environment.UninstallEntries.Add(new UninstallEntry(
             "ZapFast",
             "0.21.1",
@@ -2007,6 +2033,7 @@ internal static class Program
             File.WriteAllBytes(Path.Combine(state, "archive.db"),
                 "SQLite format 3\0"u8.ToArray().Concat(Enumerable.Repeat((byte)0, 128)).ToArray());
             File.WriteAllText(Path.Combine(state, "session.db"), "synthetic session");
+            File.WriteAllBytes(Path.Combine(state, "archive.db-wal"), []);
             File.WriteAllText(Path.Combine(config, "accounts.json"), "{\"accounts\":[\"1\"]}");
             var result = RecoveryBackupService.Prepare(
                 environment, [config, stateRoot], "backend-v0.21.3-r2",

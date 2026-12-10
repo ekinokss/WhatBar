@@ -19,6 +19,11 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
         RoamingAppData = Path.Combine(Root, "Roaming");
         StartupFolder = Path.Combine(RoamingAppData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
         CommonStartupFolder = Path.Combine(Root, "CommonStartup");
+        ProgramFilesRoots =
+        [
+            Path.Combine(Root, "ProgramFiles"),
+            Path.Combine(Root, "ProgramFilesX86"),
+        ];
         Directory.CreateDirectory(LocalAppData);
         Directory.CreateDirectory(RoamingAppData);
         Directory.CreateDirectory(StartupFolder);
@@ -36,6 +41,7 @@ internal sealed class RealFileEnvironment : IInstallerEnvironment, IDisposable
     public string RoamingAppData { get; }
     public string StartupFolder { get; }
     public string CommonStartupFolder { get; }
+    public IReadOnlyList<string> ProgramFilesRoots { get; }
     public List<PackageInfo> Packages { get; } = [];
     public List<ProcessInfo> Processes { get; } = [];
     public List<UninstallEntry> UninstallEntries { get; } = [];

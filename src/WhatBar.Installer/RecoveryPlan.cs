@@ -420,12 +420,18 @@ public static class RecoveryPlanReader
         out string error)
     {
         error = string.Empty;
-        if (!environment.FileExists(path) || environment.GetFileSize(path) is null or 0)
+        if (!environment.FileExists(path))
         {
-            error = $"The declared recovery backup does not exist or is empty: {path}";
+            error = $"The declared recovery backup does not exist: {path}";
             return false;
         }
-        if (expectedSize is { } size && environment.GetFileSize(path) != size)
+        var actualSize = environment.GetFileSize(path);
+        if (actualSize is null)
+        {
+            error = $"The declared recovery backup is unreadable: {path}";
+            return false;
+        }
+        if (expectedSize is { } size && actualSize != size)
         {
             error = $"The recovery backup size does not match the plan: {path}";
             return false;

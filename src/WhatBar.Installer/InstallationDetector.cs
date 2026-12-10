@@ -95,7 +95,8 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
             var info = environment.GetMsiProductInfo(entry.ProductCode!);
             var folder = TryCanonical(entry.InstallLocation)
                 ?? TryCanonical(info?.InstallLocation)
-                ?? TryInstallFolderFromRunning(runningPaths);
+                ?? TryInstallFolderFromRunning(runningPaths)
+                ?? TryOfficialInstallFolder(info?.ProductName);
             if (info is null || folder is null || !LooksLikeZapFast(info.ProductName))
             {
                 unverified.Add(new ZapFastInstallation(
@@ -248,6 +249,36 @@ public sealed class InstallationDetector(IInstallerEnvironment environment)
     {
         var path = runningPaths.FirstOrDefault();
         return path is null ? null : Path.GetDirectoryName(path);
+    }
+
+    /// <summary>
+    /// Some official Windows Installer packages leave the ARP InstallLocation
+    /// empty or unformatted. When the product identity is trustworthy, fall
+    /// back to the conventional machine-wide install folders rather than
+    /// downgrading a real installation to "unverified".
+    /// </summary>
+    private string? TryOfficialInstallFolder(string? productName)
+    {
+        if (!LooksLikeZapFast(productName))
+        {
+            return null;
+        }
+        foreach (var root in environment.ProgramFilesRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Path.IsPathRooted(root))
+            {
+                continue;
+            }
+            foreach (var name in new[] { "ZapFast", "FastSapp", "FastWhatsApp" })
+            {
+                var folder = Path.Combine(root, name);
+                if (environment.FileExists(Path.Combine(folder, "zapfast.exe")))
+                {
+                    return TryCanonical(folder);
+                }
+            }
+        }
+        return null;
     }
 
     private static bool LooksLikeZapFast(string? text) =>

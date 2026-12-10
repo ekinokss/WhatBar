@@ -402,6 +402,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
                 finalInstalledVersion,
                 File.Exists(buildPath) ? finalInstalledRevision : null,
                 finalState.WhatBar.Version,
+                options.ReplaceOfficial,
                 out var message))
         {
             Console.Error.WriteLine(message);
