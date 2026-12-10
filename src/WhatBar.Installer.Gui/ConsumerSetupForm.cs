@@ -62,18 +62,29 @@ internal sealed class ConsumerSetupForm : Form
     private Form? _advancedForm;
     private bool _busy;
     private bool _mutationStarted;
+    private bool _cancelRequested;
+    private bool _closeAfterCancellation;
     private bool _refreshing;
     private bool _suppressAutoRefresh;
     private bool _autoMigrate;
     private bool _autoResume;
+    private readonly bool _elevatedForOfficial;
     private Process? _helper;
-    private CancellationTokenSource? _cancellation;
+    private readonly System.Windows.Forms.Timer _signalTimer;
+    private readonly string _statePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "WhatBar", "setup-state.json");
+    private readonly string _cancelPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "WhatBar", "setup-cancel.request");
+    private SetupOperationSnapshot? _signalSnapshot;
     private Action _primaryAction = () => { };
 
     public ConsumerSetupForm(bool autoMigrate = false, bool autoResume = false)
     {
         _autoMigrate = autoMigrate;
         _autoResume = autoResume;
+        _elevatedForOfficial = (autoMigrate || autoResume) && IsAdministrator();
         Text = "WhatBar setup";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -82,6 +93,8 @@ internal sealed class ConsumerSetupForm : Form
         BackColor = Color.FromArgb(246, 248, 251);
         Font = new Font("Segoe UI", 9F);
         TryEnableSystemColorMode();
+        _signalTimer = new System.Windows.Forms.Timer { Interval = 200 };
+        _signalTimer.Tick += (_, _) => ObserveSignal();
 
         var root = new TableLayoutPanel
         {
@@ -270,7 +283,6 @@ internal sealed class ConsumerSetupForm : Form
 
         Shown += async (_, _) =>
         {
-            SetupRegistration.EnsureRegistered();
             await RefreshAsync();
         };
         Activated += async (_, _) =>
@@ -281,6 +293,7 @@ internal sealed class ConsumerSetupForm : Form
             }
         };
         FormClosing += OnFormClosing;
+        FormClosed += (_, _) => _signalTimer.Dispose();
     }
 
     private static void TryEnableSystemColorMode()
@@ -747,10 +760,13 @@ internal sealed class ConsumerSetupForm : Form
         }
         try
         {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var sid = identity.User?.Value;
+            var arguments = argument + (string.IsNullOrWhiteSpace(sid) ? string.Empty : " --expected-sid " + sid);
             Process.Start(new ProcessStartInfo
             {
                 FileName = Application.ExecutablePath,
-                Arguments = argument,
+                Arguments = arguments,
                 UseShellExecute = true,
                 Verb = "runas",
                 WorkingDirectory = AppContext.BaseDirectory,
@@ -915,6 +931,17 @@ internal sealed class ConsumerSetupForm : Form
     {
         _busy = true;
         _mutationStarted = false;
+        _cancelRequested = false;
+        _closeAfterCancellation = false;
+        _signalSnapshot = null;
+        _lastSignalPhase = string.Empty;
+        SetupOperationSignal.Clear(_statePath);
+        SetupOperationSignal.Clear(_cancelPath);
+        var fullArguments = new List<string>(arguments)
+        {
+            "--state-file", _statePath,
+            "--cancel-file", _cancelPath,
+        };
         _actionCard.Visible = false;
         _resultCard.Visible = false;
         _progressCard.Visible = true;
@@ -924,10 +951,10 @@ internal sealed class ConsumerSetupForm : Form
         _cancel.Enabled = true;
         _log.Clear();
         _log.Visible = true;
-        _cancellation = new CancellationTokenSource();
-        var command = helper + " " + string.Join(" ", arguments.Select(Quote));
+        var command = helper + " " + string.Join(" ", fullArguments.Select(Quote));
         AppendLog("Command: " + command);
         SaveLogHeader(command);
+        _signalTimer.Start();
         try
         {
             var info = new ProcessStartInfo
@@ -939,7 +966,7 @@ internal sealed class ConsumerSetupForm : Form
                 CreateNoWindow = true,
                 WorkingDirectory = Path.GetDirectoryName(helper) ?? AppContext.BaseDirectory,
             };
-            foreach (var argument in arguments)
+            foreach (var argument in fullArguments)
             {
                 info.ArgumentList.Add(argument);
             }
@@ -949,25 +976,58 @@ internal sealed class ConsumerSetupForm : Form
             _helper.Start();
             _helper.BeginOutputReadLine();
             _helper.BeginErrorReadLine();
-            await Task.Run(() => _helper.WaitForExit(), _cancellation.Token)
-                .ConfigureAwait(true);
+            await Task.Run(() => _helper.WaitForExit()).ConfigureAwait(true);
             var code = _helper.ExitCode;
+            var snapshot = SetupOperationSignal.Read(_statePath) ?? _signalSnapshot;
+            ObserveSignal();
             AppendLog("Exit code: " + code);
             SaveLogLine("Exit code: " + code);
+            if (_closeAfterCancellation)
+            {
+                await FinishAfterCloseRequestAsync(code, snapshot);
+                return;
+            }
             if (code == 0)
             {
                 _progress.Value = 100;
                 _busy = false;
                 await RefreshLocalStateAsync(clearStaleRelease: true);
+                if (_elevatedForOfficial)
+                {
+                    await RelaunchUnelevatedAsync(
+                        "The administrator-only migration completed. Setup will reopen without administrator permission for normal per-user updates.");
+                    return;
+                }
                 ShowSuccess();
+            }
+            else if (code == 3)
+            {
+                _busy = false;
+                await RefreshLocalStateAsync(clearStaleRelease: false);
+                ShowResult(
+                    "Setup cancelled",
+                    (snapshot?.Message
+                        ?? "The installer cancelled before the backend installation mutation started.")
+                    + " Review the current state and run setup again when ready.",
+                    "Back",
+                    async () => await RefreshAsync(force: true),
+                    Muted);
             }
             else if (code == 4)
             {
                 _busy = false;
                 await RefreshLocalStateAsync(clearStaleRelease: true);
+                if (_elevatedForOfficial)
+                {
+                    await RelaunchUnelevatedAsync(
+                        "The administrator-only migration completed, but ZapFast did not stay running. Setup will reopen without administrator permission so you can start it normally.");
+                    return;
+                }
                 ShowResult(
                     "Backend installed, restart needs attention",
-                    "The backend files were installed, but ZapFast did not stay running. You can start it manually. Review the activity log before retrying.",
+                    _state?.ZapFast.Running == true
+                        ? "The backend files were installed and ZapFast is running. Open ZapFast to finish signing in."
+                        : "The backend files were installed, but ZapFast did not stay running. You can start it manually. Review the activity log before retrying.",
                     "Open ZapFast",
                     OpenZapFast,
                     Warn);
@@ -976,25 +1036,21 @@ internal sealed class ConsumerSetupForm : Form
             {
                 _busy = false;
                 await RefreshLocalStateAsync(clearStaleRelease: false);
+                var interrupted = _state?.Journal is { Interrupted: true };
                 ShowResult(
-                    "Setup did not complete",
-                    LastMeaningfulLine() ?? "The installer returned an error. Review the activity log, fix the cause, then retry. The journal and recovery backup are preserved.",
-                    "Try again",
-                    async () => await RefreshAsync(force: true),
+                    interrupted ? "Setup needs to finish the journaled operation" : "Setup did not complete",
+                    (snapshot?.Message
+                        ?? LastMeaningfulLine()
+                        ?? "The installer returned an error. Review the activity log, fix the cause, then retry.")
+                    + (interrupted
+                        ? " The journal and recovery backup are preserved; choose Resume setup to finish the authorized operation."
+                        : " No journaled operation is recorded. Review the activity log before retrying."),
+                    interrupted ? "Resume setup" : "Try again",
+                    interrupted
+                        ? () => StartResume(_state!)
+                        : async () => await RefreshAsync(force: true),
                     Bad);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            AppendLog("Cancelled before the mutation started.");
-            _busy = false;
-            await RefreshLocalStateAsync(clearStaleRelease: false);
-            ShowResult(
-                "Setup cancelled",
-                "No backend files were changed. You can run the setup again when ready.",
-                "Back",
-                async () => await RefreshAsync(force: true),
-                Muted);
         }
         catch (Exception error)
         {
@@ -1011,12 +1067,75 @@ internal sealed class ConsumerSetupForm : Form
         finally
         {
             _busy = false;
-            _cancellation?.Dispose();
-            _cancellation = null;
+            _signalTimer.Stop();
             _helper?.Dispose();
             _helper = null;
             _progressCard.Visible = false;
+            if (_closeAfterCancellation && !IsDisposed)
+            {
+                BeginInvoke(new Action(Close));
+            }
         }
+    }
+
+    private async Task FinishAfterCloseRequestAsync(int code, SetupOperationSnapshot? snapshot)
+    {
+        _busy = false;
+        await RefreshLocalStateAsync(clearStaleRelease: false);
+        var message = code switch
+        {
+            0 => "The operation completed before cancellation could be applied. The backend is installed.",
+            3 => snapshot?.Message
+                ?? "The installer cancelled before the backend installation mutation started.",
+            _ => "The operation stopped. Review the activity log; the journal and recovery backup are preserved.",
+        };
+        MessageBox.Show(
+            this,
+            message,
+            "WhatBar setup",
+            MessageBoxButtons.OK,
+            code is 0 or 3 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+    }
+
+    private string _lastSignalPhase = string.Empty;
+
+    private void ObserveSignal()
+    {
+        if (!_busy)
+        {
+            return;
+        }
+        var snapshot = SetupOperationSignal.Read(_statePath);
+        if (snapshot is null)
+        {
+            return;
+        }
+        _signalSnapshot = snapshot;
+        _mutationStarted = snapshot.IsMutating;
+        if (snapshot.IsMutating)
+        {
+            _cancel.Enabled = false;
+        }
+        if (string.Equals(snapshot.Phase, _lastSignalPhase, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _lastSignalPhase = snapshot.Phase;
+        _progressDetail.Text = snapshot.Phase switch
+        {
+            "checking" => "Checking the approved WhatBar release...",
+            "downloading" => "Downloading and verifying the exact public release...",
+            "verifying" => "Verifying the release digest, attestation and payload...",
+            "recovery" => "Creating and verifying the recovery backup...",
+            "ready" => "Ready to apply the journaled installation...",
+            "mutating" => "Installing the verified backend. Cancellation is no longer safe; the journal will finish or roll back.",
+            "recovering" => "Recovering the journaled operation. Cancellation is no longer safe.",
+            "cancelled" => "Cancellation completed before the backend mutation started.",
+            "failed" => "The operation stopped. Review the activity log.",
+            "completed" => "The installer completed its operation.",
+            "verified" => "Release verification completed without changing the installation.",
+            _ => _progressDetail.Text,
+        };
     }
 
     private void OnHelperLine(string? line)
@@ -1032,37 +1151,10 @@ internal sealed class ConsumerSetupForm : Form
         }
         AppendLog(line);
         SaveLogLine(line);
-        if (line.Contains("Recovery backup created", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("Installation plan completed", StringComparison.OrdinalIgnoreCase)
-            || line.StartsWith("Replace ", StringComparison.OrdinalIgnoreCase))
-        {
-            _mutationStarted = true;
-            _cancel.Enabled = false;
-            _progressDetail.Text = "Installing the verified backend. Cancellation is no longer safe; the journal will finish or roll back.";
-        }
         var progress = ParseProgress(line);
         if (progress is not null)
         {
             _progress.Value = Math.Clamp(progress.Value, 0, 100);
-        }
-        if (line.Contains("Downloading and verifying", StringComparison.OrdinalIgnoreCase))
-        {
-            _progressDetail.Text = "Downloading and verifying the exact public release...";
-        }
-        else if (line.Contains("Recovery backup created", StringComparison.OrdinalIgnoreCase))
-        {
-            _progress.Value = 75;
-            _progressDetail.Text = "Recovery backup verified. Installing the backend...";
-        }
-        else if (line.Contains("Installation plan completed", StringComparison.OrdinalIgnoreCase))
-        {
-            _progress.Value = 90;
-            _progressDetail.Text = "Backend files installed. Starting ZapFast...";
-        }
-        else if (line.Contains("Compatible backend restarted", StringComparison.OrdinalIgnoreCase))
-        {
-            _progress.Value = 100;
-            _progressDetail.Text = "ZapFast restarted.";
         }
     }
 
@@ -1089,14 +1181,52 @@ internal sealed class ConsumerSetupForm : Form
         return lines.LastOrDefault();
     }
 
+    private async Task RelaunchUnelevatedAsync(string message)
+    {
+        MessageBox.Show(
+            this,
+            message,
+            "WhatBar setup",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+        try
+        {
+            var installed = InstallerPaths.ConsumerSetupPath(_environment.LocalAppData);
+            var executable = _environment.FileExists(installed) ? installed : Application.ExecutablePath;
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = "\"" + executable + "\"",
+                UseShellExecute = true,
+                WorkingDirectory = AppContext.BaseDirectory,
+            });
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException)
+        {
+            MessageBox.Show(
+                this,
+                "Setup could not reopen without administrator permission: " + error.Message
+                + " You can close this window and start WhatBar setup from the Start menu or its install folder.",
+                "WhatBar setup",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+        Close();
+        await Task.CompletedTask;
+    }
+
     private void ShowSuccess()
     {
         var backend = _state?.ZapFast.Running == true
             ? "ZapFast is running."
             : "ZapFast is registered; open it to start the backend.";
+        var setup = _environment.FileExists(
+            InstallerPaths.ConsumerSetupPath(_environment.LocalAppData));
         ShowResult(
             "WhatBar is ready",
-            "The compatible backend was installed, the update helper is registered, and " + backend +
+            "The compatible backend was installed and the update helper is registered"
+            + (setup ? ", and the consumer setup app is registered" : string.Empty)
+            + ". " + backend +
             " Open ZapFast to sign in, then add WhatBar from WidBar's Layout page if you have not already.",
             "Open ZapFast",
             OpenZapFast,
@@ -1247,19 +1377,42 @@ internal sealed class ConsumerSetupForm : Form
 
     private void CancelSetup()
     {
-        if (_mutationStarted)
+        if (!_busy)
         {
             return;
         }
+        var snapshot = SetupOperationSignal.Read(_statePath) ?? _signalSnapshot;
+        if (snapshot?.IsMutating == true || _mutationStarted)
+        {
+            MessageBox.Show(
+                this,
+                "The journaled installation or recovery has started. It must finish so the journal, recovery backup and installed files stay consistent. Setup will not stop it.",
+                "WhatBar setup",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+        if (_cancelRequested)
+        {
+            return;
+        }
+        _cancelRequested = true;
         _cancel.Enabled = false;
-        _progressDetail.Text = "Cancelling before the backend was changed...";
-        _cancellation?.Cancel();
+        _progressDetail.Text = "Cancellation requested. Waiting for the installer to stop safely...";
         try
         {
-            _helper?.Kill(entireProcessTree: true);
+            SetupOperationSignal.RequestCancellation(_cancelPath);
         }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            _cancelRequested = false;
+            _cancel.Enabled = true;
+            MessageBox.Show(
+                this,
+                "The cancellation request could not be delivered: " + error.Message,
+                "WhatBar setup",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
         }
     }
 
@@ -1408,24 +1561,54 @@ internal sealed class ConsumerSetupForm : Form
 
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (_busy && _mutationStarted)
+        if (_busy)
         {
-            var result = MessageBox.Show(
-                this,
-                "The backend operation is still finishing. Closing the setup window will not stop it. Close anyway?",
-                "WhatBar setup",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2);
-            if (result != DialogResult.Yes)
+            var snapshot = SetupOperationSignal.Read(_statePath) ?? _signalSnapshot;
+            if (snapshot?.IsMutating == true || _mutationStarted)
             {
+                MessageBox.Show(
+                    this,
+                    "The journaled installation or recovery has started and must finish. Setup will not stop it; keep this window open until the operation completes.",
+                    "WhatBar setup",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
                 e.Cancel = true;
                 return;
             }
-        }
-        else if (_busy)
-        {
-            _cancellation?.Cancel();
+            if (!_cancelRequested)
+            {
+                var result = MessageBox.Show(
+                    this,
+                    "Cancel setup and close when the installer stops safely? The installer will finish its current safe step and report the actual resulting state.",
+                    "WhatBar setup",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2);
+                if (result != DialogResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                _cancelRequested = true;
+                _closeAfterCancellation = true;
+                _cancel.Enabled = false;
+                _progressDetail.Text = "Cancellation requested. Setup will close when the installer stops safely...";
+                try
+                {
+                    SetupOperationSignal.RequestCancellation(_cancelPath);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    MessageBox.Show(
+                        this,
+                        "The cancellation request could not be delivered: " + error.Message,
+                        "WhatBar setup",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+            }
+            e.Cancel = true;
+            return;
         }
         _advancedForm?.Close();
     }

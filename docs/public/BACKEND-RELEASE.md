@@ -132,6 +132,13 @@ build from source or wait for a future distribution decision.
 10. Start ZapFast with the WhatBar bridge when ready. The installer never starts
     it.
 
+Future bundles carry `WhatBar-Backend-Setup.exe` next to
+`WhatBar-Installer.exe`. The journaled backend operation installs, replaces or
+removes the setup app inside `%LOCALAPPDATA%\Programs\WhatBar`; the setup app
+never copies itself into the user profile at launch. A failed operation
+preserves the previous setup executable, and an uninstall removes it with the
+backend helper.
+
 The setup utility writes the backend under
 `%LOCALAPPDATA%\Programs\WhatBar\ZapFast` and can create the WhatBar-owned
 startup entry. It never deletes or moves the WhatsApp account, session, archive
@@ -143,6 +150,9 @@ or settings directories.
 - The backend updates manually through a new GitHub Release and the setup
   utility.
 - The setup utility refuses downgrades and preserves the profile.
+- Automated bundles derive `supported_widget_versions` from
+  `config/store-compatibility.json`, which keeps both the published 1.0.1.0 and
+  the proposed 1.1.0.0 Store widget compatible.
 - The widget shows a missing/outdated backend state with a link to the setup
   documentation.
 - Do not download and execute an update automatically from the widget.

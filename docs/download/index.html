@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatBar backend download</title>
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 760px; margin: 0 auto; padding: 48px 24px 80px;
+       font: 17px/1.65 "Segoe UI", system-ui, sans-serif; }
+h1 { font-size: 2.2rem; line-height: 1.15; margin-bottom: .35rem; }
+h2 { font-size: 1.3rem; margin-top: 2rem; }
+p, li { color: #333; }
+a { color: #0b4f9c; }
+.button { display: inline-block; margin: 1.2rem 0; padding: .85rem 1.25rem;
+          border-radius: 8px; background: #0f6cbd; color: #fff;
+          font-weight: 600; text-decoration: none; }
+.note { padding: 1rem 1.2rem; border: 1px solid #d97706; border-radius: 8px;
+        background: #fff7e8; color: #5a3a0a; }
+code { background: #f0f3f2; padding: .1em .3em; border-radius: 4px; }
+@media (prefers-color-scheme: dark) {
+  body { background: #0b1512; color: #eef5f1; }
+  p, li { color: #cfe0d8; }
+  h1, h2 { color: #fff; }
+  a { color: #6cc7e6; }
+  .note { background: #2a2113; color: #f3d8a8; border-color: #f0b35a; }
+  code { background: #14231d; }
+}
+</style>
+</head>
+<body>
+<h1>WhatBar backend download</h1>
+<p>WhatBar from the Microsoft Store is the taskbar widget and onboarding hub.
+Live WhatsApp data also needs the separate, unsigned WhatBar-compatible ZapFast
+backend. The Store app does not download or run that backend. It opens the
+official release page or an already-installed WhatBar setup app only when you
+choose an install, migration, update or resume action.</p>
+
+<div class="note">
+<strong>Candidate page — not published until owner approval.</strong>
+The current approved backend release is used below. The next automated bundle
+will include <code>WhatBar-Backend-Setup.exe</code>; do not attach it to the
+existing r8 release or replace any r8 asset.
+</div>
+
+<h2>Download the compatible backend</h2>
+<p>The official GitHub release page lists the exact compatible ZIP, its
+SHA-256 and its build attestation. Download only from
+<code>github.com/ekinokss/WhatBar/releases</code>.</p>
+<p><a class="button" href="https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3-r8">Open the compatible backend release</a></p>
+<p>For a future bundle, the release page will also contain
+<code>WhatBar-Backend-Setup.exe</code>. Run the setup app from the extracted
+release folder. It checks Microsoft .NET 10 Desktop Runtime x64 and the Visual
+C++ 2015-2022 x64 redistributable, verifies the published digest and GitHub
+build attestation, prepares a recovery backup, and installs inside a journaled
+operation.</p>
+
+<h2>One-time setup handoff</h2>
+<ul>
+<li>The Store app explains the handoff and never silently runs an unknown
+downloaded file.</li>
+<li>The backend and setup app are unsigned. Windows may show an unknown
+publisher warning; Smart App Control may block them.</li>
+<li>WhatBar does not disable SmartScreen, Smart App Control, certificate
+validation or execution policy.</li>
+<li>A GitHub attestation proves build provenance for the exact artifact. It is
+not an Authenticode or verified Windows publisher signature.</li>
+<li>Migrating a real per-machine ZapFast MSI requires a Windows administrator
+prompt. Account, session, archive and settings directories are preserved.</li>
+</ul>
+
+<h2>After installation</h2>
+<p>Start ZapFast, sign in to WhatsApp, then open WhatBar from Start and add it
+to WidBar's Layout page. The built-in demo works without an account or the
+backend.</p>
+<p>Privacy: <a href="../privacy/proposed.html">proposed privacy policy</a>.
+Terms: <a href="../terms/proposed.html">proposed application terms</a>.</p>
+</body>
+</html>

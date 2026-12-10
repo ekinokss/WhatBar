@@ -19,6 +19,13 @@ class PackageTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.repo = self.root / "repo"
         (self.repo / "licenses").mkdir(parents=True)
+        (self.repo / "config").mkdir(parents=True)
+        (self.repo / "config" / "store-compatibility.json").write_text(json.dumps({
+            "schema": 1,
+            "current_store_version": "1.1.0.0",
+            "published_store_version": "1.0.1.0",
+            "supported_widget_versions": ["1.0.1.0", "1.1.0.0"],
+        }), encoding="utf-8")
         (self.repo / "LICENSE").write_text("MIT\n", encoding="utf-8")
         (self.repo / "licenses" / "MIT.txt").write_text("MIT\n", encoding="utf-8")
         (self.repo / "licenses" / "MPL-2.0.txt").write_text("MPL\n", encoding="utf-8")
@@ -57,8 +64,6 @@ class PackageTests(unittest.TestCase):
             "--patch-set-sha256", "C" * 64,
             "--compatibility-revision", "1",
             "--channel", "stable",
-            "--supported-widget", "1.0.0.0",
-            "--supported-widget", "1.0.1.0",
             "--release-url", "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.22.0",
             "--source-kit", str(source or self.source),
             "--cargo-metadata", str(self.metadata),
@@ -97,6 +102,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(channel["asset"]["sha256"],
                          hashlib.sha256(self.output.read_bytes()).hexdigest().upper())
         self.assertEqual(channel["tag"], "backend-v0.22.0")
+        self.assertEqual(channel["supported_widget_versions"], ["1.0.1.0", "1.1.0.0"])
+        self.assertEqual(channel["minimum_widget_version"], "1.0.1.0")
 
     def test_dotnet_dependency_notices_and_sbom_are_complete(self) -> None:
         packages = self.root / "dotnet-packages.json"

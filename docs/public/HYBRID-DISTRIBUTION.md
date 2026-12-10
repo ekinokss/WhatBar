@@ -123,8 +123,15 @@ installer engine. It exposes a backend-only operation:
 - requires the existing verified recovery plan when a WhatsApp profile exists;
 - stages and replaces the backend with the existing journal and rollback;
 - creates or removes only the WhatBar-owned startup entry;
+- installs, replaces or removes the consumer setup app inside the same
+  journaled backend operation; the setup app never self-copies at launch;
 - can uninstall the backend without touching the Store widget;
 - preserves account, session, archive and settings directories.
+
+Future automated bundles derive the supported Store widget versions from
+`config/store-compatibility.json`. The 1.0.1.0 package remains supported while
+the proposed 1.1.0.0 package uses the same backend release line; the installer
+does not weaken digest, attestation, asset-URL or revision validation.
 
 The CLI remains available:
 

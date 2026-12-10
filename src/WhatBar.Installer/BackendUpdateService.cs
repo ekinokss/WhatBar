@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using WhatBar.Core.Backend;
 using Sigstore.Verification;
 
 namespace WhatBar.Installer;
@@ -319,85 +320,22 @@ public static class BackendUpdateService
 
     private static ParsedRecord ReadRecord(JsonElement record, string tag)
     {
-        if (record.GetProperty("schema").GetInt32() != 1
-            || record.GetProperty("product").GetString() != "WhatBar.Backend"
-            || !string.Equals(record.GetProperty("tag").GetString(), tag, StringComparison.Ordinal))
+        if (!BackendReleaseContract.TryParseRecord(record, tag, out var parsed, out var error)
+            || parsed is null)
         {
-            throw new InvalidOperationException("The release channel record is not for this WhatBar release.");
-        }
-        var upstream = record.GetProperty("upstream_version").GetString() ?? string.Empty;
-        var tagVersion = tag.StartsWith("backend-v", StringComparison.Ordinal)
-            ? tag[9..]
-            : string.Empty;
-        var revisionFromTag = 1;
-        var dash = tagVersion.IndexOf("-r", StringComparison.Ordinal);
-        if (dash >= 0)
-        {
-            if (!int.TryParse(tagVersion[(dash + 2)..], out revisionFromTag))
-            {
-                throw new InvalidOperationException("The release tag revision is invalid.");
-            }
-            tagVersion = tagVersion[..dash];
-        }
-        if (!string.Equals(tagVersion, upstream, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("The release tag and upstream version disagree.");
-        }
-        var revision = record.GetProperty("compatibility_revision").GetInt32();
-        if (revision != revisionFromTag)
-        {
-            throw new InvalidOperationException("The release tag and compatibility revision disagree.");
-        }
-        var asset = record.GetProperty("asset");
-        var name = asset.GetProperty("name").GetString() ?? string.Empty;
-        var size = asset.GetProperty("size").GetInt64();
-        var sha = (asset.GetProperty("sha256").GetString() ?? string.Empty).ToUpperInvariant();
-        var releaseUrl = record.GetProperty("release_url").GetString() ?? string.Empty;
-        var expectedUrl = $"https://github.com/{Repository}/releases/tag/{tag}";
-        if (!IsAssetBasename(name)
-            || !name.StartsWith("WhatBar-Backend-", StringComparison.Ordinal)
-            || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
-            || size <= 0
-            || size > MaxAssetBytes
-            || sha.Length != 64
-            || !sha.All(Uri.IsHexDigit)
-            || releaseUrl != expectedUrl)
-        {
-            throw new InvalidOperationException("The release asset identity or official release URL is invalid.");
-        }
-        var supported = record.GetProperty("supported_widget_versions").EnumerateArray()
-            .Select(item => item.GetString() ?? string.Empty)
-            .ToList();
-        if (supported.Count == 0
-            || supported.Distinct(StringComparer.OrdinalIgnoreCase).Count() != supported.Count
-            || supported.Any(value => value.Split('.').Length != 4 || !Version.TryParse(value, out _)))
-        {
-            throw new InvalidOperationException("The release supported-widget list is empty or invalid.");
-        }
-        var attestation = record.TryGetProperty("attestation", out var attestationElement)
-            && attestationElement.TryGetProperty("status", out var statusElement)
-            ? statusElement.GetString() ?? "none"
-            : "none";
-        if (attestation is not ("none" or "github"))
-        {
-            throw new InvalidOperationException("The release attestation status is unknown.");
-        }
-        if (attestation == "github")
-        {
-            var subject = attestationElement.TryGetProperty("subject_sha256", out var subjectElement)
-                ? subjectElement.GetString()
-                : null;
-            if (!string.Equals(subject, sha, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    "The release attestation subject does not match the asset digest.");
-            }
+            throw new InvalidOperationException("The release channel record is invalid: " + error);
         }
         return new ParsedRecord(
-            upstream, revision,
-            record.GetProperty("channel").GetString() ?? string.Empty,
-            record.GetProperty("status").GetString() ?? string.Empty,
-            name, size, sha, releaseUrl, supported, attestation);
+            parsed.UpstreamVersionText,
+            parsed.CompatibilityRevision,
+            parsed.Channel,
+            parsed.Status,
+            parsed.AssetName,
+            parsed.AssetSize,
+            parsed.AssetSha256,
+            parsed.ReleaseUrl,
+            parsed.SupportedWidgetVersions,
+            parsed.AttestationStatus);
     }
 
     public static async Task<string> DownloadAsync(
@@ -630,11 +568,13 @@ public static class BackendUpdateService
         string version,
         string? recoveryPlan,
         string? updaterSource,
+        string? setupSource,
         Version? expectedInstalledVersion,
         int? expectedInstalledRevision,
         Version? expectedWidgetVersion,
         bool replaceOfficial,
-        out string message)
+        out string message,
+        SetupOperationSignal? signal = null)
     {
         var request = new InstallRequest
         {
@@ -644,6 +584,7 @@ public static class BackendUpdateService
             RecoveryPlanPath = recoveryPlan,
             UpdaterSourcePath = updaterSource,
             RequireUpdater = true,
+            SetupSourcePath = setupSource,
             ReplaceOfficial = replaceOfficial,
             ExpectedInstalledZapFastVersion = expectedInstalledVersion,
             ExpectedInstalledCompatibilityRevision = expectedInstalledRevision,
@@ -663,7 +604,7 @@ public static class BackendUpdateService
             message = "Update is blocked: " + string.Join("; ", plan.Blockers);
             return false;
         }
-        var ok = new InstallerExecutor(environment).Execute(plan, request);
+        var ok = new InstallerExecutor(environment).Execute(plan, request, signal);
         message = ok
             ? "Compatible backend update completed."
             : "The update did not complete. Run `WhatBar-Installer.exe recover --resume` to recover the journaled operation.";

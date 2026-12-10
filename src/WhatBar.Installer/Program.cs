@@ -69,6 +69,10 @@ if (options.Command is "plan")
     request = request with { Apply = false };
 }
 
+using var signal = options.StateFile is null && options.CancelFile is null
+    ? null
+    : new SetupOperationSignal(options.StateFile, options.CancelFile, options.Command);
+signal?.Write("checking", null);
 try
 {
     var planner = new InstallerPlanner(environment);
@@ -93,16 +97,40 @@ try
     if (!request.Apply)
     {
         Console.WriteLine("Dry run: no changes made. Pass --apply to execute this plan.");
+        signal?.Write(plan.CanApply ? "planned" : "blocked", null);
         return plan.CanApply ? 0 : 1;
     }
 
     var executor = new InstallerExecutor(environment);
-    return executor.Execute(plan, request) ? 0 : 1;
+    var ok = executor.Execute(plan, request, signal);
+    signal?.Write(
+        ok ? "completed" : "failed",
+        ok ? null : "The operation did not complete. Review the journal and activity log.");
+    return ok ? 0 : 1;
+}
+catch (SetupCancelledException error)
+{
+    signal?.Write("cancelled", error.Message);
+    Console.WriteLine("Cancelled: " + error.Message);
+    return 3;
+}
+catch (OperationCanceledException)
+{
+    signal?.Write("cancelled", "Cancelled before the backend was changed.");
+    Console.WriteLine("Cancelled before the backend was changed.");
+    return 3;
 }
 catch (InstallerStateAccessException error)
 {
+    signal?.Write("failed", error.Message);
     Console.Error.WriteLine(error.Message);
     return 2;
+}
+catch (Exception error)
+{
+    signal?.Write("failed", error.Message);
+    Console.Error.WriteLine(error.Message);
+    return 1;
 }
 
 static int RepairState(WindowsInstallerEnvironment environment)
@@ -254,6 +282,10 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         Console.Error.WriteLine("The update command needs --tag backend-vX.Y.Z.");
         return 2;
     }
+    using var signal = options.StateFile is null && options.CancelFile is null
+        ? null
+        : new SetupOperationSignal(options.StateFile, options.CancelFile, "update");
+    signal?.Write("checking", null);
     var qualification = false;
 #if WHATBAR_QUALIFICATION
     qualification = options.Qualification
@@ -291,7 +323,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         Console.WriteLine($"Checking approved WhatBar release {options.UpdateTag}...");
         var release = await BackendUpdateService.GetReleaseAsync(
             options.UpdateTag, state.WhatBar.Version, installedVersion, installedRevision,
-            repositoryBase, apiBase, qualification, CancellationToken.None);
+            repositoryBase, apiBase, qualification, signal?.Token ?? CancellationToken.None);
         Console.WriteLine($"Available: ZapFast {release.UpstreamVersion}, compatibility revision {release.CompatibilityRevision}, {release.Channel}.");
         Console.WriteLine(release.ReleaseUrl);
         if (state.ProfileDirectories.Count > 0)
@@ -313,6 +345,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             }
         }
         Console.WriteLine("Downloading and verifying the exact release asset...");
+        signal?.Write("downloading", null);
         var reported = -5;
         var progress = new Progress<double>(value =>
         {
@@ -324,7 +357,9 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             }
         });
         var zip = await BackendUpdateService.DownloadAsync(
-            release, context, temporary, progress, CancellationToken.None);
+            release, context, temporary, progress, signal?.Token ?? CancellationToken.None);
+        signal?.ThrowIfCancellationRequested();
+        signal?.Write("verifying", null);
         var extracted = Path.Combine(temporary, "extracted");
         BackendUpdateService.ExtractSafely(zip, extracted);
         var payloads = Directory.GetDirectories(extracted, "ZapFast-*-whatbar-compat", SearchOption.TopDirectoryOnly);
@@ -338,6 +373,8 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         {
             throw new InvalidOperationException("The release ZIP does not contain the next update helper.");
         }
+        var setupCandidate = Path.Combine(extracted, "WhatBar-Backend-Setup.exe");
+        var setupSource = File.Exists(setupCandidate) ? setupCandidate : null;
         if (options.VerifyOnly)
         {
             var payloadIdentity = PayloadIdentityValidator.Validate(
@@ -351,6 +388,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             Console.WriteLine($"  helper: {environment.GetFileSha256(updaterSource)}");
             Console.WriteLine("  embedded Sigstore attestation verification passed.");
             Console.WriteLine("Verify-only: no files were changed.");
+            signal?.Write("verified", "Release metadata, digest, attestation and payload verified.");
             return 0;
         }
         if (state.ZapFast.Running)
@@ -363,6 +401,8 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             }
             state = new InstallationDetector(environment).Detect();
         }
+        signal?.ThrowIfCancellationRequested();
+        signal?.Write("recovery", null);
         if (state.ProfileDirectories.Count > 0)
         {
             recovery = BackendUpdateService.PrepareRecovery(
@@ -373,6 +413,8 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
                 options.Yes ? "--yes" : "interactive confirmation");
             Console.WriteLine($"Recovery backup created at {recovery.BackupDirectory}.");
         }
+        signal?.ThrowIfCancellationRequested();
+        signal?.Write("ready", null);
 
         // Refresh the installed backend revision and widget identity at the
         // last possible moment, then re-read the active release. The executor
@@ -386,7 +428,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
         }
         var revalidated = await BackendUpdateService.GetReleaseAsync(
             options.UpdateTag, finalState.WhatBar.Version, finalInstalledVersion, finalInstalledRevision,
-            repositoryBase, apiBase, qualification, CancellationToken.None);
+            repositoryBase, apiBase, qualification, signal?.Token ?? CancellationToken.None);
         if (revalidated.Status != "active"
             || revalidated.Tag != release.Tag
             || revalidated.AssetSha256 != release.AssetSha256
@@ -398,23 +440,46 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
 
         if (!BackendUpdateService.Apply(
                 environment, payload, release.UpstreamVersion,
-                recovery?.PlanPath, updaterSource,
+                recovery?.PlanPath, updaterSource, setupSource,
                 finalInstalledVersion,
                 File.Exists(buildPath) ? finalInstalledRevision : null,
                 finalState.WhatBar.Version,
                 options.ReplaceOfficial,
-                out var message))
+                out var message,
+                signal))
         {
+            signal?.Write("failed", message);
             Console.Error.WriteLine(message);
             return 1;
         }
         Console.WriteLine(message);
         var restarted = BackendUpdateService.Restart(environment, out var restart);
         Console.WriteLine(restart);
+        signal?.Write("completed", restart);
         return restarted ? 0 : 4;
+    }
+    catch (SetupCancelledException error)
+    {
+        var detail = recovery is null
+            ? error.Message
+            : error.Message + " A recovery backup was created at " + recovery.BackupDirectory + ".";
+        signal?.Write("cancelled", detail);
+        Console.WriteLine("Cancelled: " + detail);
+        return 3;
+    }
+    catch (OperationCanceledException)
+    {
+        var detail = recovery is null
+            ? "Cancelled before the backend installation mutation started."
+            : "Cancelled before the backend installation mutation started. A recovery backup was created at "
+                + recovery.BackupDirectory + ".";
+        signal?.Write("cancelled", detail);
+        Console.WriteLine("Cancelled: " + detail);
+        return 3;
     }
     catch (Exception error)
     {
+        signal?.Write("failed", error.Message);
         Console.Error.WriteLine("Update failed: " + error.Message);
         Console.Error.WriteLine("If a journaled operation was interrupted, run: WhatBar-Installer.exe recover --resume");
         return 1;
@@ -487,6 +552,8 @@ internal sealed record CommandOptions
     public bool Qualification { get; private init; }
     public bool Yes { get; private init; }
     public bool VerifyOnly { get; private init; }
+    public string? StateFile { get; private init; }
+    public string? CancelFile { get; private init; }
 
     public static CommandOptions Parse(string[] args)
     {
@@ -571,6 +638,12 @@ internal sealed record CommandOptions
                     break;
                 case "--verify-only":
                     options = options with { VerifyOnly = true };
+                    break;
+                case "--state-file":
+                    options = options with { StateFile = Next(args, ref index, argument) };
+                    break;
+                case "--cancel-file":
+                    options = options with { CancelFile = Next(args, ref index, argument) };
                     break;
                 default:
                     if (argument.StartsWith('-')) throw new ArgumentException($"Unknown option: {argument}");

@@ -14,8 +14,8 @@
   "release_url": "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3",
   "notes_url": "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3",
   "published_at": "2026-12-07T05:33:19Z",
-  "supported_widget_versions": ["1.0.0.0", "1.0.1.0"],
-  "minimum_widget_version": "1.0.0.0",
+  "supported_widget_versions": ["1.0.1.0", "1.1.0.0"],
+  "minimum_widget_version": "1.0.1.0",
   "source": {
     "upstream_repository": "https://github.com/crmne/zapfast.git",
     "upstream_tag": "v0.21.3",

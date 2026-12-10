@@ -10,7 +10,7 @@ Submission context:
 - Store ID: `9NFQV9LL7GX1`
 - Identity: `ekinoks.WhatBar`
 - Publisher: `ekinoks` (`CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21`)
-- Package version: `1.0.1.0`, x64
+- Package version: `1.1.0.0` (proposed; adopted package remains `1.0.1.0`), x64
 - WidBar plugin ID: `com.ekin.whatbar`
 
 ## Suggested notes
@@ -43,6 +43,20 @@ Submission context:
 > 4. Add **WhatBar** from WidBar's **Layout** page.
 > 5. Live data requires a WhatsApp account linked in ZapFast. Use only a
 >    dedicated test account, never a personal or production account.
+>
+> **Onboarding and external setup handoff**
+>
+> The Store app's onboarding window inventories WidBar, WhatBar, the compatible
+> backend and Microsoft prerequisites. It performs a read-only GitHub release
+> metadata check and never downloads or executes the unsigned backend itself.
+> Install, migration, update and resume actions open the official release page
+> or an already-installed WhatBar setup app only after an explicit user action.
+> The separate setup app performs the authenticated download, digest and
+> build-attestation verification, recovery backup and journaled installation.
+> Migrating a real per-machine ZapFast MSI requires a Windows administrator
+> prompt; the elevated setup replaces only the program files and preserves the
+> account, session, archive and settings directories. It does not disable
+> SmartScreen or Smart App Control.
 >
 > **Capabilities and data**
 >

@@ -255,8 +255,6 @@ jobs:
             --patch-set-sha256 ((Get-Content (Join-Path $report 'candidate-patch-set.json') -Raw | ConvertFrom-Json).series_sha256) `
             --compatibility-revision $metadata.compatibility_revision `
             --channel prerelease `
-            --supported-widget 1.0.0.0 `
-            --supported-widget 1.0.1.0 `
             --release-url $releaseUrl `
             --source-kit (Join-Path $env:RUNNER_TEMP 'zapfast-source-kit') `
             --source-manifest (Join-Path $report 'candidate-expected-source-manifest.json') `

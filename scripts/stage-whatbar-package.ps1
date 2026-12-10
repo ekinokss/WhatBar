@@ -20,6 +20,8 @@ This does not sign, install, launch or upload a package.
 param(
     [Parameter(Mandatory = $true)][string]$OutputRoot,
     [string]$Publisher,
+    [string]$Version,
+    [string]$IdentityName,
     [string]$Configuration = 'Release',
     [string]$Platform = 'x64'
 )
@@ -43,6 +45,12 @@ if ($Publisher) {
         throw 'Publisher contains characters that are not valid in the manifest.'
     }
 }
+if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+    throw 'Version must be a four-part numeric MSIX version.'
+}
+if ($IdentityName -and $IdentityName -notmatch '^[A-Za-z0-9._-]+$') {
+    throw 'IdentityName contains characters that are not valid in the manifest.'
+}
 
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Push-Location $repo
@@ -65,15 +73,41 @@ $manifest = Join-Path $stage 'src\WhatBar.Package\Package.appxmanifest'
 if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
     throw "Staged manifest is missing: $manifest"
 }
-if ($Publisher) {
+if ($Publisher -or $Version -or $IdentityName) {
     $text = Get-Content -LiteralPath $manifest -Raw
-    $updated = [regex]::Replace(
-        $text,
-        '(?<=<Identity\b[^>]*\bPublisher=")[^"]*(?=")',
-        $Publisher,
-        [System.Text.RegularExpressions.RegexOptions]::None)
-    if ($updated -eq $text) {
-        throw 'The staged manifest has no Publisher attribute to replace.'
+    $updated = $text
+    if ($IdentityName) {
+        $replaced = [regex]::Replace(
+            $updated,
+            '(?<=<Identity\b[^>]*\bName=")[^"]*(?=")',
+            $IdentityName,
+            [System.Text.RegularExpressions.RegexOptions]::None)
+        if ($replaced -eq $updated) {
+            throw 'The staged manifest has no Identity Name attribute to replace.'
+        }
+        $updated = $replaced
+    }
+    if ($Publisher) {
+        $replaced = [regex]::Replace(
+            $updated,
+            '(?<=<Identity\b[^>]*\bPublisher=")[^"]*(?=")',
+            $Publisher,
+            [System.Text.RegularExpressions.RegexOptions]::None)
+        if ($replaced -eq $updated) {
+            throw 'The staged manifest has no Publisher attribute to replace.'
+        }
+        $updated = $replaced
+    }
+    if ($Version) {
+        $replaced = [regex]::Replace(
+            $updated,
+            '(?<=<Identity\b[^>]*\bVersion=")[^"]*(?=")',
+            $Version,
+            [System.Text.RegularExpressions.RegexOptions]::None)
+        if ($replaced -eq $updated) {
+            throw 'The staged manifest has no Version attribute to replace.'
+        }
+        $updated = $replaced
     }
     Set-Content -LiteralPath $manifest -Value $updated -Encoding utf8 -NoNewline
 }
@@ -84,6 +118,8 @@ $hash = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash
     source = $repo
     staging = $stage
     publisher = if ($Publisher) { $Publisher } else { 'committed development identity' }
+    identity_name = if ($IdentityName) { $IdentityName } else { 'committed manifest identity' }
+    version = if ($Version) { $Version } else { 'committed manifest version' }
     manifest_sha256 = $hash
     configuration = $Configuration
     platform = $Platform

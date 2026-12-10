@@ -111,6 +111,9 @@ public enum PlanActionKind
     InstallUpdater,
     UpdateUpdater,
     RemoveUpdater,
+    InstallSetup,
+    UpdateSetup,
+    RemoveSetup,
     RemoveOfficialStartup,
     WriteStartup,
     RemoveStartup,
@@ -149,6 +152,8 @@ public sealed record InstallRequest
     public string? RecoveryPlanPath { get; init; }
     public string? UpdaterSourcePath { get; init; }
     public bool RequireUpdater { get; init; }
+    public string? SetupSourcePath { get; init; }
+    public bool RequireSetup { get; init; }
     public Version? ExpectedInstalledZapFastVersion { get; init; }
     public int? ExpectedInstalledCompatibilityRevision { get; init; }
     public Version? ExpectedWidgetVersion { get; init; }

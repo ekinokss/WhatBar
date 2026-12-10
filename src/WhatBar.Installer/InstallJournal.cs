@@ -60,6 +60,8 @@ public static class InstallJournal
         public string? RecoveryPlanKeySha256 { get; set; }
         public string? UpdaterSha256 { get; set; }
         public string? UpdaterVersion { get; set; }
+        public string? SetupSha256 { get; set; }
+        public string? SetupVersion { get; set; }
     }
 
     public sealed class Record
