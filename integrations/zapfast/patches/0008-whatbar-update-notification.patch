@@ -105,7 +105,7 @@ index 9f4b177..214d3b4 100644
          ),
      };
      egui::Panel::top("banner")
-@@ -637,10 +667,24 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
+@@ -637,10 +667,25 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
                  // sync must not redraw every message just to spin this icon.
                  theme::icon(ui, icon, 15.0, color);
                  theme::text(ui, text, theme::medium(13.0), palette.text);
@@ -123,10 +123,11 @@ index 9f4b177..214d3b4 100644
 +                                false,
 +                            )
 +                            .clicked()
-+                                && !crate::whatbar_update::spawn_installer(release)
++                                && !crate::whatbar_update::spawn_setup(release)
 +                            {
-+                                ui.ctx()
-+                                    .open_url(egui::OpenUrl::new_tab(release.url.clone()));
++                                ui.ctx().open_url(egui::OpenUrl::new_tab(
++                                    crate::whatbar_update::download_page_url(),
++                                ));
 +                            }
 +                        } else if download.is_some() {
                              if theme::soft_button(
@@ -136,19 +137,19 @@ diff --git a/src/ui/settings.rs b/src/ui/settings.rs
 index cfbb1e8..eecea56 100644
 --- a/src/ui/settings.rs
 +++ b/src/ui/settings.rs
-@@ -710,13 +710,32 @@ fn sections(app: &App) -> Vec<Section> {
+@@ -710,13 +710,33 @@ fn sections(app: &App) -> Vec<Section> {
          );
      }
      if crate::updates::MANAGED_BY_WHATBAR {
 +        let description = crate::whatbar_update::status_text();
 +        let available = crate::whatbar_update::available_release();
-+        let installer = crate::whatbar_update::installer_path();
++        let setup = crate::whatbar_update::setup_path();
 +        let button_label = crate::i18n::gettext(
 +            locale,
-+            if installer.is_some() {
++            if setup.is_some() {
 +                "Update with WhatBar"
 +            } else {
-+                "Open WhatBar release"
++                "Get WhatBar setup"
 +            },
 +        );
          system.row(
@@ -164,11 +165,12 @@ index cfbb1e8..eecea56 100644
 +                if let Some(release) = &available
 +                    && ui.button(button_label).clicked()
 +                {
-+                    if crate::whatbar_update::spawn_installer(release) {
++                    if crate::whatbar_update::spawn_setup(release) {
 +                        return;
 +                    }
-+                    ui.ctx()
-+                        .open_url(egui::OpenUrl::new_tab(release.url.clone()));
++                    ui.ctx().open_url(egui::OpenUrl::new_tab(
++                        crate::whatbar_update::download_page_url(),
++                    ));
 +                }
 +            },
          );
@@ -179,7 +181,7 @@ new file mode 100644
 index 0000000..47ec731
 --- /dev/null
 +++ b/src/whatbar_update.rs
-@@ -0,0 +1,691 @@
+@@ -0,0 +1,694 @@
 +//! WhatBar-managed backend update notification.
 +//!
 +//! The compatibility build never uses ZapFast's upstream updater. This module
@@ -322,26 +324,29 @@ index 0000000..47ec731
 +    status().available
 +}
 +
-+/// The installed update CLI, if the WhatBar setup utility placed it there.
-+pub fn installer_path() -> Option<std::path::PathBuf> {
++/// The installed consumer setup, if the WhatBar installer placed it there.
++pub fn setup_path() -> Option<std::path::PathBuf> {
 +    let base = std::env::var_os("LOCALAPPDATA")?;
 +    let path = std::path::PathBuf::from(base)
 +        .join("Programs")
 +        .join("WhatBar")
-+        .join("WhatBar-Installer.exe");
++        .join("WhatBar-Backend-Setup.exe");
 +    path.is_file().then_some(path)
 +}
 +
-+/// Starts the installed WhatBar update CLI for this release. The CLI owns the
-+/// consent prompt, digest verification, recovery backup, replacement and
-+/// restart; ZapFast only starts it and never replaces its own executable.
-+pub fn spawn_installer(release: &Available) -> bool {
-+    let Some(path) = installer_path() else {
++pub fn download_page_url() -> &'static str {
++    "https://ekinokss.github.io/WhatBar/download/"
++}
++
++/// Starts the installed consumer setup for the selected release. The setup
++/// owns consent, digest/attestation verification, recovery and replacement;
++/// ZapFast only starts it and never replaces its own executable.
++pub fn spawn_setup(release: &Available) -> bool {
++    let Some(path) = setup_path() else {
 +        return false;
 +    };
 +    std::process::Command::new(path)
-+        .arg("update")
-+        .arg("--tag")
++        .arg("--release")
 +        .arg(&release.tag)
 +        .spawn()
 +        .is_ok()
@@ -819,13 +824,13 @@ index 0000000..47ec731
 +
 +    #[cfg(windows)]
 +    #[test]
-+    fn update_button_launches_the_installed_helper() {
++    fn update_button_launches_the_installed_setup() {
 +        let root =
 +            std::env::temp_dir().join(format!("whatbar-update-button-{}", std::process::id()));
 +        let helper = root
 +            .join("Programs")
 +            .join("WhatBar")
-+            .join("WhatBar-Installer.exe");
++            .join("WhatBar-Backend-Setup.exe");
 +        std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
 +        std::fs::copy(
 +            std::env::var_os("SystemRoot")
@@ -847,7 +852,7 @@ index 0000000..47ec731
 +            channel: "prerelease".into(),
 +            url: "https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3-r3".into(),
 +        };
-+        let launched = spawn_installer(&release);
++        let launched = spawn_setup(&release);
 +        match previous {
 +            Some(value) => unsafe {
 +                std::env::set_var("LOCALAPPDATA", value);

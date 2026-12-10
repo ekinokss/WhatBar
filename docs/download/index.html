@@ -3,77 +3,210 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WhatBar backend download</title>
+<title>Download the WhatBar backend</title>
 <style>
 :root { color-scheme: light dark; }
-body { max-width: 760px; margin: 0 auto; padding: 48px 24px 80px;
+body { max-width: 780px; margin: 0 auto; padding: 48px 24px 80px;
        font: 17px/1.65 "Segoe UI", system-ui, sans-serif; }
 h1 { font-size: 2.2rem; line-height: 1.15; margin-bottom: .35rem; }
 h2 { font-size: 1.3rem; margin-top: 2rem; }
 p, li { color: #333; }
 a { color: #0b4f9c; }
-.button { display: inline-block; margin: 1.2rem 0; padding: .85rem 1.25rem;
+.button { display: inline-block; margin: .9rem 0 1rem; padding: .9rem 1.3rem;
           border-radius: 8px; background: #0f6cbd; color: #fff;
-          font-weight: 600; text-decoration: none; }
+          font-weight: 600; text-decoration: none; font-size: 1.05rem; }
+.button[aria-disabled="true"] { background: #8a99a8; pointer-events: none; }
+.version { font-size: 1.15rem; font-weight: 600; margin: .6rem 0 .2rem; }
+.muted { color: #5f6b73; }
 .note { padding: 1rem 1.2rem; border: 1px solid #d97706; border-radius: 8px;
         background: #fff7e8; color: #5a3a0a; }
 code { background: #f0f3f2; padding: .1em .3em; border-radius: 4px; }
+ul { padding-left: 1.3rem; }
 @media (prefers-color-scheme: dark) {
   body { background: #0b1512; color: #eef5f1; }
   p, li { color: #cfe0d8; }
   h1, h2 { color: #fff; }
   a { color: #6cc7e6; }
+  .muted { color: #9fb7aa; }
   .note { background: #2a2113; color: #f3d8a8; border-color: #f0b35a; }
   code { background: #14231d; }
 }
 </style>
 </head>
 <body>
-<h1>WhatBar backend download</h1>
+<h1>Download the WhatBar backend</h1>
 <p>WhatBar from the Microsoft Store is the taskbar widget and onboarding hub.
 Live WhatsApp data also needs the separate, unsigned WhatBar-compatible ZapFast
-backend. The Store app does not download or run that backend. It opens the
-official release page or an already-installed WhatBar setup app only when you
-choose an install, migration, update or resume action.</p>
+backend. The Store app does not download or run that backend. It opens this
+official page or an already-installed WhatBar setup app only when you choose an
+install, migration, update or resume action.</p>
 
-<div class="note">
-<strong>Candidate page — not published until owner approval.</strong>
-The current approved backend release is used below. The next automated bundle
-will include <code>WhatBar-Backend-Setup.exe</code>; do not attach it to the
-existing r8 release or replace any r8 asset.
-</div>
+<h2>Current compatible release</h2>
+<div id="release-version" class="version">Checking the official release list…</div>
+<div id="release-detail" class="muted">The page identifies the current release automatically.</div>
+<p><a id="download-button" class="button" href="https://github.com/ekinokss/WhatBar/releases" aria-disabled="true">Checking download…</a></p>
+<p id="download-status" class="muted" role="status" aria-live="polite"></p>
+<p>Inside the release ZIP: the compatible ZapFast payload, <code>WhatBar-Backend-Setup.exe</code>, the update helper, checksums, notices and corresponding source. Run the setup app from the extracted folder.</p>
 
-<h2>Download the compatible backend</h2>
-<p>The official GitHub release page lists the exact compatible ZIP, its
-SHA-256 and its build attestation. Download only from
-<code>github.com/ekinokss/WhatBar/releases</code>.</p>
-<p><a class="button" href="https://github.com/ekinokss/WhatBar/releases/tag/backend-v0.21.3-r8">Open the compatible backend release</a></p>
-<p>For a future bundle, the release page will also contain
-<code>WhatBar-Backend-Setup.exe</code>. Run the setup app from the extracted
-release folder. It checks Microsoft .NET 10 Desktop Runtime x64 and the Visual
-C++ 2015-2022 x64 redistributable, verifies the published digest and GitHub
-build attestation, prepares a recovery backup, and installs inside a journaled
-operation.</p>
-
-<h2>One-time setup handoff</h2>
+<h2>Prerequisites</h2>
 <ul>
-<li>The Store app explains the handoff and never silently runs an unknown
-downloaded file.</li>
-<li>The backend and setup app are unsigned. Windows may show an unknown
-publisher warning; Smart App Control may block them.</li>
-<li>WhatBar does not disable SmartScreen, Smart App Control, certificate
-validation or execution policy.</li>
-<li>A GitHub attestation proves build provenance for the exact artifact. It is
-not an Authenticode or verified Windows publisher signature.</li>
-<li>Migrating a real per-machine ZapFast MSI requires a Windows administrator
-prompt. Account, session, archive and settings directories are preserved.</li>
+<li>Windows 11 22H2 or later, x64.</li>
+<li>Microsoft .NET 10 Desktop Runtime 10.0.x (x64): <a href="https://dotnet.microsoft.com/download/dotnet/10.0">official Microsoft download</a>.</li>
+<li>Microsoft Visual C++ 2015-2022 Redistributable (x64): <a href="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist">official Microsoft download</a>.</li>
 </ul>
 
-<h2>After installation</h2>
-<p>Start ZapFast, sign in to WhatsApp, then open WhatBar from Start and add it
-to WidBar's Layout page. The built-in demo works without an account or the
-backend.</p>
+<div class="note">
+<strong>Unsigned software disclosure.</strong> The backend and setup app are
+unsigned. Windows may show an unknown-publisher or SmartScreen warning, and
+Smart App Control may block them. WhatBar does not disable SmartScreen, Smart
+App Control, certificate validation or execution policy. The GitHub build
+attestation proves the exact artifact's build provenance; it is not an
+Authenticode or verified Windows publisher signature. Do not use a primary
+WhatsApp account unless you understand and accept the unofficial-integration
+risk.
+</div>
+
+<h2>After download</h2>
+<p>Extract the ZIP, run <code>WhatBar-Backend-Setup.exe</code>, review the
+confirmation, and choose Install/Update/Migrate/Resume. The setup prepares a
+verified recovery backup and preserves the WhatsApp account, session, archive
+and settings directories. Then start ZapFast, sign in, and add WhatBar from
+WidBar's Layout page. The built-in demo works without an account or backend.</p>
 <p>Privacy: <a href="../privacy/proposed.html">proposed privacy policy</a>.
-Terms: <a href="../terms/proposed.html">proposed application terms</a>.</p>
+Terms: <a href="../terms/proposed.html">proposed application terms</a>.
+Full release history: <a href="https://github.com/ekinokss/WhatBar/releases">official releases</a>.</p>
+
+<script>
+(() => {
+  "use strict";
+  const releasesUrl = "https://api.github.com/repos/ekinokss/WhatBar/releases?per_page=30";
+  const officialPrefix = "https://github.com/ekinokss/WhatBar/releases/tag/";
+  const downloadPrefix = "https://github.com/ekinokss/WhatBar/releases/download/";
+  const currentStoreVersion = "1.1.0.0";
+  const publishedStoreVersion = "1.0.1.0";
+
+  const versionEl = document.getElementById("release-version");
+  const detailEl = document.getElementById("release-detail");
+  const buttonEl = document.getElementById("download-button");
+  const statusEl = document.getElementById("download-status");
+
+  const parseVersion = (text) => {
+    const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(text || "");
+    return match ? match.slice(1).map(Number) : null;
+  };
+  const compare = (a, b) => {
+    for (let i = 0; i < 3; i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
+  };
+  const fourPart = (text) => /^\d+\.\d+\.\d+\.\d+$/.test(text || "");
+
+  const parseRecord = (body, tag) => {
+    if (!body) return null;
+    const start = body.indexOf("<!-- whatbar-channel");
+    if (start < 0) return null;
+    const from = start + "<!-- whatbar-channel".length;
+    const end = body.indexOf("-->", from);
+    if (end < 0) return null;
+    let record;
+    try { record = JSON.parse(body.slice(from, end).trim()); } catch { return null; }
+    if (!record || record.schema !== 1 || record.product !== "WhatBar.Backend"
+        || record.tag !== tag || record.status !== "active"
+        || !["stable", "prerelease"].includes(record.channel)) return null;
+    const tagMatch = /^backend-v(\d+\.\d+\.\d+)(?:-r(\d+))?$/.exec(tag);
+    if (!tagMatch) return null;
+    const revision = tagMatch[2] ? Number(tagMatch[2]) : 1;
+    if (record.upstream_version !== tagMatch[1]
+        || record.compatibility_revision !== revision
+        || !Number.isInteger(record.compatibility_revision)
+        || record.compatibility_revision < 1) return null;
+    if (!Array.isArray(record.supported_widget_versions)
+        || record.supported_widget_versions.length === 0
+        || record.supported_widget_versions.some((v) => !fourPart(v))
+        || new Set(record.supported_widget_versions).size !== record.supported_widget_versions.length) return null;
+    if (!record.supported_widget_versions.includes(currentStoreVersion)) return null;
+    const asset = record.asset;
+    if (!asset || typeof asset.name !== "string"
+        || !/^WhatBar-Backend-.+\.zip$/.test(asset.name)
+        || asset.name.includes("/") || asset.name.includes("\\")
+        || !Number.isInteger(asset.size) || asset.size < 1 || asset.size > 256 * 1024 * 1024
+        || typeof asset.sha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(asset.sha256)) return null;
+    if (record.release_url !== officialPrefix + tag) return null;
+    if (!record.attestation || record.attestation.status !== "github"
+        || String(record.attestation.subject_sha256 || "").toLowerCase() !== asset.sha256.toLowerCase()) return null;
+    return {
+      tag,
+      version: parseVersion(record.upstream_version),
+      revision: record.compatibility_revision,
+      channel: record.channel,
+      asset,
+      supported: record.supported_widget_versions,
+    };
+  };
+
+  const chooseBest = (records) => {
+    let best = null;
+    for (const record of records) {
+      if (!record) continue;
+      const better = !best
+        || compare(record.version, best.version) > 0
+        || (compare(record.version, best.version) === 0
+            && record.channel === "stable" && best.channel !== "stable")
+        || (compare(record.version, best.version) === 0
+            && record.channel === best.channel
+            && record.revision > best.revision);
+      if (better) best = record;
+    }
+    return best;
+  };
+
+  const fail = (message) => {
+    versionEl.textContent = "Current compatible release unavailable";
+    detailEl.textContent = message;
+    buttonEl.textContent = "Open the official release list";
+    buttonEl.href = "https://github.com/ekinokss/WhatBar/releases";
+    buttonEl.removeAttribute("aria-disabled");
+    statusEl.textContent = "Use the release list to find the backend and setup utility.";
+  };
+
+  fetch(releasesUrl, { headers: { Accept: "application/vnd.github+json" } })
+    .then((response) => {
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.json();
+    })
+    .then((releases) => {
+      if (!Array.isArray(releases)) throw new Error("unexpected release list");
+      const records = [];
+      for (const release of releases) {
+        if (!release || release.draft || typeof release.tag_name !== "string"
+            || typeof release.body !== "string") continue;
+        const record = parseRecord(release.body, release.tag_name);
+        if (!record) continue;
+        if (typeof release.prerelease === "boolean"
+            && release.prerelease !== (record.channel === "prerelease")) continue;
+        records.push(record);
+      }
+      const best = chooseBest(records);
+      if (!best) {
+        fail("No active release currently supports WhatBar " + currentStoreVersion + ".");
+        return;
+      }
+      const supportsPublished = best.supported.includes(publishedStoreVersion);
+      const sizeMb = (best.asset.size / (1024 * 1024)).toFixed(1);
+      versionEl.textContent = `ZapFast ${best.version.join(".")} · compatibility revision ${best.revision} · ${best.channel}`;
+      detailEl.textContent = `Supports WhatBar ${currentStoreVersion}`
+        + (supportsPublished ? ` and ${publishedStoreVersion}` : "")
+        + ` · ${sizeMb} MB · SHA-256 ${best.asset.sha256.slice(0, 12)}…`;
+      buttonEl.textContent = `Download WhatBar Backend ${best.version.join(".")} (revision ${best.revision})`;
+      buttonEl.href = `${downloadPrefix}${best.tag}/${encodeURIComponent(best.asset.name)}`;
+      buttonEl.removeAttribute("aria-disabled");
+      statusEl.textContent = "The button opens the official GitHub Release asset. Review the checksum and attestation before running the setup app.";
+    })
+    .catch((error) => {
+      fail("The release list could not be read (" + error.message + ").");
+    });
+})();
+</script>
 </body>
 </html>

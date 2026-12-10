@@ -23,7 +23,8 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new ConsumerSetupForm(
             args.Contains("--migrate", StringComparer.OrdinalIgnoreCase),
-            args.Contains("--resume", StringComparer.OrdinalIgnoreCase)));
+            args.Contains("--resume", StringComparer.OrdinalIgnoreCase),
+            ValueAfter(args, "--release")));
     }
 
     private static string? ValueAfter(string[] args, string option)
