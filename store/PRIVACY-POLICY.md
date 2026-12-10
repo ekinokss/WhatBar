@@ -1,7 +1,7 @@
 # WhatBar privacy policy
 
-Last updated: 2026-12-07
-Applies to: WhatBar 1.0.0 and later, including the Microsoft Store widget and
+Last updated: 2026-12-10
+Applies to: WhatBar 1.1.0.0 and later, including the Microsoft Store widget and
 the separate WhatBar-compatible ZapFast backend and setup utilities distributed
 through GitHub Releases.
 
@@ -65,14 +65,22 @@ address and user agent under GitHub's privacy policy; it does not send account,
 conversation, credential or profile data, and it does not download an executable
 itself.
 
-The separately installed WhatBar setup app accesses GitHub Releases only when
-the user starts an install, migration, update or resume action. It downloads the
-selected backend ZIP, verifies its published digest and build attestation, reads
-local installation and profile metadata to prepare a recovery backup, and writes
-a local setup log. The setup app does not send conversation content, message
-data or credentials to the WhatBar project. The backend's ZapFast/WhatsApp
-connection is operated by ZapFast and is outside WhatBar; ZapFast and WhatsApp
-have their own terms and privacy practices.
+The separately installed WhatBar setup app checks the public GitHub release
+list when it opens, regains focus, or the user refreshes the release list. This
+is a read-only HTTPS request to `api.github.com` that retrieves release metadata
+so the setup can show whether
+a compatible backend is available. It sends standard request data such as an IP
+address and user agent under GitHub's privacy policy; it does not send account,
+conversation, credential or profile data, and it does not download an executable
+during that check.
+
+When the user starts an install, migration, update or resume action, the setup
+downloads the selected backend ZIP, verifies its published digest and build
+attestation, reads local installation and profile metadata to prepare a recovery
+backup, and writes a local setup log. The setup app does not send conversation
+content, message data or credentials to the WhatBar project. The backend's
+ZapFast/WhatsApp connection is operated by ZapFast and is outside WhatBar;
+ZapFast and WhatsApp have their own terms and privacy practices.
 
 Microsoft Store services may process installation, update, licensing and
 diagnostic information under Microsoft's own privacy statement. WhatBar does

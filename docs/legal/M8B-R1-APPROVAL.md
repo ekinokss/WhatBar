@@ -1,6 +1,7 @@
 # M8B-R1 legal changes for owner approval
 
-Status: **AWAITING OWNER APPROVAL. NOT ADOPTED.**
+Status: **SUPERSEDED — ADOPTED 2026-12-11.** See `docs/legal/M8C-ADOPTION.md`.
+This file remains as the historical R1 review record.
 
 The currently live/adopted pages remain:
 

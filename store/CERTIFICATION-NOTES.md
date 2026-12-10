@@ -10,7 +10,7 @@ Submission context:
 - Store ID: `9NFQV9LL7GX1`
 - Identity: `ekinoks.WhatBar`
 - Publisher: `ekinoks` (`CN=E8B8A6B8-AEB4-48D6-8107-61B30E367A21`)
-- Package version: `1.1.0.0` (proposed; adopted package remains `1.0.1.0`), x64
+- Package version: `1.1.0.0` (upload package; currently published package remains `1.0.1.0`), x64
 - WidBar plugin ID: `com.ekin.whatbar`
 
 ## Suggested notes
