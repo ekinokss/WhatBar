@@ -12,6 +12,7 @@ internal sealed class FakeEnvironment : IInstallerEnvironment
     public string RoamingAppData { get; } = @"C:\Users\Test\AppData\Roaming";
     public string StartupFolder { get; } = @"C:\Users\Test\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup";
     public string CommonStartupFolder { get; } = @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup";
+    public IReadOnlyList<string> ProgramFilesRoots { get; } = [@"C:\Program Files", @"C:\Program Files (x86)"];
 
     public List<PackageInfo> Packages { get; } = [];
     public List<ProcessInfo> Processes { get; } = [];

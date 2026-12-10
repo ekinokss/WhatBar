@@ -25,6 +25,11 @@ public sealed class WindowsInstallerEnvironment : IInstallerEnvironment
     public string RoamingAppData { get; } = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
     public string StartupFolder { get; } = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
     public string CommonStartupFolder { get; } = Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup);
+    public IReadOnlyList<string> ProgramFilesRoots { get; } = new[]
+    {
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+    }.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     public bool FileExists(string path) => fileSystem.FileExists(path);
     public bool DirectoryExists(string path) => fileSystem.DirectoryExists(path);

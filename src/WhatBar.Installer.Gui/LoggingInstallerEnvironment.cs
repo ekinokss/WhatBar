@@ -12,6 +12,7 @@ internal sealed class LoggingInstallerEnvironment(
     public string RoamingAppData => inner.RoamingAppData;
     public string StartupFolder => inner.StartupFolder;
     public string CommonStartupFolder => inner.CommonStartupFolder;
+    public IReadOnlyList<string> ProgramFilesRoots => inner.ProgramFilesRoots;
 
     public bool FileExists(string path) => inner.FileExists(path);
     public bool DirectoryExists(string path) => inner.DirectoryExists(path);

@@ -633,6 +633,7 @@ public static class BackendUpdateService
         Version? expectedInstalledVersion,
         int? expectedInstalledRevision,
         Version? expectedWidgetVersion,
+        bool replaceOfficial,
         out string message)
     {
         var request = new InstallRequest
@@ -643,6 +644,7 @@ public static class BackendUpdateService
             RecoveryPlanPath = recoveryPlan,
             UpdaterSourcePath = updaterSource,
             RequireUpdater = true,
+            ReplaceOfficial = replaceOfficial,
             ExpectedInstalledZapFastVersion = expectedInstalledVersion,
             ExpectedInstalledCompatibilityRevision = expectedInstalledRevision,
             ExpectedWidgetVersion = expectedWidgetVersion,
@@ -783,7 +785,7 @@ public static class BackendUpdateService
         }
     }
 
-    private static HttpClient CreateClient(TimeSpan timeout)
+    internal static HttpClient CreateClient(TimeSpan timeout)
     {
         var handler = new HttpClientHandler { AllowAutoRedirect = false };
         var client = new HttpClient(handler) { Timeout = timeout };
@@ -797,7 +799,7 @@ public static class BackendUpdateService
     internal static void EnsureSuccessForTests(HttpResponseMessage response, string description) =>
         EnsureSuccess(response, description);
 
-    private static void EnsureSuccess(HttpResponseMessage response, string description)
+    internal static void EnsureSuccess(HttpResponseMessage response, string description)
     {
         if (response.IsSuccessStatusCode)
         {
