@@ -43,20 +43,26 @@ ZapFast remains the authority for both actions.
 
 ## Collection and transmission
 
-WhatBar does not include telemetry, analytics, advertising or a remote account.
-It does not transmit conversation data to the WhatBar project or any third
-party.
+WhatBar does not collect or transmit conversation data to the project or a
+third party controlled by the project. It has no telemetry, analytics,
+advertising SDK or remote account.
 
-WhatBar does not make background network requests. The only network access
-directly associated with its function is the user's own ZapFast/WhatsApp
-connection, which is owned by ZapFast and is outside WhatBar.
+WhatBar's standalone onboarding window checks the public GitHub release list
+when it opens or regains focus. This is a read-only HTTPS request to
+`api.github.com` that retrieves release metadata so the window can show whether
+a compatible backend is available. It sends standard request data such as an IP
+address and user agent under GitHub's privacy policy; it does not send account,
+conversation, credential or profile data, and it does not download an
+executable itself.
 
-Some controls open external destinations when the user activates them: the
-WidBar Store page, the WidBar app, the backend setup documentation, the privacy
-policy and the project support page. These are user-initiated launches in the
-default browser or Store app. The destination may receive standard request data
-such as an IP address, user agent or Store context under its own privacy policy.
-WhatBar does not fetch these pages in the background or embed tracking.
+The separately installed WhatBar setup app accesses GitHub Releases only when
+the user starts an install, migration, update or resume action. It downloads
+the selected backend ZIP, verifies its published digest and build attestation,
+reads local installation and profile metadata to prepare a recovery backup, and
+writes a local setup log. The setup app does not send conversation content,
+message data or credentials to the WhatBar project. The backend's own
+ZapFast/WhatsApp connection is operated by ZapFast and is outside WhatBar;
+ZapFast and WhatsApp have their own terms and privacy practices.
 
 Widget diagnostic logging is optional and off by default. When enabled, WhatBar
 retains fixed categorical events and outcomes with UTC timestamps for at most
