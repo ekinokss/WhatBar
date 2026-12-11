@@ -4,15 +4,18 @@ Status: **SUBMITTED — OPEN, NOT MERGED.**
 
 - Pull request: https://github.com/andelby/widbar/pull/43
 - Title: `Add WhatBar widget`
-- Branch: `ekinokss:add-whatbar-widget` at `4560c71542e66657cd94a424ac2b47513732d964`
+- Branch: `ekinokss:add-whatbar-widget` at `5725fce3f7287e96513f7859f30b2ab7a05a36da`
 - Base: `andelby/widbar:main`
 - Submitted: 2026-12-11
 
-The Store listing is public and the icon URL resolves:
+The Store listing is public. The original 256×256 WhatBar icon is included in
+PR #43 at `assets/whatbar.png` in the WidBar repository, following the
+maintainer's request:
 
 - Store: https://apps.microsoft.com/detail/9NFQV9LL7GX1
 - Backend: https://ekinokss.github.io/WhatBar/download/
-- Icon: https://ekinokss.github.io/WhatBar/assets/whatbar-256.png
+- Icon URL: https://andelby.github.io/widbar/assets/whatbar.png
+- Icon source: `docs/assets/whatbar-256.png` in the WhatBar repository
 
 ## Submitted catalog entry
 
@@ -26,7 +29,7 @@ The Store listing is public and the icon URL resolves:
   "publisher": "ekinoks",
   "category": "information",
   "storeProductId": "9NFQV9LL7GX1",
-  "iconUrl": "https://ekinokss.github.io/WhatBar/assets/whatbar-256.png"
+  "iconUrl": "https://andelby.github.io/widbar/assets/whatbar.png"
 }
 ```
 
@@ -34,10 +37,12 @@ The Store listing is public and the icon URL resolves:
 
 - The Store page returns HTTP 200 with the title
   `WhatBar - Free download and install on Windows | Microsoft Store`.
-- The icon URL returns HTTP 200, `image/png`, 256×256.
+- The icon is the original 256×256 RGBA PNG (`22A70160…`), copied without
+  re-encoding to `assets/whatbar.png` in the PR. The catalog URL follows the
+  existing WidBar Pages convention and will resolve after merge.
 - The catalog `schemaVersion` remains `1`.
-- The PR changes only `catalog.json`: 12 insertions and one `updatedAt`
-  line. No unrelated widget, category or repository file is changed.
+- The PR changes only `catalog.json` and the new `assets/whatbar.png`; no
+  unrelated widget, category or repository file is changed.
 - The catalog entry is English-only; no localization block is added.
 - The required values are exact:
   - `id`: `whatbar`
@@ -45,7 +50,7 @@ The Store listing is public and the icon URL resolves:
   - `publisher`: `ekinoks`
   - `category`: `information`
   - `storeProductId`: `9NFQV9LL7GX1`
-  - `iconUrl`: `https://ekinokss.github.io/WhatBar/assets/whatbar-256.png`
+  - `iconUrl`: `https://andelby.github.io/widbar/assets/whatbar.png`
 
 ## Submission procedure
 
@@ -56,7 +61,10 @@ The Store listing is public and the icon URL resolves:
 4. Pushed commit `a692b69` and opened PR #43.
 5. Pushed follow-up commit `4560c71` removing the proposed localization
    block, keeping the catalog entry English-only.
-6. Did not merge or modify any upstream branch.
+6. Pushed commit `5725fce` adding the original `assets/whatbar.png` to the
+   WidBar repository and pointing the entry at
+   `https://andelby.github.io/widbar/assets/whatbar.png`.
+7. Did not merge or modify any upstream branch.
 
 ## Remaining
 
