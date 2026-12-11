@@ -1,46 +1,28 @@
-# WidBar Showcase submission plan
+# WidBar Showcase submission
 
-Status: prepared. **Do not open a catalog PR until the Microsoft Store listing is
-publicly available.** The Store identity is assigned; the catalog icon URL is
-live over HTTPS. Store availability is still pending.
+Status: **SUBMITTED — OPEN, NOT MERGED.**
 
-## Current schema
+- Pull request: https://github.com/andelby/widbar/pull/43
+- Title: `Add WhatBar widget`
+- Branch: `ekinokss:add-whatbar-widget` at `a692b69106ec5b0a22b232e1f5169aa75174f668`
+- Base: `andelby/widbar:main`
+- Submitted: 2026-12-11
 
-The WidBar catalog is `catalog.json` in
-[`andelby/widbar`](https://github.com/andelby/widbar). The inspected catalog
-uses `schemaVersion: 1` and these categories:
+The Store listing is public and the icon URL resolves:
 
-`system`, `media`, `productivity`, `information`, `utility`.
+- Store: https://apps.microsoft.com/detail/9NFQV9LL7GX1
+- Backend: https://ekinokss.github.io/WhatBar/download/
+- Icon: https://ekinokss.github.io/WhatBar/assets/whatbar-256.png
 
-Each widget entry requires:
-
-| Field | Requirement |
-| --- | --- |
-| `id` | Unique catalog id |
-| `pluginId` | Must match the widget's WidBar plugin id |
-| `name` | Display name |
-| `summary` | Short description |
-| `description` | Longer description |
-| `publisher` | Publisher name |
-| `category` | One of the catalog categories |
-| `storeProductId` | Microsoft Store product id |
-| `iconUrl` | Absolute public icon URL |
-
-Optional: `localizations`, and `tags` is read by the website but is not part of
-the documented minimum.
-
-## Proposed entry
-
-Use this entry only after the Store listing is public and the icon URL resolves.
-The icon URL below is served from GitHub Pages (`main` / `/docs`) and is live.
+## Submitted catalog entry
 
 ```json
 {
   "id": "whatbar",
   "pluginId": "com.ekin.whatbar",
   "name": "WhatBar",
-  "summary": "Unread WhatsApp conversations from ZapFast on your Windows taskbar.",
-  "description": "WhatBar is a WidBar widget that shows unread WhatsApp conversations from the separately installed ZapFast compatibility backend. It supports unread counts, muted, archived and locked-chat filtering, pinned chats, a conversation whitelist and an interactive flyout. WhatBar is an unofficial integration and is not affiliated with, endorsed by or supported by WhatsApp, Meta, ZapFast or WidBar. WidBar and the ZapFast compatibility backend are required for live data; a built-in demo mode shows the interface without an account.",
+  "summary": "Unread WhatsApp conversations from the separately installed ZapFast backend, on your Windows taskbar.",
+  "description": "WhatBar is a WidBar widget that shows unread WhatsApp conversations from the separately installed compatible ZapFast backend. It includes guided onboarding, unread counts, conversation previews, muted, archived and locked-chat filtering, pinned chats and a searchable whitelist. WhatBar is not a WhatsApp client: ZapFast remains the only WhatsApp session owner, and read-state actions are explicit and confirmed. A built-in demo shows the interface without an account. WhatBar is an unofficial integration and is not affiliated with, endorsed by or supported by WhatsApp, Meta, ZapFast or WidBar. WidBar and the separate ZapFast compatibility backend are required for live data.",
   "publisher": "ekinoks",
   "category": "information",
   "storeProductId": "9NFQV9LL7GX1",
@@ -48,40 +30,42 @@ The icon URL below is served from GitHub Pages (`main` / `/docs`) and is live.
   "localizations": {
     "tr-TR": {
       "name": "WhatBar",
-      "summary": "ZapFast üzerinden okunmamış WhatsApp sohbetlerini Windows görev çubuğunda gösterir.",
-      "description": "WhatBar, ayrı olarak kurulan ZapFast uyumluluk arka ucu üzerinden okunmamış WhatsApp sohbetlerini gösteren bir WidBar widget'ıdır. WhatBar resmî bir WhatsApp ürünü değildir; WhatsApp, Meta, ZapFast veya WidBar ile bağlantılı değildir. Canlı veri için WidBar ve ZapFast uyumluluk arka ucu gerekir; hesap gerektirmeyen bir demo modu da vardır."
+      "summary": "Ayrı olarak kurulan ZapFast uyumluluk arka ucu üzerinden okunmamış WhatsApp sohbetlerini Windows görev çubuğunda gösterir.",
+      "description": "WhatBar, ayrı olarak kurulan ZapFast uyumluluk arka ucu üzerinden okunmamış WhatsApp sohbetlerini gösteren bir WidBar widget'ıdır. Yönlendirmeli kurulum, okunmamış sayıları, sohbet önizlemeleri, sessize alınmış, arşivlenmiş ve kilitli sohbet filtreleri, sabitlenmiş sohbetler ve aranabilir bir beyaz liste içerir. WhatBar bir WhatsApp istemcisi değildir; WhatsApp oturumunun tek sahibi ZapFast'tır ve okundu işlemleri açık onay gerektirir. Hesap gerektirmeyen bir demo arayüzü de vardır. WhatBar resmî olmayan bir entegrasyondur; WhatsApp, Meta, ZapFast veya WidBar ile bağlantılı değildir. Canlı veri için WidBar ve ayrı ZapFast uyumluluk arka ucu gerekir."
     }
   }
 }
 ```
 
-## Icon requirements
+## Verification
 
-- Use a square PNG, at least 256×256; `docs/assets/whatbar-256.png` is prepared
-  from the project's replacement 256×256 W icon.
-- The public URL must be stable HTTPS with no authentication or expiring
-  redirect. Live: `https://ekinokss.github.io/WhatBar/assets/whatbar-256.png`.
-- Keep the artwork original and theme-neutral. Do not use WhatsApp or Meta
-  logos or imply affiliation.
-- Check the icon in WidBar Showcase at 100%, 125% and 150% scaling.
+- The Store page returns HTTP 200 with the title
+  `WhatBar - Free download and install on Windows | Microsoft Store`.
+- The icon URL returns HTTP 200, `image/png`, 256×256.
+- The catalog `schemaVersion` remains `1`.
+- The PR changes only `catalog.json`: 19 insertions and the `updatedAt`
+  timestamp. No unrelated widget, category or repository file is changed.
+- The English and Turkish copy follow the existing `localizations` shape used
+  by the catalog.
+- The required values are exact:
+  - `id`: `whatbar`
+  - `pluginId`: `com.ekin.whatbar`
+  - `publisher`: `ekinoks`
+  - `category`: `information`
+  - `storeProductId`: `9NFQV9LL7GX1`
+  - `iconUrl`: `https://ekinokss.github.io/WhatBar/assets/whatbar-256.png`
 
 ## Submission procedure
 
-1. Confirm the Store listing is live at
-   https://apps.microsoft.com/detail/9NFQV9LL7GX1.
-2. Confirm the icon URL returns the intended PNG.
-3. Fork `andelby/widbar`.
-4. Add the entry to the `widgets` array in `catalog.json`.
-5. Keep `schemaVersion` at `1` unless the WidBar maintainer says otherwise.
-6. Validate the JSON and confirm:
-   - unique `id` and `pluginId`;
-   - `pluginId` is exactly `com.ekin.whatbar`;
-   - `publisher` is `ekinoks`;
-   - `storeProductId` is exactly `9NFQV9LL7GX1`;
-   - `iconUrl` returns a real PNG;
-   - `category` is `information`.
-7. Open a pull request titled `Add WhatBar widget`.
-8. Include the Store link, plugin ID, screenshots and a note that the backend is
-   a separate GitHub download.
+1. Forked `andelby/widbar` to `ekinokss/widbar`.
+2. Created branch `add-whatbar-widget` from `upstream/main` (`73bcac8`).
+3. Added the entry and updated `updatedAt`; JSON validation passed and both
+   `id` and `pluginId` are unique.
+4. Pushed commit `a692b69` and opened PR #43.
+5. Did not merge or modify any upstream branch.
 
-Do not submit the catalog PR before the Store listing is publicly available.
+## Remaining
+
+- andelby reviews and merges the catalog PR.
+- The owner coordinates the Discord announcement with andelby after the PR is
+  merged. Draft: [`M8D-LAUNCH.md`](M8D-LAUNCH.md).
