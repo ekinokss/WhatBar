@@ -1,80 +1,89 @@
 # WhatBar
 
-WhatBar is a Windows taskbar widget for WidBar that shows unread WhatsApp
-conversations from [ZapFast](https://github.com/crmne/zapfast). It is a
-lightweight notification display, not a second WhatsApp client.
+<p align="center">
+  <a href="https://apps.microsoft.com/detail/9NFQV9LL7GX1?mode=direct">
+    <img src="https://get.microsoft.com/images/en-us%20dark.svg" width="220" alt="Get WhatBar from Microsoft Store">
+  </a>
+</p>
 
-> **Unofficial integration / pre-release.** WhatBar is not affiliated with
-> WhatsApp, Meta, ZapFast or WidBar. No public Store installer is available
-> yet. The compatible backend is distributed separately from GitHub Releases.
+WhatBar is a Windows 11 taskbar widget for [WidBar](https://apps.microsoft.com/detail/9PKLDNM83TP9) that shows unread WhatsApp conversations from a separately installed, compatible [ZapFast](https://github.com/crmne/zapfast) backend. It is a lightweight notification display, not a second WhatsApp client.
 
-## Features
+> **Unofficial integration.** WhatBar is not affiliated with, endorsed by or supported by WhatsApp, Meta, ZapFast or WidBar. The compatible backend uses an unofficial WhatsApp client. Account enforcement is external and opaque; do not use a primary account unless you understand and accept that risk.
 
-- Taskbar unread badge with conversation or message count modes.
-- Compact flyout with unread conversations, previews, timestamps and per-chat
-  counts.
-- Mute, archive and locked-chat filtering, plus account-scoped pinned chats and
-  read shortcuts.
-- Searchable, account-scoped chat whitelist: an empty list keeps the normal
-  unread view; a populated list restricts tracking to the selected chats.
-- Configurable sorting, density, previews, avatars and notification privacy.
-- Exact-chat navigation in ZapFast when a row is clicked.
-- Global "Mark all as read" for the whole authorized account, subject to the
-  existing confirmation and ownership rules.
-- Optional native Windows message notifications when enabled; notification
-  ownership and fail-closed privacy rules remain in the widget.
+## Screenshots
 
-## Requirements
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/whatbar-onboarding.png" alt="WhatBar onboarding window showing WidBar, WhatBar and the compatible ZapFast backend"><br><b>Guided onboarding</b>: checks WidBar, the Store widget and the separately installed backend in one place.</td>
+    <td width="50%"><img src="docs/assets/whatbar-demo-flyout.png" alt="WhatBar demo flyout with synthetic conversations, unread counts and pins"><br><b>Taskbar flyout</b>: unread counts, previews and pins. The demo uses synthetic data only.</td>
+  </tr>
+</table>
 
-- Windows 11 (the package targets Windows 10.0.22621 or newer).
-- WidBar 1.3.x; the current qualification used WidBar 1.3.8.0.
-- ZapFast 0.21.3 with the WhatBar compatibility patch series in this
-  repository. A stock ZapFast does not expose the WhatBar bridge.
-- Microsoft Visual C++ 2015-2022 Redistributable (x64). The compatible
-  ZapFast binary loads `VCRUNTIME140.dll`; a missing runtime makes it exit
-  with `STATUS_DLL_NOT_FOUND` (`0xC0000135`). This is separate from the .NET
-  Desktop Runtime.
-- .NET 10 SDK (10.0.404 or later) and an MSBuild installation that can resolve
-  both .NET 10 and the Windows Application Packaging Project/DesktopBridge
-  targets; the current Windows 11 qualification used a task-local .NET 10 SDK
-  plus the Windows SDK `MakeAppx` fallback described in
-  `store/M7F-F-SUPPORTED-RUNTIME.md`. Rust 1.98.0 and PowerShell 7 are needed
-  only for the ZapFast compatibility build.
+## Install for ordinary users
 
-The Store widget is self-contained .NET 10. The separately downloaded backend
-setup and CLI are framework-dependent and require the official Microsoft .NET
-10 Desktop Runtime 10.0.x (x64) to be installed. The runtime is not included in
-the backend ZIP and remains subject to Microsoft's own terms. The compatible
-ZapFast backend also requires the Microsoft Visual C++ 2015-2022 Redistributable
-(x64); both prerequisites are Microsoft components and are not redistributed by
-WhatBar.
+1. **Install WidBar** from the Microsoft Store: [WidBar 1.3.x](https://apps.microsoft.com/detail/9PKLDNM83TP9).
+2. **Install WhatBar 1.1.0.0** from the Microsoft Store using the badge above or [the official listing](https://apps.microsoft.com/detail/9NFQV9LL7GX1).
+3. **Open WhatBar from Start.** The onboarding window shows the three setup steps and detects WidBar, WhatBar and the compatible backend.
+4. **For live data, install the separate compatible backend.** Open the official backend download page, download the current release ZIP, verify its SHA-256, extract it and run `WhatBar-Backend-Setup.exe`. The setup verifies the published digest and GitHub build attestation, creates a recovery backup, preserves your WhatsApp account/session/settings and startup entry, installs the backend and starts ZapFast.
+5. **Finish in WidBar.** Sign in to WhatsApp in ZapFast, then add **WhatBar** from WidBar's **Layout** page.
 
-## Status
+Official backend download page: **https://ekinokss.github.io/WhatBar/download/**
 
-The widget is a pre-release developer build. The current package is unsigned
-and is intended for local development and isolated testing only. No stable
-download, installer, release date or supported-platform promise is implied.
+The Store app is the widget and onboarding hub. It never downloads or runs the unsigned backend itself; install, migration, update and resume actions open the official download page or the already-installed WhatBar setup app.
 
-The accepted distribution plan is a Microsoft Store MSIX for the widget and a
-separate, unsigned compatible ZapFast backend from GitHub Releases. The project
-does not purchase a code-signing certificate or use SignPath. The Store listing
-is prepared but not submitted; the backend release channel is live.
+### Try it without an account
 
-Backend release status on 2026-12-09:
+Open WhatBar from Start and choose **Try the demo**. The demo uses synthetic conversations, is labelled **SIMULATED DATA**, and does not connect to WhatsApp, read a real bridge or change any account state.
 
-- Current compatible backend: `backend-v0.21.3-r8` (prerelease), upstream
-  ZapFast v0.21.3, compatibility revision 8, SHA-256
-  `0947FDDB35195AFE35F85F03522E7508D73C4D58E4500149C230B0AF3E67B324`.
-- `backend-v0.21.3-r7` is **withdrawn**: its update helper did not send the
-  GitHub-required User-Agent, so it could not bootstrap or update. Its assets,
-  checksums, tag and attestations are preserved for audit; do not install it.
-- Automatic publication of qualified prerelease candidates is enabled with the
-  publication stop switch cleared. See `store/M8A-AUTOMATION.md` for the
-  operational runbook and activation controls.
+## What you need
 
-## Build
+**For ordinary use:**
 
-Build the widget and its tests from a checkout:
+- Windows 11 22H2 or later, x64.
+- WidBar 1.3.x from the Microsoft Store.
+- WhatBar 1.1.0.0 from the Microsoft Store.
+- For live data: the compatible ZapFast backend from the official download page, plus:
+  - Microsoft .NET 10 Desktop Runtime 10.0.x (x64)
+  - Microsoft Visual C++ 2015-2022 Redistributable (x64)
+- A WhatsApp account linked in ZapFast for live data. The demo needs neither an account nor the backend.
+
+The Store widget is self-contained. The separately downloaded backend setup and CLI are framework-dependent and require the official Microsoft .NET 10 Desktop Runtime. The Microsoft runtime and VC++ components are not included in the backend ZIP and remain subject to Microsoft's terms.
+
+## Backend updates
+
+The compatible backend is maintained on the official release channel. The download page reads the public release list and selects the newest eligible release that supports your installed WhatBar version; both Store versions `1.0.1.0` and `1.1.0.0` are supported.
+
+Qualified upstream updates are evaluated and published through the project's gated release process. The setup app checks the same channel when it opens and when you start an update. It downloads the exact ZIP, verifies the published SHA-256 and GitHub build attestation, creates a recovery backup and preserves your account, session, settings, pins and startup registration.
+
+At the M8D launch, the current release is `backend-v0.21.3-r9` (compatibility revision 9). Newer compatible releases appear on the same page automatically; no manual revision hunting is required.
+
+## Privacy and safety
+
+WhatBar is a display layer. ZapFast remains the only WhatsApp session owner and the authority for messages, read state and calls. The widget connects to a user-local authenticated named pipe, receives a bounded read-only snapshot and does not create a WhatsApp session, pair a device, send messages or read unprotected message stores.
+
+The widget has no telemetry, analytics, advertising SDK or project-operated account. Settings and pins are stored locally. The only outbound actions are explicit and user-initiated: opening the selected conversation in ZapFast and marking authorized chats read after confirmation.
+
+The separate compatible backend and its setup app are **unsigned**. Windows may show an unknown-publisher or SmartScreen warning, and Smart App Control may block them. WhatBar does not disable SmartScreen, Smart App Control, certificate validation or execution policy. A GitHub attestation proves the exact artifact's build provenance; it is not an Authenticode publisher signature. Do not install a self-signed root certificate to make the backend run.
+
+Read the adopted [privacy policy](https://ekinokss.github.io/WhatBar/privacy/) and [application terms](https://ekinokss.github.io/WhatBar/terms/).
+
+## If something is missing
+
+- The onboarding window lists WidBar, WhatBar and the compatible backend separately and links to the appropriate install or update action.
+- To update the backend, open **WhatBar setup** from the Start menu and choose the offered update. The setup checks the current eligible release and shows the exact version before changing anything.
+- Setup logs are under `%LOCALAPPDATA%\WhatBar` and `%LOCALAPPDATA%\WhatBar\installer\logs`.
+- Do not force-close ZapFast while an update is running. The setup asks it to quit gracefully and waits for it to exit.
+
+## For developers
+
+### Build the widget and installer
+
+Requirements:
+
+- Windows 11 with the Windows 11 SDK.
+- .NET 10 SDK (the M8C build used 10.0.100; use a version compatible with your VS 2022 MSBuild).
+- Visual Studio 2022 Build Tools with the Windows Application Packaging Project/DesktopBridge targets.
+- PowerShell 7.
 
 ```powershell
 dotnet build src\WhatBar.Widget\WhatBar.Widget.csproj -c Release -p:Platform=x64
@@ -83,18 +92,17 @@ dotnet build src\WhatBar.Installer\WhatBar.Installer.csproj -c Release -p:Platfo
 dotnet run --project src\WhatBar.Installer\WhatBar.Installer.csproj -- plan
 ```
 
-The installer is dry-run by default and never starts ZapFast. Run the synthetic
-and real-filesystem installer contracts with
-`dotnet run --project tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -c Release -p:Platform=x64`.
-Backend changes require `--zapfast-version`; an existing profile also requires a
-verified `--recovery-plan` (see the installer documentation).
+The installer is dry-run by default. Run the synthetic and real-filesystem contracts with:
 
-Build the MSIX with Visual Studio/MSBuild from `WhatBar.sln` or
-`src\WhatBar.Package\WhatBar.Package.wapproj`. Do not install an unsigned
-package over a production WidBar installation.
+```powershell
+dotnet run --project tests\WhatBar.InstallerProbe\WhatBar.InstallerProbe.csproj -c Release -p:Platform=x64
+```
 
-The ZapFast compatibility source is reconstructed from public upstream plus
-the pinned patch kit:
+Build the MSIX with Visual Studio/MSBuild from `WhatBar.sln` or `src\WhatBar.Package\WhatBar.Package.wapproj`. Do not install an unsigned package over the production Store installation.
+
+### Build the compatible backend
+
+Rust 1.98.0 and PowerShell 7 are required. The upstream commit and patch kit are pinned; reconstruction is fail-closed and never installs or launches the binary.
 
 ```powershell
 pwsh -NoProfile -File integrations/zapfast/scripts/reconstruct.ps1 `
@@ -102,129 +110,39 @@ pwsh -NoProfile -File integrations/zapfast/scripts/reconstruct.ps1 `
   -OutputDirectory $env:TEMP\whatbar-zapfast-release
 ```
 
-The reconstruction is fail-closed, uses the repository-pinned Rust toolchain
-and never installs or launches the binary. See
-[`integrations/zapfast/README.md`](integrations/zapfast/README.md).
+See [`integrations/zapfast/README.md`](integrations/zapfast/README.md) for the patch inventory, source manifest and reconstruction contract. The release automation and publication controls are documented in [`store/M8A-AUTOMATION.md`](store/M8A-AUTOMATION.md).
 
-## Backend installation and updates
+### Advanced installer and recovery
 
-Preflight prerequisites on Windows:
-
-- Microsoft .NET 10 Desktop Runtime 10.0.x (x64)
-- Microsoft Visual C++ 2015-2022 Redistributable (x64)
-
-One-time bootstrap from the published `backend-v0.21.3` package (that package
-predates the updater and its installed helper has no `update` command):
-
-1. Download the current `WhatBar-Backend-*.zip` and `backend-channel.json` from
-   the GitHub release. Prefer the `backend-v0.21.3-r8` or later release.
-2. Verify the ZIP SHA-256 against the release and verify its GitHub build
-   attestation (`gh attestation verify <zip> --repo ekinokss/WhatBar`).
-3. Extract the ZIP and run the **new** `WhatBar-Installer.exe` once:
-   `WhatBar-Installer.exe update --tag backend-v0.21.3-r8 --yes`.
-   The new CLI downloads and verifies the public release, creates the automatic
-   recovery backup, replaces the backend and installs the corrected helper.
-   Do not run the old helper from the published 0.21.3 package; it cannot
-   perform this flow.
-4. The initial production installation was bootstrapped this way on 2026-12-09
-   and now has revision 8 and the corrected helper installed.
-
-Routine updates use the installed helper, either from the ZapFast connection
-banner or by running `WhatBar-Installer.exe update --tag <release>`. Updates
-are journaled, automatically back up the archive/session databases and the
-DPAPI-protected Credential Manager key, and preserve the account, settings,
-startup registration and Store widget.
-
-`WhatBar-Installer.exe update --tag <release> --verify-only` performs the full
-metadata, asset digest, embedded Sigstore and payload verification without
-changing any file.
-
-If an older elevated installation left the per-user installer state directory
-with a stale logon-session ACL, run this once from an elevated prompt:
+The CLI remains available for advanced and recovery use:
 
 ```powershell
-WhatBar-Installer.exe repair-state
+WhatBar-Installer.exe update --tag <release> --verify-only
+WhatBar-Installer.exe update --tag <release> --yes
+WhatBar-Installer.exe recover --resume
 ```
 
-The repair changes only the installer state directory ACL, preserves the
-journal and recovery data, and restores normal non-elevated updates.
-
-## Privacy architecture
-
-WhatBar is a display layer. ZapFast remains the only WhatsApp session owner and
-the authority for messages, read state and calls. The widget connects to a
-user-local named pipe published by ZapFast, receives a bounded snapshot and
-never sends WhatsApp messages, creates a session, pairs a device or reads
-unprotected message stores. The snapshot path is read-only. WhatBar has two
-explicit, authenticated, user-initiated commands: opening the selected exact
-chat in ZapFast, and marking all authorized chats read after the user activates
-and confirms that control. ZapFast remains the authority for both. Settings and
-pins are stored by the WidBar host on the local machine. WhatBar does not
-include telemetry.
-
-The bridge is optional on the ZapFast side (`--whatbar-bridge`). WhatBar does
-not open chats, mark messages read or change account state unless the user
-explicitly clicks the relevant control.
-
-## Unofficial WhatsApp client risk
-
-ZapFast uses an unofficial WhatsApp integration. Account enforcement is
-external and opaque. WhatBar and the compatibility build are not ban-proof and
-nothing in this project removes the underlying risk of using an unofficial
-client. Do not use a primary account without understanding and accepting that
-risk. The project does not automate account login, pairing, message sending or
-read actions.
+Updates are journaled and create a verified backup of the archive/session databases and the DPAPI-protected Credential Manager key. The installer foundation lives in `src/WhatBar.Installer`; see [`docs/public/INSTALLER-FOUNDATION.md`](docs/public/INSTALLER-FOUNDATION.md), [`docs/public/UPGRADE-ROLLBACK.md`](docs/public/UPGRADE-ROLLBACK.md) and [`docs/public/PACKAGE-FOOTPRINT.md`](docs/public/PACKAGE-FOOTPRINT.md).
 
 ## Upstream attribution
 
 - ZapFast: Copyright (c) 2026 Carmine Paolino, MIT License.
-- WhatBar integration patches and replacement notification sounds: original
-  WhatBar work, MIT License.
+- WhatBar integration patches and replacement notification sounds: original WhatBar work, MIT License.
 - WidBar SDK: Copyright (c) 2026 WidBar, MIT License.
-- Windows App SDK, Windows App Runtime, VCLibs, WebView2 and related Microsoft
-  components retain their own Microsoft license terms; see
-  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
+- Windows App SDK, Windows App Runtime, VCLibs, WebView2, .NET and related Microsoft components retain their own Microsoft license terms; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
 
-The original Pidgin GPLv2 notification sounds are **not** part of the WhatBar
-compatibility build. The embedded sounds are original procedural assets in
-[`integrations/zapfast/assets/sounds`](integrations/zapfast/assets/sounds).
-
-## Installation and releases
-
-The Store widget has not been submitted or listed yet. The accepted
-distribution plan is:
-
-- WhatBar widget: Microsoft Store MSIX, signed by Microsoft after certification.
-- Compatible ZapFast backend: separate unsigned GitHub Releases download,
-  installed by the backend-only setup/CLI. The prerelease channel is live; the
-  current compatible backend is `backend-v0.21.3-r8`.
-- WidBar Showcase: a catalog entry added only after the Store product ID exists.
-
-The Store package does not contain the backend, and the backend setup utility
-does not manage the Store widget. The widget shows setup guidance when WidBar
-or the backend is absent. A standalone status window and an account-free demo
-are included in the widget application.
-
-See:
-
-- [`docs/public/HYBRID-DISTRIBUTION.md`](docs/public/HYBRID-DISTRIBUTION.md)
-- [`docs/public/STORE-SUBMISSION.md`](docs/public/STORE-SUBMISSION.md)
-- [`docs/public/BACKEND-RELEASE.md`](docs/public/BACKEND-RELEASE.md)
-- [`docs/public/WIDBAR-SHOWCASE.md`](docs/public/WIDBAR-SHOWCASE.md)
-- [`docs/public/CODE-SIGNING-POLICY.md`](docs/public/CODE-SIGNING-POLICY.md)
-- [`docs/public/PRIVACY.md`](docs/public/PRIVACY.md)
-
-The installer foundation lives in `src/WhatBar.Installer`; it is a dry-run-first
-single entry point that detects WidBar, WhatBar and official/portable/compatible
-ZapFast, preserves account data and refuses to start a second session. See
-[`docs/public/INSTALLER-FOUNDATION.md`](docs/public/INSTALLER-FOUNDATION.md),
-with the upgrade plan in
-[`docs/public/UPGRADE-ROLLBACK.md`](docs/public/UPGRADE-ROLLBACK.md) and the
-package-footprint assessment in
-[`docs/public/PACKAGE-FOOTPRINT.md`](docs/public/PACKAGE-FOOTPRINT.md).
+The original Pidgin GPLv2 notification sounds are **not** part of the WhatBar compatibility build. The embedded sounds are original procedural assets in [`integrations/zapfast/assets/sounds`](integrations/zapfast/assets/sounds).
 
 ## License
 
-WhatBar-owned source is licensed under the MIT License. See [`LICENSE`](LICENSE)
-and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). Third-party components
-remain under their respective licenses.
+WhatBar-owned source and compiled binaries are licensed under the MIT License. See [`LICENSE`](LICENSE) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). Third-party components remain under their respective licenses.
+
+## Documentation
+
+- [Store listing](https://apps.microsoft.com/detail/9NFQV9LL7GX1)
+- [Official backend download page](https://ekinokss.github.io/WhatBar/download/)
+- [Privacy policy](https://ekinokss.github.io/WhatBar/privacy/) and [application terms](https://ekinokss.github.io/WhatBar/terms/)
+- [Hybrid distribution](docs/public/HYBRID-DISTRIBUTION.md)
+- [Backend release process](docs/public/BACKEND-RELEASE.md)
+- [WidBar Showcase submission](docs/public/WIDBAR-SHOWCASE.md)
+- [Code signing policy](docs/public/CODE-SIGNING-POLICY.md)
