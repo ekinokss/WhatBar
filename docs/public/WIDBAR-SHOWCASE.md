@@ -4,7 +4,7 @@ Status: **SUBMITTED — OPEN, NOT MERGED.**
 
 - Pull request: https://github.com/andelby/widbar/pull/43
 - Title: `Add WhatBar widget`
-- Branch: `ekinokss:add-whatbar-widget` at `a692b69106ec5b0a22b232e1f5169aa75174f668`
+- Branch: `ekinokss:add-whatbar-widget` at `4560c71542e66657cd94a424ac2b47513732d964`
 - Base: `andelby/widbar:main`
 - Submitted: 2026-12-11
 
@@ -26,14 +26,7 @@ The Store listing is public and the icon URL resolves:
   "publisher": "ekinoks",
   "category": "information",
   "storeProductId": "9NFQV9LL7GX1",
-  "iconUrl": "https://ekinokss.github.io/WhatBar/assets/whatbar-256.png",
-  "localizations": {
-    "tr-TR": {
-      "name": "WhatBar",
-      "summary": "Ayrı olarak kurulan ZapFast uyumluluk arka ucu üzerinden okunmamış WhatsApp sohbetlerini Windows görev çubuğunda gösterir.",
-      "description": "WhatBar, ayrı olarak kurulan ZapFast uyumluluk arka ucu üzerinden okunmamış WhatsApp sohbetlerini gösteren bir WidBar widget'ıdır. Yönlendirmeli kurulum, okunmamış sayıları, sohbet önizlemeleri, sessize alınmış, arşivlenmiş ve kilitli sohbet filtreleri, sabitlenmiş sohbetler ve aranabilir bir beyaz liste içerir. WhatBar bir WhatsApp istemcisi değildir; WhatsApp oturumunun tek sahibi ZapFast'tır ve okundu işlemleri açık onay gerektirir. Hesap gerektirmeyen bir demo arayüzü de vardır. WhatBar resmî olmayan bir entegrasyondur; WhatsApp, Meta, ZapFast veya WidBar ile bağlantılı değildir. Canlı veri için WidBar ve ayrı ZapFast uyumluluk arka ucu gerekir."
-    }
-  }
+  "iconUrl": "https://ekinokss.github.io/WhatBar/assets/whatbar-256.png"
 }
 ```
 
@@ -43,10 +36,9 @@ The Store listing is public and the icon URL resolves:
   `WhatBar - Free download and install on Windows | Microsoft Store`.
 - The icon URL returns HTTP 200, `image/png`, 256×256.
 - The catalog `schemaVersion` remains `1`.
-- The PR changes only `catalog.json`: 19 insertions and the `updatedAt`
-  timestamp. No unrelated widget, category or repository file is changed.
-- The English and Turkish copy follow the existing `localizations` shape used
-  by the catalog.
+- The PR changes only `catalog.json`: 12 insertions and one `updatedAt`
+  line. No unrelated widget, category or repository file is changed.
+- The catalog entry is English-only; no localization block is added.
 - The required values are exact:
   - `id`: `whatbar`
   - `pluginId`: `com.ekin.whatbar`
@@ -59,10 +51,12 @@ The Store listing is public and the icon URL resolves:
 
 1. Forked `andelby/widbar` to `ekinokss/widbar`.
 2. Created branch `add-whatbar-widget` from `upstream/main` (`73bcac8`).
-3. Added the entry and updated `updatedAt`; JSON validation passed and both
-   `id` and `pluginId` are unique.
+3. Added the English-only entry and updated `updatedAt`; JSON validation
+   passed and both `id` and `pluginId` are unique.
 4. Pushed commit `a692b69` and opened PR #43.
-5. Did not merge or modify any upstream branch.
+5. Pushed follow-up commit `4560c71` removing the proposed localization
+   block, keeping the catalog entry English-only.
+6. Did not merge or modify any upstream branch.
 
 ## Remaining
 
