@@ -129,15 +129,56 @@ jobs:
           rustc +1.98.0 --version
           cargo +1.98.0 --version
 
+      - name: Verify backend automation helpers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m unittest discover -s scripts -p 'test_auto_rebase_upstream.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Automatic rebase contract tests failed.' }
+          python -m unittest discover -s scripts -p 'test_backend_license_changes.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Backend license gate tests failed.' }
+
+      - name: Prepare compatibility patch kit
+        id: kit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = 'integrations/zapfast'
+          if ($env:CANDIDATE_KIND -eq 'tag') {
+            $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
+            $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-auto-rebase'
+            New-Item -ItemType Directory -Force -Path $report | Out-Null
+            python scripts\auto_rebase_upstream.py `
+              --kit-root integrations\zapfast `
+              --candidate-tag $env:CANDIDATE_TAG `
+              --candidate-commit $env:CANDIDATE_COMMIT `
+              --workspace $workspace `
+              --output $report `
+              --prefer-published-kit
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Automatic compatibility rebase failed; refusing the candidate.'
+            }
+            $kit = Join-Path $report 'candidate-kit'
+            if (-not (Test-Path -LiteralPath (Join-Path $kit 'patch-set.json'))) {
+              throw 'Automatic compatibility rebase produced no candidate kit.'
+            }
+          }
+          "kit=$kit" >> $env:GITHUB_OUTPUT
+
       - name: Evaluate newer upstream candidate
         id: evaluate
         shell: pwsh
+        env:
+          KIT_ROOT: ${{ steps.kit.outputs.kit }}
         run: |
           $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
           $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-candidate'
           New-Item -ItemType Directory -Force -Path $report | Out-Null
           $params = @{
             CandidateRef    = $env:CANDIDATE_REF
+            KitRoot         = $env:KIT_ROOT
             WorkspacePath   = $workspace
             OutputDirectory = $report
             CompatibilityRevision = [int]$env:COMPATIBILITY_REVISION
@@ -149,6 +190,8 @@ jobs:
       - name: Prepare candidate pins and source manifests
         if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
         shell: pwsh
+        env:
+          KIT_ROOT: ${{ steps.kit.outputs.kit }}
         run: |
           $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
           $workspace = Join-Path $env:RUNNER_TEMP 'zapfast-candidate'
@@ -159,7 +202,8 @@ jobs:
             -OutputDirectory $report `
             -UpstreamTag $env:CANDIDATE_TAG `
             -UpstreamCommit $evaluation.resolved_commit `
-            -CompatibilityRevision ([int]$env:COMPATIBILITY_REVISION)
+            -CompatibilityRevision ([int]$env:COMPATIBILITY_REVISION) `
+            -KitRoot $env:KIT_ROOT
 
       - name: Check dependency licensing changes
         if: steps.evaluate.outcome == 'success'
@@ -208,6 +252,8 @@ jobs:
       - name: Build corresponding-source kit
         if: steps.evaluate.outcome == 'success' && env.CANDIDATE_KIND == 'tag'
         shell: pwsh
+        env:
+          KIT_ROOT: ${{ steps.kit.outputs.kit }}
         run: |
           $ErrorActionPreference = 'Stop'
           $report = Join-Path $env:RUNNER_TEMP 'zapfast-candidate-report'
@@ -224,7 +270,7 @@ jobs:
             --metadata (Join-Path $report 'cargo-metadata.json') `
             --vendor-dir (Join-Path $env:RUNNER_TEMP 'zapfast-vendor') `
             --output (Join-Path $env:RUNNER_TEMP 'zapfast-source-kit') `
-            --kit-root integrations/zapfast `
+            --kit-root $env:KIT_ROOT `
             --candidate-dir $report `
             --compatibility-revision ([int]$env:COMPATIBILITY_REVISION) `
             --source-manifest (Join-Path $report 'whatbar-source-manifest.txt') `
@@ -448,6 +494,7 @@ jobs:
             ${{ runner.temp }}/zapfast-candidate-report/bridgeprobe-selftest.log
             ${{ runner.temp }}/zapfast-candidate-report/fail-closed.log
             ${{ runner.temp }}/zapfast-candidate-report/whatbar-source-manifest.txt
+            ${{ runner.temp }}/zapfast-candidate-report/auto-rebase-report.json
           if-no-files-found: error
           retention-days: 30
 
@@ -515,8 +562,9 @@ jobs:
           - Run: $env:RUN_URL
 
           The existing compatible release remains unchanged. Inspect the run's
-          sanitized compatibility report and license diff. Do not fuzzy-apply a
-          patch, weaken a test or accept an unreviewed license change.
+          sanitized compatibility report, automatic patch-rebase report and
+          license diff. Unresolved conflicts are never fuzzy-applied or
+          packaged. Do not weaken a test or accept an unreviewed license change.
           "@
           $existing = gh issue list --repo ${{ github.repository }} --state open `
             --search "in:title `"$title`"" --json number --jq '.[0].number' 2>$null

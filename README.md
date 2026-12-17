@@ -53,7 +53,7 @@ The Store widget is self-contained. The separately downloaded backend setup and 
 
 The compatible backend is maintained on the official release channel. The download page reads the public release list and selects the newest eligible release that supports your installed WhatBar version; both Store versions `1.0.1.0` and `1.1.0.0` are supported.
 
-Qualified upstream updates are evaluated and published through the project's gated release process. The setup app checks the same channel when it opens and when you start an update. It downloads the exact ZIP, verifies the published SHA-256 and GitHub build attestation, creates a recovery backup and preserves your account, session, settings, pins and startup registration.
+Qualified upstream updates are automatically rebased, contract-tested and published through the project's gated release process. The setup app checks the same channel when it opens and when you start an update. It downloads the exact ZIP, verifies the published SHA-256 and GitHub build attestation, creates a recovery backup and preserves your account, session, settings, pins and startup registration. Installing an update remains your explicit action in WhatBar or the setup app.
 
 At the M8D launch, the current release is `backend-v0.21.3-r9` (compatibility revision 9). Newer compatible releases appear on the same page automatically; no manual revision hunting is required.
 
