@@ -190,10 +190,19 @@ by hand in production.
 
 ## Updating the pin
 
-The daily `upstream-compatibility-evaluation` workflow performs steps 1-6 in a
-read-only candidate workspace and opens/updates a failure issue when a patch,
-test, license or packaging gate fails. `evaluated-upstream.json` is the
-reviewed list of tags/commits that the daily discovery may skip.
+The daily `upstream-compatibility-evaluation` workflow performs automatic
+rebasing and evaluation in a read-only candidate workspace, then publishes a
+qualified candidate through the gated release workflow. It opens or updates a
+failure issue only when a patch, test, license or packaging gate fails closed.
+`evaluated-upstream.json` is the reviewed list of tags/commits that the daily
+discovery may skip. The auto-rebase tool is
+`scripts/auto_rebase_upstream.py`; it prefers the latest published active
+backend release's corresponding-source kit as its baseline and falls back to
+this repository's kit. Its deterministic conflict rules are covered by
+`scripts/test_auto_rebase_upstream.py`.
+
+Manual steps remain useful when changing the conflict-resolution rules or the
+sound/notice overlay itself:
 
 1. Choose the upstream tag and commit and verify it with `git ls-remote`.
 2. Update `upstream.lock` and `patch-set.json`.

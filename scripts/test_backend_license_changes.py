@@ -91,6 +91,44 @@ class LicenseDiffTests(unittest.TestCase):
         self.assertEqual(result["result"], "PASS")
         self.assertEqual([item["name"] for item in result["removed"]], ["beta"])
 
+    def test_added_equivalent_permissive_spellings_pass_automatically(self) -> None:
+        variants = [
+            "MIT / Apache-2.0",
+            "Apache-2.0 AND MIT",
+            "MIT AND Apache-2.0 AND ISC",
+            "Apache-2.0 WITH LLVM-exception OR MIT",
+        ]
+        for index, expression in enumerate(variants):
+            result = licenses.compare(
+                licenses.load_candidate(
+                    self.metadata([
+                        self.pkg("alpha", "1.0.0", "MIT"),
+                        self.pkg("beta", "2.0.0", "MIT OR Apache-2.0"),
+                        self.pkg(f"gamma{index}", "3.0.0", expression),
+                    ])
+                ),
+                licenses.load_baseline(self.baseline),
+                licenses.load_allowed(self.allowed),
+            )
+            self.assertEqual(result["result"], "PASS", expression)
+            self.assertEqual(result["unknown_license_expressions"], [], expression)
+
+    def test_new_restrictive_license_still_fails(self) -> None:
+        for expression in ("GPL-2.0-only", "MIT AND GPL-2.0-only", "AGPL-3.0-only"):
+            result = licenses.compare(
+                licenses.load_candidate(
+                    self.metadata([
+                        self.pkg("alpha", "1.0.0", "MIT"),
+                        self.pkg("beta", "2.0.0", "MIT OR Apache-2.0"),
+                        self.pkg("restricted", "1.0.0", expression),
+                    ])
+                ),
+                licenses.load_baseline(self.baseline),
+                licenses.load_allowed(self.allowed),
+            )
+            self.assertEqual(result["result"], "FAIL", expression)
+            self.assertIn(expression, result["unknown_license_expressions"])
+
 
 if __name__ == "__main__":
     unittest.main()

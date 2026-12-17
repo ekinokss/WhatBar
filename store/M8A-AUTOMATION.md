@@ -55,14 +55,24 @@ Workflow: `.github/workflows/upstream-compatibility-evaluation.yml`
 - Skips the accepted pin and every tag/commit listed in
   `integrations/zapfast/evaluated-upstream.json`.
 - Resolves the tag to an immutable commit.
-- Applies the ordered patch series with `git apply --check`; a conflict stops
-  the candidate and is never fuzzy-applied or repaired.
+- Rebases the compatibility patch kit automatically with
+  `scripts/auto_rebase_upstream.py`. It reconstructs the accepted overlay,
+  performs a three-way merge onto the candidate, resolves mechanical conflicts
+  with deterministic rules, and emits a new hash-pinned candidate kit and
+  expected-source manifest. The baseline kit is taken from the latest
+  published active backend release when available (falling back to this
+  repository), so routine updates advance without manual pin edits. Unresolved
+  conflicts fail closed and are never fuzzy-applied or repaired.
+- Applies every generated patch with `git apply --check`; a conflict still
+  stops the candidate.
 - Regenerates candidate `upstream.lock`, `patch-set` metadata and
   `expected-source-manifest` in the report directory.
 - Runs pristine and patched builds, the full regression suite, fail-closed
   checks and BridgeProbe.
-- Runs the fail-closed dependency-license diff. A changed or unreviewed license
-  expression stops the candidate.
+- Runs the fail-closed dependency-license diff. Reviewed expressions,
+  canonical equivalents and expressions composed only of pre-approved
+  permissive license atoms pass automatically; a changed expression or a new,
+  restrictive or unknown license stops the candidate.
 - Builds framework-dependent .NET 10 backend setup/CLI.
 - Runs `cargo vendor`, selects the MPL-licensed crate sources and builds the
   corresponding-source kit.
@@ -79,8 +89,11 @@ that contain both `backend-channel.json` and `WhatBar-Backend-*.zip`, not from
 bare Git tags. An interrupted release that has no complete asset set does not
 raise the floor, so the unpublished candidate remains eligible for a retry.
 `evaluated-upstream.json` remains the reviewed skip list for held or rejected
-candidates. The accepted pin files are still updated through a separate
-reviewed change when source provenance should be advanced.
+candidates. The accepted repository pin files stay as the reviewed v0.21.3
+provenance baseline; the daily auto-rebase uses the latest published release's
+corresponding-source kit as its evolving patch baseline and records any
+conflict resolutions in `auto-rebase-report.json` (included in the candidate
+artifact). No manual pin edit is required for routine compatible updates.
 
 ## Release channel format
 
@@ -143,6 +156,12 @@ Workflow: `.github/workflows/backend-release-publish.yml`
   `WHATBAR_BACKEND_PUBLICATION_STOP=false`. A successful daily evaluation on
   `main` triggers the publication workflow automatically; routine compatible
   upgrades need no per-release approval.
+- Published releases flow directly to the user-facing update surfaces: the
+  official download page reads the public release list live, onboarding and
+  setup read the same immutable release records, and the compatible ZapFast
+  build's WhatBar backend update notice offers the newer version. Backend
+  updates need no Store widget repackage; installing them remains an explicit
+  user action.
 - Set `WHATBAR_BACKEND_PUBLICATION_STOP=true` as the immediate stop switch.
   While it is true the publish job is skipped even if a candidate is ready.
 - The manual `dry-run`/`publish` dispatch remains available for controlled
@@ -314,15 +333,25 @@ without changing files.
 
 ## Maintenance runbook
 
-1. **Review the daily run.** If no candidate is found, no action is needed.
-2. **Failure issue.** Inspect the sanitized compatibility report and license
-   diff. Rebase the patch series on the new upstream tag; never hand-repair a
-   production patch or weaken a test. Close the issue only after a reviewed
-   fix.
-3. **Successful candidate.** Review `candidate-metadata.json`,
-   `license-diff.json`, the package manifest and the generated source kit.
-4. **Publication.** A successful daily evaluation on `main` now triggers the
-   publication workflow automatically. It verifies the originating run,
+1. **Routine daily runs need no manual action.** Discovery, patch rebasing,
+   evaluation and publication are automatic. A successful candidate is
+   published through the gated release workflow without a maintainer rebase.
+   Published releases are then read automatically by the official download
+   page, the WhatBar setup app and the WhatBar backend update notice in
+   ZapFast; installing the unsigned backend remains a user-initiated action.
+2. **Failure issue.** A failure means a gate failed closed: an unresolved
+   conflict not covered by a deterministic resolution rule, a test/build
+   failure, or a changed/new restrictive license. Inspect
+   `auto-rebase-report.json`, the sanitized compatibility report and license
+   diff. Add a reviewed deterministic resolution rule with a fixture test or
+   review the license change; never hand-repair a production patch or weaken a
+   test. Close the issue only after the reviewed fix reruns cleanly.
+3. **Successful candidate.** The automatic flow records
+   `candidate-metadata.json`, `license-diff.json`, the package manifest and
+   the generated source kit; they remain available for audit in the run
+   artifacts and release archive.
+4. **Publication.** A successful daily evaluation on `main` automatically
+   triggers the publication workflow. It verifies the originating run,
    immutable commit, qualification gates and exact digest, creates the release
    and attestation, and publishes the exact candidate without rebuilding it.
    The manual `confirm=publish` path remains available for controlled runs.
