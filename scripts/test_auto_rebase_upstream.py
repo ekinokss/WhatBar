@@ -161,6 +161,43 @@ class PostMergeAdjustmentTests(unittest.TestCase):
             self.assertEqual(report["post_merge_adjustments"][0]["rule"], "synchronize-rapid-handshake-reservation-test")
 
 
+    def test_installs_rustls_provider_before_update_check_client(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            (repo / "src").mkdir()
+            run_git(repo, "init", "-q")
+            run_git(repo, "config", "user.name", "Test")
+            run_git(repo, "config", "user.email", "test@example.com")
+            (repo / "src" / "proxy.rs").write_text(
+                "pub fn https_ready() {}\n", encoding="utf-8", newline="\n"
+            )
+            (repo / "src" / "whatbar_update.rs").write_text(
+                "fn fetch() -> Result<Option<Available>, String> {\n"
+                "    let Some(widget) = installed_widget_version() else {\n"
+                "        return Ok(None);\n"
+                "    };\n"
+                "    let mut builder = reqwest::blocking::Client::builder()\n"
+                "        .timeout(Duration::from_secs(10));\n"
+                "}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            run_git(repo, "add", "-A")
+            run_git(repo, "commit", "-q", "-m", "candidate")
+            candidate = run_git(repo, "rev-parse", "HEAD")
+            report: dict = {}
+            rebase.apply_post_merge_adjustments(repo, candidate, report)
+            text = (repo / "src" / "whatbar_update.rs").read_text(encoding="utf-8")
+            self.assertIn(
+                "    crate::proxy::https_ready();\n    let mut builder = reqwest::blocking::Client::builder()",
+                text,
+            )
+            self.assertEqual(
+                report["post_merge_adjustments"][0]["rule"],
+                "install-rustls-provider-before-update-check-client",
+            )
+
+
 class IntegrationTests(unittest.TestCase):
     def test_cli_rebases_patch_kit_and_emits_installable_candidate_kit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

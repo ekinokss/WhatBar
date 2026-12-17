@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
 using System.Text;
 using WhatBar.Installer;
 
@@ -18,13 +19,26 @@ internal sealed class ConsumerSetupForm : Form
     private const string SupportUri = "https://github.com/ekinokss/WhatBar/issues";
     private const string LogPath = @"%LOCALAPPDATA%\WhatBar\setup.log";
 
+    private static readonly Color WindowBack = Color.FromArgb(243, 246, 251);
+    private static readonly Color Surface = Color.White;
+    private static readonly Color SurfaceMuted = Color.FromArgb(248, 250, 252);
     private static readonly Color Brand = Color.FromArgb(15, 108, 189);
-    private static readonly Color BrandDark = Color.FromArgb(11, 79, 156);
-    private static readonly Color CardBorder = Color.FromArgb(214, 219, 226);
-    private static readonly Color Muted = Color.FromArgb(94, 102, 115);
-    private static readonly Color Good = Color.FromArgb(24, 121, 78);
-    private static readonly Color Warn = Color.FromArgb(158, 91, 12);
-    private static readonly Color Bad = Color.FromArgb(184, 38, 24);
+    private static readonly Color BrandDark = Color.FromArgb(11, 45, 79);
+    private static readonly Color CardBorder = Color.FromArgb(221, 227, 236);
+    private static readonly Color Ink = Color.FromArgb(17, 24, 39);
+    private static readonly Color Muted = Color.FromArgb(100, 112, 130);
+    private static readonly Color Good = Color.FromArgb(21, 128, 61);
+    private static readonly Color Warn = Color.FromArgb(180, 83, 9);
+    private static readonly Color Bad = Color.FromArgb(185, 28, 28);
+
+    private static readonly string[] ProgressSteps =
+    [
+        "Check release",
+        "Download & verify",
+        "Back up profile",
+        "Install ZapFast",
+        "Start ZapFast",
+    ];
 
     private readonly WindowsInstallerEnvironment _environment = new();
     private readonly Panel _body;
@@ -37,11 +51,13 @@ internal sealed class ConsumerSetupForm : Form
     private readonly Label _actionTitle;
     private readonly Label _actionDetail;
     private readonly Button _primary;
-    private readonly Button _secondary;
     private readonly Panel _progressCard;
     private readonly ProgressBar _progress;
     private readonly Label _progressTitle;
     private readonly Label _progressDetail;
+    private readonly Label _progressStep;
+    private readonly Label _progressPercent;
+    private readonly Label _progressChecklist;
     private readonly Button _cancel;
     private readonly Panel _resultCard;
     private readonly Label _resultTitle;
@@ -49,7 +65,6 @@ internal sealed class ConsumerSetupForm : Form
     private readonly Button _resultPrimary;
     private readonly Button _resultSecondary;
     private readonly TextBox _log;
-    private readonly Button _advanced;
     private readonly Label _prerequisiteDetail;
     private readonly Button _prerequisiteAction;
     private readonly Label _latestDetail;
@@ -59,6 +74,8 @@ internal sealed class ConsumerSetupForm : Form
     private DiscoveredBackendRelease? _latest;
     private Version? _installedVersion;
     private int _installedRevision;
+    private Version? _versionBeforeUpdate;
+    private int _revisionBeforeUpdate;
     private Form? _advancedForm;
     private bool _busy;
     private bool _mutationStarted;
@@ -69,6 +86,7 @@ internal sealed class ConsumerSetupForm : Form
     private bool _autoMigrate;
     private bool _autoResume;
     private bool _requestedReleaseConsumed;
+    private int _downloadPercent = -1;
     private readonly string? _requestedRelease;
     private readonly bool _elevatedForOfficial;
     private readonly bool _qualification;
@@ -85,6 +103,7 @@ internal sealed class ConsumerSetupForm : Form
         "WhatBar", "setup-cancel.request");
     private SetupOperationSnapshot? _signalSnapshot;
     private Action _primaryAction = () => { };
+    private Action _resultPrimaryAction = () => { };
 
     public ConsumerSetupForm(bool autoMigrate = false, bool autoResume = false, string? requestedRelease = null)
     {
@@ -116,9 +135,9 @@ internal sealed class ConsumerSetupForm : Form
         Text = "WhatBar setup";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        MinimumSize = new Size(640, 560);
-        Size = new Size(760, 700);
-        BackColor = Color.FromArgb(246, 248, 251);
+        MinimumSize = new Size(680, 600);
+        Size = new Size(780, 680);
+        BackColor = WindowBack;
         Font = new Font("Segoe UI", 9F);
         TryEnableSystemColorMode();
         _signalTimer = new System.Windows.Forms.Timer { Interval = 200 };
@@ -130,19 +149,20 @@ internal sealed class ConsumerSetupForm : Form
             ColumnCount = 1,
             RowCount = 3,
             Padding = new Padding(0),
+            BackColor = WindowBack,
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         Controls.Add(root);
-
         root.Controls.Add(BuildHeader(), 0, 0);
 
         _body = new Panel
         {
             Dock = DockStyle.Fill,
             AutoScroll = true,
-            Padding = new Padding(24, 20, 24, 12),
+            Padding = new Padding(24, 20, 24, 14),
+            BackColor = WindowBack,
         };
         root.Controls.Add(_body, 0, 1);
 
@@ -153,22 +173,22 @@ internal sealed class ConsumerSetupForm : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
             RowCount = 0,
+            BackColor = WindowBack,
         };
         _cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _body.Controls.Add(_cards);
         _body.Resize += (_, _) => LayoutCards();
 
-        _statusCard = BuildCard(
-            "Your setup",
-            out var statusLayout);
+        _statusCard = BuildCard("Current setup", out var statusLayout);
         _widBarStatus = AddStatusRow(statusLayout, "WidBar");
         _whatBarStatus = AddStatusRow(statusLayout, "WhatBar");
         _zapFastStatus = AddStatusRow(statusLayout, "Compatible ZapFast");
         _prerequisiteDetail = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(600, 0),
+            MaximumSize = new Size(640, 0),
             ForeColor = Muted,
+            Font = new Font("Segoe UI", 8.75F),
             Margin = new Padding(0, 8, 0, 0),
         };
         statusLayout.Controls.Add(_prerequisiteDetail, 0, statusLayout.RowCount++);
@@ -181,23 +201,25 @@ internal sealed class ConsumerSetupForm : Form
         _actionTitle = new Label
         {
             AutoSize = true,
-            Font = new Font("Segoe UI Semibold", 15F),
-            ForeColor = Color.FromArgb(31, 41, 55),
+            Font = new Font("Segoe UI Semibold", 17F),
+            ForeColor = Ink,
             Margin = new Padding(0, 0, 0, 4),
         };
         _actionDetail = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(620, 0),
+            MaximumSize = new Size(640, 0),
             ForeColor = Muted,
-            Margin = new Padding(0, 0, 0, 12),
+            Font = new Font("Segoe UI", 9.5F),
+            Margin = new Padding(0, 0, 0, 10),
         };
         _latestDetail = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(620, 0),
+            MaximumSize = new Size(640, 0),
             ForeColor = Muted,
-            Margin = new Padding(0, 0, 0, 10),
+            Font = new Font("Segoe UI", 8.75F),
+            Margin = new Padding(0, 0, 0, 12),
         };
         actionLayout.Controls.Add(_actionTitle, 0, actionLayout.RowCount++);
         actionLayout.Controls.Add(_actionDetail, 0, actionLayout.RowCount++);
@@ -209,40 +231,90 @@ internal sealed class ConsumerSetupForm : Form
             Margin = new Padding(0),
         };
         _primary = PrimaryButton("Continue", () => _primaryAction());
-        _secondary = SecondaryButton("Advanced options", ShowAdvanced);
         actions.Controls.Add(_primary);
-        _secondary.Visible = false;
-        actions.Controls.Add(_secondary);
         actionLayout.Controls.Add(actions, 0, actionLayout.RowCount++);
         AddCard(_actionCard);
 
-        _progressCard = BuildCard("Installing", out var progressLayout);
-        _progress = new ProgressBar
-        {
-            Dock = DockStyle.Top,
-            Height = 8,
-            Style = ProgressBarStyle.Continuous,
-            Maximum = 100,
-            Margin = new Padding(0, 2, 0, 10),
-        };
+        _progressCard = BuildCard("Update progress", out var progressLayout);
         _progressTitle = new Label
         {
             AutoSize = true,
-            Font = new Font("Segoe UI Semibold", 12F),
-            ForeColor = Color.FromArgb(31, 41, 55),
+            Font = new Font("Segoe UI Semibold", 17F),
+            ForeColor = Ink,
+            Margin = new Padding(0, 0, 0, 4),
         };
         _progressDetail = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(620, 0),
+            MaximumSize = new Size(640, 0),
             ForeColor = Muted,
-            Margin = new Padding(0, 2, 0, 10),
+            Font = new Font("Segoe UI", 9.5F),
+            Margin = new Padding(0, 0, 0, 14),
         };
+        _progress = new ProgressBar
+        {
+            Dock = DockStyle.Top,
+            Height = 10,
+            Style = ProgressBarStyle.Continuous,
+            Maximum = 100,
+            Margin = new Padding(0, 0, 0, 8),
+        };
+        var progressHeader = new TableLayoutPanel
+        {
+            AutoSize = true,
+            ColumnCount = 2,
+            Dock = DockStyle.Top,
+            Margin = new Padding(0, 0, 0, 8),
+            BackColor = Color.Transparent,
+        };
+        progressHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        progressHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _progressStep = new Label
+        {
+            AutoSize = true,
+            Font = new Font("Segoe UI Semibold", 9F),
+            ForeColor = Ink,
+        };
+        _progressPercent = new Label
+        {
+            AutoSize = true,
+            Font = new Font("Segoe UI Semibold", 9F),
+            ForeColor = Brand,
+            TextAlign = ContentAlignment.MiddleRight,
+        };
+        progressHeader.Controls.Add(_progressStep, 0, 0);
+        progressHeader.Controls.Add(_progressPercent, 1, 0);
+        _progressChecklist = new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(640, 0),
+            ForeColor = Color.FromArgb(55, 65, 81),
+            Font = new Font("Segoe UI", 9F),
+            Margin = new Padding(0, 0, 0, 14),
+        };
+        _cancel = SecondaryButton("Cancel update", () => CancelSetup());
+        var progressFooter = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = true,
+            Margin = new Padding(0),
+        };
+        progressFooter.Controls.Add(_cancel);
+        progressFooter.Controls.Add(new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(480, 0),
+            ForeColor = Muted,
+            Font = new Font("Segoe UI", 8.75F),
+            Margin = new Padding(8, 6, 0, 0),
+            Text = "Keep this window open. ZapFast will restart automatically when the update finishes.",
+        });
         progressLayout.Controls.Add(_progressTitle, 0, progressLayout.RowCount++);
-        progressLayout.Controls.Add(_progress, 0, progressLayout.RowCount++);
         progressLayout.Controls.Add(_progressDetail, 0, progressLayout.RowCount++);
-        _cancel = SecondaryButton("Cancel", () => CancelSetup());
-        progressLayout.Controls.Add(_cancel, 0, progressLayout.RowCount++);
+        progressLayout.Controls.Add(_progress, 0, progressLayout.RowCount++);
+        progressLayout.Controls.Add(progressHeader, 0, progressLayout.RowCount++);
+        progressLayout.Controls.Add(_progressChecklist, 0, progressLayout.RowCount++);
+        progressLayout.Controls.Add(progressFooter, 0, progressLayout.RowCount++);
         _progressCard.Visible = false;
         AddCard(_progressCard);
 
@@ -250,20 +322,22 @@ internal sealed class ConsumerSetupForm : Form
         _resultTitle = new Label
         {
             AutoSize = true,
-            Font = new Font("Segoe UI Semibold", 14F),
+            Font = new Font("Segoe UI Semibold", 17F),
             ForeColor = Good,
+            Margin = new Padding(0, 0, 0, 4),
         };
         _resultDetail = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(620, 0),
+            MaximumSize = new Size(640, 0),
             ForeColor = Muted,
-            Margin = new Padding(0, 4, 0, 10),
+            Font = new Font("Segoe UI", 9.5F),
+            Margin = new Padding(0, 0, 0, 14),
         };
         resultLayout.Controls.Add(_resultTitle, 0, resultLayout.RowCount++);
         resultLayout.Controls.Add(_resultDetail, 0, resultLayout.RowCount++);
         var resultActions = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
-        _resultPrimary = PrimaryButton("Open ZapFast", OpenZapFast);
+        _resultPrimary = PrimaryButton("Open ZapFast", () => _resultPrimaryAction());
         _resultSecondary = SecondaryButton("Finish", Close);
         resultActions.Controls.Add(_resultPrimary);
         resultActions.Controls.Add(_resultSecondary);
@@ -271,42 +345,13 @@ internal sealed class ConsumerSetupForm : Form
         _resultCard.Visible = false;
         AddCard(_resultCard);
 
-        var advancedCard = BuildCard("Advanced", out var advancedLayout);
-        _advanced = SecondaryButton("Advanced options", ShowAdvanced);
-        _advanced.Visible = true;
-        var diagnostics = SecondaryButton("Open setup log", OpenLog);
-        diagnostics.Margin = new Padding(8, 0, 0, 0);
-        var advancedActions = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
-        advancedActions.Controls.Add(_advanced);
-        advancedActions.Controls.Add(diagnostics);
-        advancedLayout.Controls.Add(new Label
-        {
-            AutoSize = true,
-            Text = "Manual payloads, recovery plans, journal clearing and detailed logs remain available for support.",
-            ForeColor = Muted,
-            MaximumSize = new Size(620, 0),
-            Margin = new Padding(0, 0, 0, 8),
-        }, 0, advancedLayout.RowCount++);
-        advancedLayout.Controls.Add(advancedActions, 0, advancedLayout.RowCount++);
-        AddCard(advancedCard);
-
         _log = new TextBox
         {
             Multiline = true,
             ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical,
-            Dock = DockStyle.Fill,
-            Height = 90,
-            Font = new Font("Consolas", 8.5F),
-            BackColor = Color.FromArgb(250, 250, 250),
             Visible = false,
-            Margin = new Padding(0, 8, 0, 0),
+            Font = new Font("Consolas", 8.5F),
         };
-        var logCard = BuildCard("Activity", out var logLayout);
-        logLayout.Controls.Add(_log, 0, logLayout.RowCount++);
-        logCard.Visible = false;
-        AddCard(logCard);
-
         root.Controls.Add(BuildFooter(), 0, 2);
 
         Shown += async (_, _) =>
@@ -346,28 +391,28 @@ internal sealed class ConsumerSetupForm : Form
         var mark = new Label
         {
             Text = "W",
-            Font = new Font("Segoe UI Black", 22F),
+            Font = new Font("Segoe UI Black", 20F),
             ForeColor = Color.White,
             BackColor = Brand,
             TextAlign = ContentAlignment.MiddleCenter,
-            Size = new Size(46, 46),
-            Location = new Point(28, 24),
+            Size = new Size(44, 44),
+            Location = new Point(28, 23),
         };
         var title = new Label
         {
             Text = "WhatBar setup",
-            Font = new Font("Segoe UI Semibold", 21F),
+            Font = new Font("Segoe UI Semibold", 20F),
             ForeColor = Color.White,
             AutoSize = true,
-            Location = new Point(88, 20),
+            Location = new Point(88, 18),
         };
         var subtitle = new Label
         {
-            Text = "Set up the compatible ZapFast backend for your WhatsApp taskbar widget.",
-            Font = new Font("Segoe UI", 9.5F),
-            ForeColor = Color.FromArgb(219, 234, 254),
+            Text = "Keep the compatible ZapFast backend up to date for your WhatsApp taskbar widget.",
+            Font = new Font("Segoe UI", 9.25F),
+            ForeColor = Color.FromArgb(203, 225, 247),
             AutoSize = true,
-            Location = new Point(90, 54),
+            Location = new Point(90, 51),
         };
         header.Controls.Add(mark);
         header.Controls.Add(title);
@@ -377,30 +422,40 @@ internal sealed class ConsumerSetupForm : Form
 
     private Panel BuildFooter()
     {
-        var footer = new FlowLayoutPanel
+        var footer = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = WindowBack,
+        };
+        footer.Paint += (_, e) =>
+        {
+            using var pen = new Pen(CardBorder, 1);
+            e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+        };
+        var links = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
-            Padding = new Padding(24, 10, 24, 8),
-            BackColor = Color.FromArgb(246, 248, 251),
+            Padding = new Padding(20, 10, 20, 8),
+            BackColor = WindowBack,
         };
-        footer.Controls.Add(LinkButton("Privacy", () => OpenUrl(PrivacyUri)));
-        footer.Controls.Add(LinkButton("Support", () => OpenUrl(SupportUri)));
-        footer.Controls.Add(LinkButton("Licenses", ShowLicenses));
-        footer.Controls.Add(LinkButton("Advanced options", ShowAdvanced));
+        links.Controls.Add(LinkButton("Privacy", () => OpenUrl(PrivacyUri)));
+        links.Controls.Add(LinkButton("Support", () => OpenUrl(SupportUri)));
+        links.Controls.Add(LinkButton("Licenses", ShowLicenses));
+        links.Controls.Add(LinkButton("Setup log", OpenLog));
+        links.Controls.Add(LinkButton("Advanced options", ShowAdvanced));
+        footer.Controls.Add(links);
         return footer;
     }
 
     private static Panel BuildCard(string title, out TableLayoutPanel layout)
     {
-        var card = new Panel
+        var card = new CardPanel
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle,
-            Padding = new Padding(18, 14, 18, 14),
+            Padding = new Padding(20, 16, 20, 18),
             Margin = new Padding(0, 0, 0, 14),
             Dock = DockStyle.Top,
         };
@@ -411,14 +466,15 @@ internal sealed class ConsumerSetupForm : Form
             ColumnCount = 1,
             RowCount = 0,
             Dock = DockStyle.Top,
+            BackColor = Color.Transparent,
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.Controls.Add(new Label
         {
             AutoSize = true,
-            Text = title,
-            Font = new Font("Segoe UI Semibold", 11F),
-            ForeColor = Color.FromArgb(55, 65, 81),
+            Text = title.ToUpperInvariant(),
+            Font = new Font("Segoe UI Semibold", 8F),
+            ForeColor = Muted,
             Margin = new Padding(0, 0, 0, 8),
         }, 0, layout.RowCount++);
         card.Controls.Add(layout);
@@ -432,23 +488,24 @@ internal sealed class ConsumerSetupForm : Form
             AutoSize = true,
             ColumnCount = 2,
             Dock = DockStyle.Top,
-            Margin = new Padding(0, 0, 0, 3),
+            Margin = new Padding(0, 0, 12, 4),
+            BackColor = Color.Transparent,
         };
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 156));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.Controls.Add(new Label
         {
             AutoSize = true,
             Text = name,
-            ForeColor = Color.FromArgb(55, 65, 81),
-            Font = new Font("Segoe UI", 9.5F),
+            ForeColor = Muted,
+            Font = new Font("Segoe UI", 9.25F),
         }, 0, 0);
         var status = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(500, 0),
-            ForeColor = Muted,
-            Font = new Font("Segoe UI", 9.5F),
+            MaximumSize = new Size(480, 0),
+            ForeColor = Ink,
+            Font = new Font("Segoe UI Semibold", 9.25F),
         };
         row.Controls.Add(status, 1, 0);
         layout.Controls.Add(row, 0, layout.RowCount++);
@@ -466,10 +523,22 @@ internal sealed class ConsumerSetupForm : Form
     {
         var width = Math.Max(320, _body.ClientSize.Width - _body.Padding.Horizontal - 2);
         _cards.Width = width;
+        _cards.Left = 0;
         foreach (Control control in _cards.Controls)
         {
             control.Width = width;
         }
+    }
+
+    private void ShowOnlyCards(params Panel[] visible)
+    {
+        foreach (var card in new[] { _statusCard, _actionCard, _progressCard, _resultCard })
+        {
+            card.Visible = visible.Contains(card);
+        }
+        LayoutCards();
+        _body.AutoScrollPosition = new Point(0, 0);
+        _cards.PerformLayout();
     }
 
     private async Task RefreshAsync(bool force = false)
@@ -555,7 +624,7 @@ internal sealed class ConsumerSetupForm : Form
         }
     }
 
-    private async Task RefreshLocalStateAsync(bool clearStaleRelease)
+    private async Task RefreshLocalStateAsync(bool clearStaleRelease, bool showState = true)
     {
         var snapshot = await Task.Run(() =>
         {
@@ -580,7 +649,10 @@ internal sealed class ConsumerSetupForm : Form
         {
             _latest = null;
         }
-        ApplyState(null);
+        if (showState)
+        {
+            ApplyState(null);
+        }
     }
 
     private void ApplyState(Exception? discoveryError)
@@ -590,6 +662,14 @@ internal sealed class ConsumerSetupForm : Form
         {
             return;
         }
+        _resultCard.Visible = false;
+        _progressCard.Visible = false;
+        _actionCard.Visible = true;
+        _statusCard.Visible = true;
+        _primaryAction = () => { };
+        _primary.Visible = true;
+        ShowOnlyCards(_statusCard, _actionCard);
+
         if (!state.WhatBar.Installed)
         {
             SetAction(
@@ -620,16 +700,8 @@ internal sealed class ConsumerSetupForm : Form
             ? discoveryError is null
                 ? "No newer compatible release is available."
                 : "The release check failed: " + discoveryError.Message
-            : $"Latest compatible release: {_latest.Tag} (ZapFast {_latest.UpstreamVersion}, revision {_latest.CompatibilityRevision}, {_latest.Channel}).";
+            : $"Available: {_latest.Tag} (ZapFast {_latest.UpstreamVersion}, compatibility revision {_latest.CompatibilityRevision}, {_latest.Channel}).";
         _latestDetail.ForeColor = discoveryError is null ? Muted : Bad;
-
-        _resultCard.Visible = false;
-        _progressCard.Visible = false;
-        _actionCard.Visible = true;
-        _primaryAction = () => { };
-        
-        _primary.Visible = true;
-        _secondary.Visible = false;
 
         if (state.Journal is { Interrupted: true })
         {
@@ -672,16 +744,17 @@ internal sealed class ConsumerSetupForm : Form
             if (_latest is not null)
             {
                 SetAction(
-                    "Update the compatible ZapFast backend",
-                    $"A newer compatible release is available: {_latest.Tag}. The update uses the same journal, recovery backup and startup ownership as the initial setup. Close ZapFast before continuing.",
+                    "Update ZapFast",
+                    $"ZapFast {_latest.UpstreamVersion} (compatibility revision {_latest.CompatibilityRevision}) is available. Setup will back up your WhatsApp profile, replace only the ZapFast program files and restart ZapFast.",
                     "Update ZapFast",
                     () => ConfirmAndRun(state, _latest, replaceOfficial: false));
             }
             else
             {
+                var version = _installedVersion is null ? string.Empty : $" {_installedVersion}";
                 SetAction(
-                    "The compatible ZapFast backend is up to date",
-                    "The installed backend is current. You can open ZapFast now; routine updates can also be started from this setup window.",
+                    "ZapFast is up to date",
+                    $"The installed ZapFast{version} backend is current. Open ZapFast to use it; future updates can also be started from this setup window.",
                     "Open ZapFast",
                     OpenZapFast);
             }
@@ -713,7 +786,7 @@ internal sealed class ConsumerSetupForm : Form
         }
         SetAction(
             "Install the compatible ZapFast backend",
-            $"The setup will download {_latest.Tag}, verify its published SHA-256 and GitHub attestation, back up your existing WhatsApp archive/session data, install the backend, register startup and start ZapFast.",
+            $"Setup will download ZapFast {_latest.UpstreamVersion}, verify its published SHA-256 and GitHub attestation, back up your existing WhatsApp data, install the backend, register startup and start ZapFast.",
             "Install compatible ZapFast",
             () => ConfirmAndRun(state, _latest, replaceOfficial: false));
     }
@@ -774,8 +847,6 @@ internal sealed class ConsumerSetupForm : Form
         _actionDetail.Text = detail;
         _primary.Text = primaryText;
         _primaryAction = action;
-        _secondary.Visible = _state?.ZapFast.InstalledCount > 0;
-        
     }
 
     private static bool IsAdministrator()
@@ -928,7 +999,14 @@ internal sealed class ConsumerSetupForm : Form
         {
             arguments.Add("--replace-official");
         }
-        await RunHelperAsync(helper, arguments, "Installing " + release.Tag);
+        var verb = replaceOfficial
+            ? "Migrating ZapFast"
+            : _installedVersion is null ? "Installing ZapFast" : "Updating ZapFast";
+        var target = _installedVersion?.ToString() == release.UpstreamVersion
+            && release.CompatibilityRevision > _installedRevision
+            ? $"{release.UpstreamVersion} (revision {release.CompatibilityRevision})"
+            : release.UpstreamVersion;
+        await RunHelperAsync(helper, arguments, verb, target);
     }
 
     private async void StartResume(DetectedState state)
@@ -975,7 +1053,58 @@ internal sealed class ConsumerSetupForm : Form
         await RunHelperAsync(helper, ["recover", "--resume", "--apply"], "Resuming setup");
     }
 
-    private async Task RunHelperAsync(string helper, IReadOnlyList<string> arguments, string title)
+    private void ResetProgressView(string title, string? target)
+    {
+        _progressTitle.Text = string.IsNullOrWhiteSpace(target) ? title : $"{title} to {target}";
+        _progressDetail.Text = "Preparing the verified installer...";
+        _progressStep.Text = "Step 1 of 5 · " + ProgressSteps[0];
+        _progressPercent.Text = string.Empty;
+        _progressChecklist.Text = string.Join(
+            Environment.NewLine,
+            ProgressSteps.Select((step, index) => (index == 0 ? "● " : "○ ") + step));
+        _progress.Value = 5;
+        _cancel.Text = "Cancel update";
+        _cancel.Visible = true;
+        _cancel.Enabled = true;
+    }
+
+    private void UpdateProgressView(int activeIndex, int? percent = null, string? detail = null)
+    {
+        var clamped = Math.Clamp(activeIndex, 0, ProgressSteps.Length);
+        var lines = new List<string>(ProgressSteps.Length);
+        for (var index = 0; index < ProgressSteps.Length; index++)
+        {
+            var marker = index < clamped ? "✓" : index == clamped ? "●" : "○";
+            lines.Add(marker + "  " + ProgressSteps[index]);
+        }
+        _progressChecklist.Text = string.Join(Environment.NewLine, lines);
+        if (clamped >= ProgressSteps.Length)
+        {
+            _progressStep.Text = "Finishing up";
+            _progressPercent.Text = string.Empty;
+            _progress.Value = 100;
+        }
+        else
+        {
+            _progressStep.Text = $"Step {clamped + 1} of {ProgressSteps.Length} · {ProgressSteps[clamped]}";
+            _progressPercent.Text = percent is null ? string.Empty : $"{Math.Clamp(percent.Value, 0, 100)}%";
+            _progress.Value = clamped switch
+            {
+                0 => 8,
+                1 => percent is null ? 20 : 12 + (int)(Math.Clamp(percent.Value, 0, 100) * 0.33),
+                2 => 52,
+                3 => 68,
+                4 => 88,
+                _ => 100,
+            };
+        }
+        if (!string.IsNullOrWhiteSpace(detail))
+        {
+            _progressDetail.Text = detail;
+        }
+    }
+
+    private async Task RunHelperAsync(string helper, IReadOnlyList<string> arguments, string title, string? target = null)
     {
         _busy = true;
         _mutationStarted = false;
@@ -983,6 +1112,9 @@ internal sealed class ConsumerSetupForm : Form
         _closeAfterCancellation = false;
         _signalSnapshot = null;
         _lastSignalPhase = string.Empty;
+        _downloadPercent = -1;
+        _versionBeforeUpdate = _installedVersion;
+        _revisionBeforeUpdate = _installedRevision;
         SetupOperationSignal.Clear(_statePath);
         SetupOperationSignal.Clear(_cancelPath);
         var fullArguments = new List<string>(arguments)
@@ -998,15 +1130,9 @@ internal sealed class ConsumerSetupForm : Form
             fullArguments.Add("--api-base-url");
             fullArguments.Add(_apiBaseUrl!);
         }
-        _actionCard.Visible = false;
-        _resultCard.Visible = false;
-        _progressCard.Visible = true;
-        _progress.Value = 0;
-        _progressTitle.Text = title;
-        _progressDetail.Text = "Starting the verified WhatBar installer...";
-        _cancel.Enabled = true;
+        ResetProgressView(title, target);
+        ShowOnlyCards(_progressCard);
         _log.Clear();
-        _log.Visible = true;
         var command = helper + " " + string.Join(" ", fullArguments.Select(Quote));
         AppendLog("Command: " + command);
         SaveLogHeader(command);
@@ -1047,7 +1173,7 @@ internal sealed class ConsumerSetupForm : Form
             {
                 _progress.Value = 100;
                 _busy = false;
-                await RefreshLocalStateAsync(clearStaleRelease: true);
+                await RefreshLocalStateAsync(clearStaleRelease: true, showState: false);
                 if (_elevatedForOfficial)
                 {
                     await RelaunchUnelevatedAsync(
@@ -1059,7 +1185,7 @@ internal sealed class ConsumerSetupForm : Form
             else if (code == 3)
             {
                 _busy = false;
-                await RefreshLocalStateAsync(clearStaleRelease: false);
+                await RefreshLocalStateAsync(clearStaleRelease: false, showState: false);
                 ShowResult(
                     "Setup cancelled",
                     (snapshot?.Message
@@ -1072,35 +1198,41 @@ internal sealed class ConsumerSetupForm : Form
             else if (code == 4)
             {
                 _busy = false;
-                await RefreshLocalStateAsync(clearStaleRelease: true);
+                await RefreshLocalStateAsync(clearStaleRelease: true, showState: false);
                 if (_elevatedForOfficial)
                 {
                     await RelaunchUnelevatedAsync(
                         "The administrator-only migration completed, but ZapFast did not stay running. Setup will reopen without administrator permission so you can start it normally.");
                     return;
                 }
+                var current = _installedVersion is null ? string.Empty : $" {_installedVersion}";
+                var updated = _versionBeforeUpdate is not null
+                    && (_versionBeforeUpdate != _installedVersion || _installedRevision > _revisionBeforeUpdate);
+                var running = _state?.ZapFast.Running == true;
                 ShowResult(
-                    "Backend installed, restart needs attention",
-                    _state?.ZapFast.Running == true
-                        ? "The backend files were installed and ZapFast is running. Open ZapFast to finish signing in."
-                        : "The backend files were installed, but ZapFast did not stay running. You can start it manually. Review the activity log before retrying.",
+                    running ? "ZapFast is ready" : updated
+                        ? $"ZapFast updated to{current}, but it closed"
+                        : "Backend installed, but ZapFast closed",
+                    running
+                        ? $"The backend files were installed and ZapFast{current} is running. Open ZapFast to finish signing in."
+                        : $"The backend files were installed, but ZapFast{current} closed immediately. Choose Open ZapFast to try again; if it closes again, open the Setup log from the footer for details.",
                     "Open ZapFast",
                     OpenZapFast,
-                    Warn);
+                    running ? Good : Warn);
             }
             else
             {
                 _busy = false;
-                await RefreshLocalStateAsync(clearStaleRelease: false);
+                await RefreshLocalStateAsync(clearStaleRelease: false, showState: false);
                 var interrupted = _state?.Journal is { Interrupted: true };
                 ShowResult(
                     interrupted ? "Setup needs to finish the journaled operation" : "Setup did not complete",
                     (snapshot?.Message
                         ?? LastMeaningfulLine()
-                        ?? "The installer returned an error. Review the activity log, fix the cause, then retry.")
+                        ?? "The installer returned an error. Review the setup log, fix the cause, then retry.")
                     + (interrupted
                         ? " The journal and recovery backup are preserved; choose Resume setup to finish the authorized operation."
-                        : " No journaled operation is recorded. Review the activity log before retrying."),
+                        : " No journaled operation is recorded. Review the setup log before retrying."),
                     interrupted ? "Resume setup" : "Try again",
                     interrupted
                         ? () => StartResume(_state!)
@@ -1112,10 +1244,10 @@ internal sealed class ConsumerSetupForm : Form
         {
             AppendLog("Setup failed: " + error.Message);
             _busy = false;
-            await RefreshLocalStateAsync(clearStaleRelease: false);
+            await RefreshLocalStateAsync(clearStaleRelease: false, showState: false);
             ShowResult(
                 "Setup could not start",
-                error.Message,
+                error.Message + " Open the Setup log for details.",
                 "Try again",
                 async () => await RefreshAsync(force: true),
                 Bad);
@@ -1126,7 +1258,6 @@ internal sealed class ConsumerSetupForm : Form
             _signalTimer.Stop();
             _helper?.Dispose();
             _helper = null;
-            _progressCard.Visible = false;
             if (_closeAfterCancellation && !IsDisposed)
             {
                 BeginInvoke(new Action(Close));
@@ -1143,7 +1274,7 @@ internal sealed class ConsumerSetupForm : Form
             0 => "The operation completed before cancellation could be applied. The backend is installed.",
             3 => snapshot?.Message
                 ?? "The installer cancelled before the backend installation mutation started.",
-            _ => "The operation stopped. Review the activity log; the journal and recovery backup are preserved.",
+            _ => "The operation stopped. Review the setup log; the journal and recovery backup are preserved.",
         };
         MessageBox.Show(
             this,
@@ -1177,21 +1308,54 @@ internal sealed class ConsumerSetupForm : Form
             return;
         }
         _lastSignalPhase = snapshot.Phase;
-        _progressDetail.Text = snapshot.Phase switch
+        switch (snapshot.Phase)
         {
-            "checking" => "Checking the approved WhatBar release...",
-            "downloading" => "Downloading and verifying the exact public release...",
-            "verifying" => "Verifying the release digest, attestation and payload...",
-            "recovery" => "Creating and verifying the recovery backup...",
-            "ready" => "Ready to apply the journaled installation...",
-            "mutating" => "Installing the verified backend. Cancellation is no longer safe; the journal will finish or roll back.",
-            "recovering" => "Recovering the journaled operation. Cancellation is no longer safe.",
-            "cancelled" => "Cancellation completed before the backend mutation started.",
-            "failed" => "The operation stopped. Review the activity log.",
-            "completed" => "The installer completed its operation.",
-            "verified" => "Release verification completed without changing the installation.",
-            _ => _progressDetail.Text,
-        };
+            case "checking":
+                UpdateProgressView(0, null, "Checking the approved WhatBar release...");
+                break;
+            case "downloading":
+                UpdateProgressView(
+                    1,
+                    _downloadPercent >= 0 ? _downloadPercent : 0,
+                    "Downloading the exact release asset and checking its digest and attestation...");
+                break;
+            case "verifying":
+                UpdateProgressView(1, null, "Verifying the release digest, GitHub build attestation and backend payload...");
+                break;
+            case "recovery":
+                UpdateProgressView(2, null, "Creating and verifying a recovery backup of your WhatsApp profile...");
+                break;
+            case "ready":
+                UpdateProgressView(3, null, "Preparing the journaled installation...");
+                break;
+            case "mutating":
+                UpdateProgressView(
+                    3,
+                    null,
+                    "Installing the verified backend update. This step must finish without closing setup.");
+                break;
+            case "restarting":
+                UpdateProgressView(4, null, "Starting ZapFast and confirming it stays running...");
+                break;
+            case "recovering":
+                UpdateProgressView(
+                    3,
+                    null,
+                    "Finishing the journaled setup operation. This step must finish without closing setup.");
+                break;
+            case "cancelled":
+                UpdateProgressView(0, null, "Cancellation completed before the backend mutation started.");
+                break;
+            case "failed":
+                _progressDetail.Text = "The operation stopped. Review the setup log.";
+                break;
+            case "completed":
+                UpdateProgressView(ProgressSteps.Length, null, "Finalizing the setup result...");
+                break;
+            case "verified":
+                UpdateProgressView(1, null, "Release verification completed without changing the installation.");
+                break;
+        }
     }
 
     private void OnHelperLine(string? line)
@@ -1210,7 +1374,15 @@ internal sealed class ConsumerSetupForm : Form
         var progress = ParseProgress(line);
         if (progress is not null)
         {
-            _progress.Value = Math.Clamp(progress.Value, 0, 100);
+            _downloadPercent = Math.Clamp(progress.Value, 0, 100);
+            if (_lastSignalPhase is "" or "checking" or "downloading")
+            {
+                _lastSignalPhase = "downloading";
+                UpdateProgressView(
+                    1,
+                    _downloadPercent,
+                    "Downloading the exact release asset and checking its digest and attestation...");
+            }
         }
     }
 
@@ -1273,25 +1445,19 @@ internal sealed class ConsumerSetupForm : Form
 
     private void ShowSuccess()
     {
-        var backend = _state?.ZapFast.Running == true
-            ? "ZapFast is running."
-            : "ZapFast is registered; open it to start the backend.";
-        var setupPath = InstallerPaths.ConsumerSetupPath(_environment.LocalAppData);
-        var setupInstalled = _environment.FileExists(setupPath);
-        var setupMatches = setupInstalled
-            && !string.IsNullOrWhiteSpace(_setupSourceHash)
-            && string.Equals(
-                _environment.GetFileSha256(setupPath),
-                _setupSourceHash,
-                StringComparison.OrdinalIgnoreCase);
+        var current = _installedVersion;
+        var versionText = current is null ? string.Empty : $" {current}";
+        var updated = _versionBeforeUpdate is not null
+            && (_versionBeforeUpdate != current || _installedRevision > _revisionBeforeUpdate);
+        var running = _state?.ZapFast.Running == true;
+        var status = running
+            ? $"ZapFast{versionText} is installed and running."
+            : $"ZapFast{versionText} is installed and will start with Windows.";
+        var title = updated ? $"ZapFast updated to{versionText}" : "WhatBar is ready";
+        var detail = status + " Open ZapFast to sign in, then add WhatBar from WidBar's Layout page if you have not already.";
         ShowResult(
-            "WhatBar is ready",
-            "The compatible backend was installed and the update helper is registered"
-            + (setupMatches
-                ? ", and this consumer setup app is registered"
-                : setupInstalled ? ", and a consumer setup app is registered" : string.Empty)
-            + ". " + backend +
-            " Open ZapFast to sign in, then add WhatBar from WidBar's Layout page if you have not already.",
+            title,
+            detail,
             "Open ZapFast",
             OpenZapFast,
             Good);
@@ -1308,16 +1474,11 @@ internal sealed class ConsumerSetupForm : Form
         _resultTitle.ForeColor = color;
         _resultDetail.Text = detail;
         _resultPrimary.Text = primaryText;
-        _resultPrimary.Click -= ResultPrimaryClick;
         _resultPrimaryAction = primary;
-        _resultPrimary.Click += ResultPrimaryClick;
-        _resultCard.Visible = true;
+        _resultSecondary.Text = "Close";
+        ShowOnlyCards(_resultCard);
         _suppressAutoRefresh = true;
     }
-
-    private Action _resultPrimaryAction = () => { };
-
-    private void ResultPrimaryClick(object? sender, EventArgs e) => _resultPrimaryAction();
 
     private void ShowAdvanced()
     {
@@ -1580,8 +1741,11 @@ internal sealed class ConsumerSetupForm : Form
             FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI Semibold", 9.5F),
             Margin = new Padding(0),
+            Cursor = Cursors.Hand,
+            UseVisualStyleBackColor = false,
         };
         button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(12, 92, 162);
         button.Click += (_, _) => action();
         return button;
     }
@@ -1593,14 +1757,17 @@ internal sealed class ConsumerSetupForm : Form
             Text = text,
             AutoSize = true,
             Padding = new Padding(12, 5, 12, 5),
-            BackColor = Color.White,
-            ForeColor = Color.FromArgb(31, 41, 55),
+            BackColor = Surface,
+            ForeColor = Ink,
             FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI", 9F),
             Margin = new Padding(8, 0, 0, 0),
+            Cursor = Cursors.Hand,
+            UseVisualStyleBackColor = false,
         };
         button.FlatAppearance.BorderColor = CardBorder;
         button.FlatAppearance.BorderSize = 1;
+        button.FlatAppearance.MouseOverBackColor = SurfaceMuted;
         button.Click += (_, _) => action();
         return button;
     }
@@ -1614,11 +1781,13 @@ internal sealed class ConsumerSetupForm : Form
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.Transparent,
             ForeColor = Brand,
-            Font = new Font("Segoe UI", 9F),
-            Margin = new Padding(0, 0, 14, 0),
+            Font = new Font("Segoe UI", 8.75F),
+            Margin = new Padding(0, 0, 16, 0),
             Padding = new Padding(0),
+            Cursor = Cursors.Hand,
         };
         button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = Color.Transparent;
         button.Click += (_, _) => action();
         return button;
     }
@@ -1676,8 +1845,59 @@ internal sealed class ConsumerSetupForm : Form
         }
         _advancedForm?.Close();
     }
+
+    private sealed class CardPanel : Panel
+    {
+        public CardPanel()
+        {
+            BackColor = Surface;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint,
+                true);
+        }
+
+        protected override void OnResize(EventArgs eventArgs)
+        {
+            base.OnResize(eventArgs);
+            UpdateRegion();
+        }
+
+        protected override void OnPaint(PaintEventArgs eventArgs)
+        {
+            base.OnPaint(eventArgs);
+            if (Width < 2 || Height < 2)
+            {
+                return;
+            }
+            eventArgs.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = RoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), 12);
+            using var pen = new Pen(CardBorder, 1);
+            eventArgs.Graphics.DrawPath(pen, path);
+        }
+
+        private void UpdateRegion()
+        {
+            if (Width <= 0 || Height <= 1)
+            {
+                return;
+            }
+            using var path = RoundedRectangle(new Rectangle(0, 0, Width, Height), 12);
+            Region = new Region(path);
+        }
+
+        private static GraphicsPath RoundedRectangle(Rectangle bounds, int radius)
+        {
+            var diameter = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+            path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
+            path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
 }
-
-
-
-

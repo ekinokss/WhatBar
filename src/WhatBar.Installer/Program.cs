@@ -457,6 +457,7 @@ static async Task<int> RunUpdateAsync(WindowsInstallerEnvironment environment, C
             return 1;
         }
         Console.WriteLine(message);
+        signal?.Write("restarting", "Starting ZapFast...");
         var restarted = BackendUpdateService.Restart(environment, out var restart);
         Console.WriteLine(restart);
         signal?.Write("completed", restart);

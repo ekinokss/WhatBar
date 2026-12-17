@@ -364,8 +364,13 @@ without changing files.
    original assets and do not move the tag. The r7 withdrawal on 2026-12-09 is
    the reference example.
 7. **Compatibility revision.** If the same upstream version needs a new
-   WhatBar fix, increment `compatibility_revision`, publish tag
-   `backend-vX.Y.Z-rN`, and keep the old release immutable.
+   WhatBar fix, dispatch `upstream-compatibility-evaluation` on `main` with
+   `candidate_ref=<upstream tag>` and `compatibility_revision=N` (for example
+   `2`). The automatic rebase accepts the current published baseline and
+   regenerates the candidate kit with the deterministic post-merge
+   adjustments; the gated workflow publishes tag `backend-vX.Y.Z-rN` and
+   keeps the old release immutable. Withdraw a broken prior revision by
+   editing only its release-body channel record.
 
 ## Current status and limits
 
