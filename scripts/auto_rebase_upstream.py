@@ -1037,6 +1037,35 @@ def apply_post_merge_adjustments(
                 "file": "src/whatbar.rs",
                 "rule": "synchronize-rapid-handshake-reservation-test",
             })
+    whatbar_update_path = repo / "src" / "whatbar_update.rs"
+    if whatbar_update_path.is_file():
+        text = whatbar_update_path.read_text(encoding="utf-8")
+        if "crate::proxy::https_ready();" not in text:
+            candidate_proxy = git(repo, "show", f"{candidate_commit}:src/proxy.rs", check=False)
+            if candidate_proxy.returncode == 0 and "fn https_ready(" in candidate_proxy.stdout:
+                old_fetch = (
+                    "fn fetch() -> Result<Option<Available>, String> {\n"
+                    "    let Some(widget) = installed_widget_version() else {\n"
+                    "        return Ok(None);\n"
+                    "    };\n"
+                    "    let mut builder = reqwest::blocking::Client::builder()"
+                )
+                new_fetch = (
+                    "fn fetch() -> Result<Option<Available>, String> {\n"
+                    "    let Some(widget) = installed_widget_version() else {\n"
+                    "        return Ok(None);\n"
+                    "    };\n"
+                    "    crate::proxy::https_ready();\n"
+                    "    let mut builder = reqwest::blocking::Client::builder()"
+                )
+                if old_fetch in text:
+                    whatbar_update_path.write_text(
+                        text.replace(old_fetch, new_fetch, 1), encoding="utf-8", newline=""
+                    )
+                    adjustments.append({
+                        "file": "src/whatbar_update.rs",
+                        "rule": "install-rustls-provider-before-update-check-client",
+                    })
     report["post_merge_adjustments"] = adjustments
 
 
@@ -1223,8 +1252,6 @@ def auto_rebase(args: argparse.Namespace) -> dict:
         if requested_candidate_commit and candidate_commit != requested_candidate_commit.lower():
             raise RebaseError("candidate tag did not resolve to the requested commit")
         report["candidate_commit"] = candidate_commit
-        if baseline_commit == candidate_commit:
-            raise RebaseError("candidate commit equals the accepted baseline commit")
 
         # Build the accepted patched tree on top of the baseline commit.
         git(repo, "checkout", "--detach", baseline_commit)
